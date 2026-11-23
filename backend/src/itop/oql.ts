@@ -45,7 +45,7 @@ export interface OqlQuery {
   class: string;
   /** attcode => value equality conditions, ANDed together. */
   equals?: Record<string, string | number | boolean | null>;
-  /** Free-text search: OR of `attcode LIKE '%term%'` over these attributes. */
+  /** Free-text search: each word in at least one of these attributes (searchCondition). */
   search?: { term: string; attributes: string[] };
   /** Raw, already-validated condition fragments, ANDed with the rest. */
   rawConditions?: string[];
@@ -78,6 +78,39 @@ export function likeContains(term: string): string {
   return quoteString(`%${escapeLikeTerm(term.trim())}%`);
 }
 
+/** Words beyond this many are ignored, which keeps the query a sane size. */
+export const MAX_SEARCH_WORDS = 8;
+
+/**
+ * The condition for a free-text search: every word of the term must appear in
+ * at least one of the attributes. "Jane Smith" finds the person whose
+ * first_name is Jane and whose name is Smith, which a LIKE on the whole term
+ * never does (no single attribute holds both words). One word gives
+ * `(a LIKE '%w%' OR b LIKE '%w%')`. Undefined for a blank term.
+ *
+ * `alias` prefixes each attribute (`p.name`) for queries that select an alias.
+ */
+export function searchCondition(
+  term: string,
+  attributes: string[],
+  alias?: string,
+): string | undefined {
+  const words = term.trim().split(/\s+/).filter((word) => word !== "").slice(0, MAX_SEARCH_WORDS);
+  if (words.length === 0) return undefined;
+  if (attributes.length === 0) {
+    throw badRequest("A text search needs at least one searchable attribute.");
+  }
+  const prefix = alias === undefined ? "" : `${assertIdentifier(alias, "alias")}.`;
+  const groups = words.map((word) => {
+    const pattern = likeContains(word);
+    const ors = attributes.map(
+      (attCode) => `${prefix}${assertIdentifier(attCode, "attribute code")} LIKE ${pattern}`,
+    );
+    return `(${ors.join(" OR ")})`;
+  });
+  return groups.length === 1 ? groups[0]! : `(${groups.join(" AND ")})`;
+}
+
 export function buildOql(query: OqlQuery): string {
   const cls = assertIdentifier(query.class, "class name");
   const conditions: string[] = [];
@@ -91,16 +124,9 @@ export function buildOql(query: OqlQuery): string {
     }
   }
 
-  if (query.search && query.search.term.trim() !== "") {
-    const attributes = query.search.attributes;
-    if (attributes.length === 0) {
-      throw badRequest("A text search needs at least one searchable attribute.");
-    }
-    const pattern = likeContains(query.search.term);
-    const ors = attributes.map(
-      (attCode) => `${assertIdentifier(attCode, "attribute code")} LIKE ${pattern}`,
-    );
-    conditions.push(`(${ors.join(" OR ")})`);
+  if (query.search) {
+    const condition = searchCondition(query.search.term, query.search.attributes);
+    if (condition) conditions.push(condition);
   }
 
   for (const raw of query.rawConditions ?? []) {

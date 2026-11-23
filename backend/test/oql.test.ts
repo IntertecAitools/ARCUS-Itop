@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import { AppError } from "../src/core/errors.js";
-import { assertIdentifier, buildOql, quoteString } from "../src/itop/oql.js";
+import { assertIdentifier, buildOql, MAX_SEARCH_WORDS, quoteString, searchCondition } from "../src/itop/oql.js";
 
 describe("quoteString", () => {
   it("wraps a plain value in single quotes", () => {
@@ -96,6 +96,37 @@ describe("buildOql", () => {
     );
   });
 
+  it("needs every word of a full name, each in any attribute", () => {
+    const oql = buildOql({
+      class: "Person",
+      search: { term: "  Jane   Smith ", attributes: ["first_name", "name"] },
+    });
+    assert.equal(
+      oql,
+      "SELECT Person WHERE ((first_name LIKE '%Jane%' OR name LIKE '%Jane%') AND " +
+        "(first_name LIKE '%Smith%' OR name LIKE '%Smith%'))",
+    );
+  });
+
+  it(`uses at most ${MAX_SEARCH_WORDS} words`, () => {
+    const words = Array.from({ length: MAX_SEARCH_WORDS + 3 }, (_, i) => `w${i}`);
+    const condition = searchCondition(words.join(" "), ["name"])!;
+    assert.equal(condition.split(" AND ").length, MAX_SEARCH_WORDS);
+    assert.ok(!condition.includes(`w${MAX_SEARCH_WORDS}`), condition);
+  });
+
+  it("escapes each word of a multi-word search", () => {
+    assert.equal(
+      searchCondition("O'Brien 50%", ["name"]),
+      "((name LIKE '%O\\'Brien%') AND (name LIKE '%50\\\\%%'))",
+    );
+  });
+
+  it("prefixes an alias and checks it", () => {
+    assert.equal(searchCondition("ravi", ["name"], "p"), "(p.name LIKE '%ravi%')");
+    assert.throws(() => searchCondition("ravi", ["name"], "p OR 1=1"), /Invalid alias/);
+  });
+
   it("escapes LIKE wildcards so a literal % does not match everything", () => {
     const oql = buildOql({ class: "Server", search: { term: "50%", attributes: ["name"] } });
     // The % the user typed is backslash-escaped for MySQL's LIKE; the
@@ -113,7 +144,10 @@ describe("buildOql", () => {
       class: "Server",
       search: { term: "' OR 1=1 --", attributes: ["name"] },
     });
-    assert.equal(countUnescapedQuotes(oql.slice(oql.indexOf("'"))), 2);
+    // Four words, one literal each: 2 unescaped quotes per literal, and the
+    // user's apostrophe escaped inside the first one.
+    assert.equal(countUnescapedQuotes(oql.slice(oql.indexOf("'"))), 8);
+    assert.ok(oql.includes("name LIKE '%\\'%'"), oql);
   });
 
   it("rejects an invalid class name", () => {

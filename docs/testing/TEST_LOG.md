@@ -4,6 +4,17 @@ Every test run, newest last. Entries are appended automatically by `.claude/hook
 
 ## Sessions
 
+### 2026-11-30 — Agent search by full name; a second bug found behind it
+
+Bug: in the Assign dialog, typing an agent's full name found nobody. The search put the whole term in one `LIKE` per attribute, and no single attribute holds "first last". Since 97eee164 (2026-11-05). Fix: `searchCondition` in `backend/src/itop/oql.ts`: every word must match at least one attribute (AND of ORs, at most 8 words, each escaped as before). It is used by the team-members picker and by `buildOql`, so every picker and list search now handles several words. One word gives the same query as before.
+
+| Check | Result |
+|---|---|
+| Backend typecheck, unit tests, build | passed; 1010/1010 (new: full name, extra spaces, word limit, apostrophe and `%` in a multi-word term, alias checked; the injection test now counts one literal per word) |
+| Live journeys on the production-like stack (`arcus-sectest`, BFF image `arcus-bff:fix`, iTop `new84`, MySQL 8.4.13) | 5 passed, 2 skipped, 1 failed. The agent is now found by full name ("My first name My last name") and picked; the journey then fails at the next step, below |
+
+Second bug, found by this run, **not fixed yet** (waiting for the user's decision): applying the Assign action (`POST /api/objects/UserRequest/8/stimulus`) returns 502, `output_fields: invalid attribute code 'approver_id' for class 'UserRequest'`. The BFF's schema (`cmdb-schema/cmdb-schema.json`, last generated 2026-10-19) still has `UserRequest.approver_id` and `approver_email`; the approvals extension `combodo-approval-extended`, installed later, deletes them (`_delta="delete"`). Any request that asks for the "full" field set of a user request (actions, updates) is refused by iTop. Production has the same extension and the same schema (checked read-only through SSM: 15 mentions of `approver_id` in the BFF's schema there).
+
 ### 2026-11-24 — IRAOPS: demonstration data for the app's own pages
 
 `backend/scripts/demo-data/seed-app.mjs`, run in a one-off container of the BFF image, through the app's own services as the IRAOPS administrator inside the `iraops` customer (dated history written to the BFF tables directly).

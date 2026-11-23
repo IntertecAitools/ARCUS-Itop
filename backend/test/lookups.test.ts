@@ -36,6 +36,21 @@ describe("teamMembersOql", () => {
     assert.ok(oql.endsWith("WHERE t.id = 7 AND (p.name LIKE '%ravi%' OR p.email LIKE '%ravi%')"), oql);
   });
 
+  it("finds an agent by full name: every word, in any attribute", () => {
+    const oql = teamMembersOql(agent, person, { team_id: "7" }, "Ravi Kumar")!;
+    assert.ok(
+      oql.endsWith(
+        "WHERE t.id = 7 AND ((p.name LIKE '%Ravi%' OR p.email LIKE '%Ravi%') AND " +
+          "(p.name LIKE '%Kumar%' OR p.email LIKE '%Kumar%'))",
+      ),
+      oql,
+    );
+  });
+
+  it("leaves a blank search out", () => {
+    assert.equal(teamMembersOql(agent, person, { team_id: "7" }, "   "), filter.replace(":this->team_id", "7"));
+  });
+
   it("waits for the team", () => {
     assert.equal(teamMembersOql(agent, person, {}), undefined);
     assert.equal(teamMembersOql(agent, person, { team_id: "" }), undefined);
