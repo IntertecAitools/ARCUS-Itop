@@ -126,6 +126,19 @@ The name is now read when the containers start instead of being compiled in, so 
 Bugs found: none in the product. While writing, a shell quirk put control characters into two regular expressions instead of `\b`; the first test run caught it and it was fixed before commit.
 
 Not covered: a full stack with iTop (the BFF's names are covered by unit tests). The hook did not record these runs automatically in this worktree, so they are listed here by hand.
+### 2026-11-23 — Production checks after the iTop refresh (PR #81)
+
+PR #81 merged as `136b52952efe`; the pipeline ran Source, Build, Approval (approved by the user) and Deploy, all succeeded. Read-only checks afterwards, through SSM and CloudFront:
+
+| Check | Result |
+|---|---|
+| Deploy of `136b52952efe` | backup copied to S3; images pulled; "image signature check off" (signing not enabled); iTop image changed (`itop-6061b2de98b8a5b5` → `itop-5eef9dacc2414264`), iTop upgrade ran in about a minute; all services healthy; live at 11:41 UTC |
+| Running images on the server | arcus-bff and arcus-web `136b52952efe`, arcus-itop and itop-cron `itop-5eef9dacc2414264`; iTop on PHP 8.4.28; BFF on Node v24.22.1 with no npm; web on nginx/1.30.7 |
+| Database | still MySQL 8.4.6, as expected: production's version comes from the `prod-env/MYSQL_IMAGE` setting, not changed |
+| Health | `/healthz` 200 on the server (port 8088) and through CloudFront; home page 200; `/api/auth/me` signed out 401 (the BFF answers); CSP header in place |
+| Warning "approvals-setup failed" | not new: `NOTIFICATION_FROM`/`MAIL_FROM` is not set yet (mailbox pending from IT) |
+
+Not covered: a signed-in check by a person; the agent full-name search bug (known, to be fixed separately); MySQL 8.4.13 in production (the user's choice).
 
 ### 2026-11-23 — iTop to Combodo's latest, its libraries patched, MySQL 8.4.13, PHP 8.4
 
