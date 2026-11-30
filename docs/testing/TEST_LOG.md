@@ -4,7 +4,7 @@ Every test run, newest last. Entries are appended automatically by `.claude/hook
 
 ## Sessions
 
-### 2026-11-30 — Agent search by full name; a second bug found behind it
+### 2026-11-30 — Agent search by full name; two more bugs found behind it
 
 Bug: in the Assign dialog, typing an agent's full name found nobody. The search put the whole term in one `LIKE` per attribute, and no single attribute holds "first last". Since 97eee164 (2026-11-05). Fix: `searchCondition` in `backend/src/itop/oql.ts`: every word must match at least one attribute (AND of ORs, at most 8 words, each escaped as before). It is used by the team-members picker and by `buildOql`, so every picker and list search now handles several words. One word gives the same query as before.
 
@@ -13,7 +13,22 @@ Bug: in the Assign dialog, typing an agent's full name found nobody. The search 
 | Backend typecheck, unit tests, build | passed; 1010/1010 (new: full name, extra spaces, word limit, apostrophe and `%` in a multi-word term, alias checked; the injection test now counts one literal per word) |
 | Live journeys on the production-like stack (`arcus-sectest`, BFF image `arcus-bff:fix`, iTop `new84`, MySQL 8.4.13) | 5 passed, 2 skipped, 1 failed. The agent is now found by full name ("My first name My last name") and picked; the journey then fails at the next step, below |
 
-Second bug, found by this run, **not fixed yet** (waiting for the user's decision): applying the Assign action (`POST /api/objects/UserRequest/8/stimulus`) returns 502, `output_fields: invalid attribute code 'approver_id' for class 'UserRequest'`. The BFF's schema (`cmdb-schema/cmdb-schema.json`, last generated 2026-10-19) still has `UserRequest.approver_id` and `approver_email`; the approvals extension `combodo-approval-extended`, installed later, deletes them (`_delta="delete"`). Any request that asks for the "full" field set of a user request (actions, updates) is refused by iTop. Production has the same extension and the same schema (checked read-only through SSM: 15 mentions of `approver_id` in the BFF's schema there).
+Second bug, found by this run, fixed in fd98a296: applying the Assign action (`POST /api/objects/UserRequest/8/stimulus`) returned 502, `output_fields: invalid attribute code 'approver_id' for class 'UserRequest'`. The BFF's schema (`cmdb-schema/cmdb-schema.json`, last generated 2026-10-19) still had `UserRequest.approver_id` and `approver_email`; the approvals extension `combodo-approval-extended`, installed later, deletes them (`_delta="delete"`), so iTop refused any request asking for the "full" field set of a user request (actions, updates). Production has the same extension and the same schema (checked read-only through SSM: 15 mentions of `approver_id` there), so it is fixed there once this deploys. Fix: the two fields removed from the schema (fields, labels, lifecycle flags, writable/read-only, the contact fieldset). New test `backend/test/schema-extensions.test.ts` reads every `_delta="delete"` field in `itop-extensions/*/datamodel.*.xml` and fails if the schema still has it (checked: fails on the old schema, passes on the new one).
+
+Third bug, in the journey itself: in "Mark as resolved" the test clicked the dialog's first `option`, which was the hidden "Not set" `<option>` of the Resolution code select, not a Service suggestion, and waited until the timeout. Now scoped to the "Service suggestions" listbox (and the team click to "Team suggestions"). Hidden until now: earlier runs failed before this step.
+
+Local test data (sectest iTop only): ServiceFamily "E2E Family", Service "E2E Support" and CustomerContract "E2E Contract" for organisation 1, created through REST, because the resolve dialog had no service to choose.
+
+| Check | Result |
+|---|---|
+| Backend typecheck, unit tests, build (after both fixes) | passed; 1016/1016 |
+| Live journeys, images `arcus-bff:fix2` / `arcus-web:fix2` (`docker/sectest/e2e-live-fix3.log`) | 5 passed, 2 skipped, 1 failed: Assign by full name now works; stuck at the Resolve dialog's option click (the test bug above) |
+| Live journeys after the test fix (`docker/sectest/e2e-live-fix4.log`, 4.9 min) | 5 passed, 2 skipped, 1 failed: Assign and Resolve both work (R-000014 resolved); fails waiting for the resolved email |
+| Why no email | iTop queued it (`AsyncSendEmail`, planned), but the local `itop-cron` has refused to sign in since 2026-11-23 ("Access wrong credentials ('arcus-service')"). `docker/itop-prod/itop-cron.sh` passes the password in a `--param_file`, and iTop's parser (`utils::LoadParamFile`) drops everything after a `#` and splits on the last `=`. The local service password has a `#`. Not fixed in this change |
+| `cron.php` run once by hand (credentials on the command line) | the queued email went out: "E2E mx37tkfu4660: R-000014 is resolved" to the portal user, with the link `/records/UserRequest/14`, so the journey's email step works once the cron runs |
+| Production cron (read-only, SSM) | runs every 10 min, no sign-in errors: its password has no `#` or `=`. The AWS and Azure generators (`init-settings.ps1`) can produce `=`, so a later rotation could break it |
+
+Not covered: the journey's last step (the portal shows Resolved with the solution) did not run in an automated pass; the request is resolved in iTop.
 
 ### 2026-11-24 — IRAOPS: demonstration data for the app's own pages
 
