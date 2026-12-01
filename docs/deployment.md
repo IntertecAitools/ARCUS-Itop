@@ -303,7 +303,7 @@ section).
 ```bash
 docker compose -f docker/docker-compose.prod.yml --env-file docker/prod.env logs --tail 50 itop-cron
 docker compose -f docker/docker-compose.prod.yml --env-file docker/prod.env exec -u www-data itop-cron \
-  sh -c 'php webservices/cron.php --param_file=/tmp/cron.params --status_only=1'
+  itop-cron --status
 ```
 
 The second lists every background task with its last run. Set

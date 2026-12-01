@@ -24,11 +24,14 @@ Local test data (sectest iTop only): ServiceFamily "E2E Family", Service "E2E Su
 | Backend typecheck, unit tests, build (after both fixes) | passed; 1016/1016 |
 | Live journeys, images `arcus-bff:fix2` / `arcus-web:fix2` (`docker/sectest/e2e-live-fix3.log`) | 5 passed, 2 skipped, 1 failed: Assign by full name now works; stuck at the Resolve dialog's option click (the test bug above) |
 | Live journeys after the test fix (`docker/sectest/e2e-live-fix4.log`, 4.9 min) | 5 passed, 2 skipped, 1 failed: Assign and Resolve both work (R-000014 resolved); fails waiting for the resolved email |
-| Why no email | iTop queued it (`AsyncSendEmail`, planned), but the local `itop-cron` has refused to sign in since 2026-11-23 ("Access wrong credentials ('arcus-service')"). `docker/itop-prod/itop-cron.sh` passes the password in a `--param_file`, and iTop's parser (`utils::LoadParamFile`) drops everything after a `#` and splits on the last `=`. The local service password has a `#`. Not fixed in this change |
+| Why no email | iTop queued it (`AsyncSendEmail`, planned), but the local `itop-cron` has refused to sign in since 2026-11-23 ("Access wrong credentials ('arcus-service')"). `docker/itop-prod/itop-cron.sh` passes the password in a `--param_file`, and iTop's parser (`utils::LoadParamFile`) drops everything after a `#` and splits on the last `=`. The local service password has a `#`. Fixed below |
 | `cron.php` run once by hand (credentials on the command line) | the queued email went out: "E2E mx37tkfu4660: R-000014 is resolved" to the portal user, with the link `/records/UserRequest/14`, so the journey's email step works once the cron runs |
 | Production cron (read-only, SSM) | runs every 10 min, no sign-in errors: its password has no `#` or `=`. The AWS and Azure generators (`init-settings.ps1`) can produce `=`, so a later rotation could break it |
+| Fix (2026-12-01): `itop-cron.sh` no longer writes a param file; `php -r` adds `--auth_pwd` to `$argv` from the environment and requires `cron.php` (iTop reads arguments with `utils::ReadParam`, global `$argv`), so the password is neither parsed by iTop's file reader nor in the process list. New `itop-cron --status` (used in `docs/deployment.md`) | `itop-cron --status` signs in with the `#` password and lists the tasks |
+| Local image `arcus-itop:cronfix`, only `itop-cron` recreated | the cron runs: `ExecAsyncTask` and `CheckStopWatchThresholds` ran within seconds, the overdue nightly backup caught up, no sign-in errors |
+| Live journeys after the fix (`docker/sectest/e2e-live-fix5.log`, 3.6 min) | **6 passed, 2 skipped, 0 failed**: the portal request is assigned by full name, resolved, the caller gets iTop's email with the link, and the portal shows it resolved with the solution |
 
-Not covered: the journey's last step (the portal shows Resolved with the solution) did not run in an automated pass; the request is resolved in iTop.
+Not covered: the cron fix on production and Azure until it is deployed (their current passwords work either way). The 2 skipped journeys are the known ones: the bell (`test.fixme`) and the pickers journey, which runs only on the mock API.
 
 ### 2026-11-24 — IRAOPS: demonstration data for the app's own pages
 
