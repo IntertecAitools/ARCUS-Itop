@@ -97,7 +97,7 @@ test('a portal request, resolved by staff, emails the caller', { tag: '@live' },
     await expect(staff.getByText(title).first()).toBeVisible();
     await applyAction(staff, 'Assign', async (dialog) => {
       await dialog.locator('#field-team_id').click();
-      await dialog.getByRole('option').first().click();
+      await dialog.getByRole('listbox', { name: 'Team suggestions' }).getByRole('option').first().click();
       await dialog.locator('#field-agent_id').fill(process.env.E2E_STAFF_NAME ?? '');
       await dialog.getByRole('option', { name: process.env.E2E_STAFF_NAME ?? '' }).click();
     });
@@ -105,7 +105,9 @@ test('a portal request, resolved by staff, emails the caller', { tag: '@live' },
       const service = dialog.locator('#field-service_id');
       if ((await service.count()) && !(await service.inputValue())) {
         await service.click();
-        await dialog.getByRole('option').first().click();
+        // Scoped to the suggestions: the Resolution code <select> above has
+        // hidden <option>s ("Not set") that would match first and never click.
+        await dialog.getByRole('listbox', { name: 'Service suggestions' }).getByRole('option').first().click();
       }
       const code = dialog.locator('#field-resolution_code');
       if (await code.count()) await code.selectOption('assistance');

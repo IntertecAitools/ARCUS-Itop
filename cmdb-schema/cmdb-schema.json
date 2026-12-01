@@ -31084,23 +31084,6 @@
     "via_att": "name",
     "via_key": "agent_id"
    },
-   "approver_email": {
-    "owner": "UserRequest",
-    "type": "ExternalField",
-    "ui": "readonly",
-    "via_att": "email",
-    "via_key": "approver_id"
-   },
-   "approver_id": {
-    "depends_on": [
-     "org_id"
-    ],
-    "filter": "SELECT Person WHERE org_id= :this->org_id",
-    "owner": "UserRequest",
-    "target": "Person",
-    "type": "ExternalKey",
-    "ui": "picker"
-   },
    "assignment_date": {
     "owner": "UserRequest",
     "type": "DateTime",
@@ -31578,8 +31561,6 @@
    "fields": {
     "agent_id": "Agent",
     "agent_name": "Agent Name",
-    "approver_email": "Approver Email",
-    "approver_id": "Approver",
     "assignment_date": "Assignment date",
     "caller_id": "Caller",
     "caller_name": "Caller Name",
@@ -31730,9 +31711,6 @@
      "agent_id": [
       "hidden"
      ],
-     "approver_id": [
-      "read_only"
-     ],
      "assignment_date": [
       "hidden"
      ],
@@ -31812,9 +31790,6 @@
       "read_only",
       "must_prompt"
      ],
-     "approver_id": [
-      "read_only"
-     ],
      "assignment_date": [
       "read_only"
      ],
@@ -31889,9 +31864,6 @@
     },
     "closed": {
      "agent_id": [
-      "read_only"
-     ],
-     "approver_id": [
       "read_only"
      ],
      "assignment_date": [
@@ -32018,9 +31990,6 @@
      "agent_id": [
       "hidden"
      ],
-     "approver_id": [
-      "hidden"
-     ],
      "assignment_date": [
       "hidden"
      ],
@@ -32099,9 +32068,6 @@
       "mandatory",
       "read_only"
      ],
-     "approver_id": [
-      "read_only"
-     ],
      "assignment_date": [
       "read_only"
      ],
@@ -32175,9 +32141,6 @@
     },
     "new": {
      "agent_id": [
-      "hidden"
-     ],
-     "approver_id": [
       "hidden"
      ],
      "assignment_date": [
@@ -32261,9 +32224,6 @@
       "mandatory",
       "read_only"
      ],
-     "approver_id": [
-      "read_only"
-     ],
      "assignment_date": [
       "read_only"
      ],
@@ -32338,9 +32298,6 @@
     },
     "rejected": {
      "agent_id": [
-      "hidden"
-     ],
-     "approver_id": [
       "hidden"
      ],
      "assignment_date": [
@@ -32418,9 +32375,6 @@
     },
     "resolved": {
      "agent_id": [
-      "read_only"
-     ],
-     "approver_id": [
       "read_only"
      ],
      "assignment_date": [
@@ -32538,9 +32492,6 @@
     "waiting_for_approval": {
      "agent_id": [
       "hidden"
-     ],
-     "approver_id": [
-      "must_prompt"
      ],
      "assignment_date": [
       "hidden"
@@ -32780,8 +32731,7 @@
       {
        "fields": [
         "team_id",
-        "agent_id",
-        "approver_id"
+        "agent_id"
        ],
        "id": "fieldset:Ticket:contact",
        "label": "Contacts"
@@ -32860,7 +32810,6 @@
   },
   "readonly": [
    "agent_name",
-   "approver_email",
    "caller_name",
    "org_name",
    "parent_change_ref",
@@ -32874,7 +32823,6 @@
   ],
   "writable": [
    "agent_id",
-   "approver_id",
    "assignment_date",
    "caller_id",
    "close_date",

@@ -1,9 +1,8 @@
 import { badRequest } from "../../core/errors.js";
 import type { ItopClient } from "../../itop/client.js";
 import { normalizeObjects, parseFoundCount } from "../../itop/normalize.js";
-import { buildOql } from "../../itop/oql.js";
+import { buildOql, searchCondition } from "../../itop/oql.js";
 import { currentCaller } from "../../core/request-context.js";
-import { assertIdentifier, likeContains } from "../../itop/oql.js";
 import { TEAM_MEMBERS_FILTER, UNTRANSLATED_FILTER, type CmdbSchema } from "../../schema/load.js";
 import type { ClassInfo, Field } from "../../schema/types.js";
 
@@ -224,12 +223,9 @@ export function teamMembersOql(
   const alias = /^\s*SELECT\s+\w+\s+AS\s+(\w+)/i.exec(oql)?.[1];
   if (!complete || !alias) return undefined;
 
-  const term = q?.trim();
-  if (!term || targetInfo.searchable.length === 0) return oql;
-  const matches = targetInfo.searchable.map(
-    (attcode) => `${alias}.${assertIdentifier(attcode, "attribute")} LIKE ${likeContains(term)}`,
-  );
-  return `${oql} AND (${matches.join(" OR ")})`;
+  if (!q || targetInfo.searchable.length === 0) return oql;
+  const condition = searchCondition(q, targetInfo.searchable, alias);
+  return condition ? `${oql} AND ${condition}` : oql;
 }
 
 interface TranslatedFilter {

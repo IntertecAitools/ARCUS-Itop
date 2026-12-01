@@ -4,6 +4,35 @@ Every test run, newest last. Entries are appended automatically by `.claude/hook
 
 ## Sessions
 
+### 2026-11-30 — Agent search by full name; two more bugs found behind it
+
+Bug: in the Assign dialog, typing an agent's full name found nobody. The search put the whole term in one `LIKE` per attribute, and no single attribute holds "first last". Since 97eee164 (2026-11-05). Fix: `searchCondition` in `backend/src/itop/oql.ts`: every word must match at least one attribute (AND of ORs, at most 8 words, each escaped as before). It is used by the team-members picker and by `buildOql`, so every picker and list search now handles several words. One word gives the same query as before.
+
+| Check | Result |
+|---|---|
+| Backend typecheck, unit tests, build | passed; 1010/1010 (new: full name, extra spaces, word limit, apostrophe and `%` in a multi-word term, alias checked; the injection test now counts one literal per word) |
+| Live journeys on the production-like stack (`arcus-sectest`, BFF image `arcus-bff:fix`, iTop `new84`, MySQL 8.4.13) | 5 passed, 2 skipped, 1 failed. The agent is now found by full name ("My first name My last name") and picked; the journey then fails at the next step, below |
+
+Second bug, found by this run, fixed in fd98a296: applying the Assign action (`POST /api/objects/UserRequest/8/stimulus`) returned 502, `output_fields: invalid attribute code 'approver_id' for class 'UserRequest'`. The BFF's schema (`cmdb-schema/cmdb-schema.json`, last generated 2026-10-19) still had `UserRequest.approver_id` and `approver_email`; the approvals extension `combodo-approval-extended`, installed later, deletes them (`_delta="delete"`), so iTop refused any request asking for the "full" field set of a user request (actions, updates). Production has the same extension and the same schema (checked read-only through SSM: 15 mentions of `approver_id` there), so it is fixed there once this deploys. Fix: the two fields removed from the schema (fields, labels, lifecycle flags, writable/read-only, the contact fieldset). New test `backend/test/schema-extensions.test.ts` reads every `_delta="delete"` field in `itop-extensions/*/datamodel.*.xml` and fails if the schema still has it (checked: fails on the old schema, passes on the new one).
+
+Third bug, in the journey itself: in "Mark as resolved" the test clicked the dialog's first `option`, which was the hidden "Not set" `<option>` of the Resolution code select, not a Service suggestion, and waited until the timeout. Now scoped to the "Service suggestions" listbox (and the team click to "Team suggestions"). Hidden until now: earlier runs failed before this step.
+
+Local test data (sectest iTop only): ServiceFamily "E2E Family", Service "E2E Support" and CustomerContract "E2E Contract" for organisation 1, created through REST, because the resolve dialog had no service to choose.
+
+| Check | Result |
+|---|---|
+| Backend typecheck, unit tests, build (after both fixes) | passed; 1016/1016 |
+| Live journeys, images `arcus-bff:fix2` / `arcus-web:fix2` (`docker/sectest/e2e-live-fix3.log`) | 5 passed, 2 skipped, 1 failed: Assign by full name now works; stuck at the Resolve dialog's option click (the test bug above) |
+| Live journeys after the test fix (`docker/sectest/e2e-live-fix4.log`, 4.9 min) | 5 passed, 2 skipped, 1 failed: Assign and Resolve both work (R-000014 resolved); fails waiting for the resolved email |
+| Why no email | iTop queued it (`AsyncSendEmail`, planned), but the local `itop-cron` has refused to sign in since 2026-11-23 ("Access wrong credentials ('arcus-service')"). `docker/itop-prod/itop-cron.sh` passes the password in a `--param_file`, and iTop's parser (`utils::LoadParamFile`) drops everything after a `#` and splits on the last `=`. The local service password has a `#`. Fixed below |
+| `cron.php` run once by hand (credentials on the command line) | the queued email went out: "E2E mx37tkfu4660: R-000014 is resolved" to the portal user, with the link `/records/UserRequest/14`, so the journey's email step works once the cron runs |
+| Production cron (read-only, SSM) | runs every 10 min, no sign-in errors: its password has no `#` or `=`. The AWS and Azure generators (`init-settings.ps1`) can produce `=`, so a later rotation could break it |
+| Fix (2026-12-01): `itop-cron.sh` no longer writes a param file; `php -r` adds `--auth_pwd` to `$argv` from the environment and requires `cron.php` (iTop reads arguments with `utils::ReadParam`, global `$argv`), so the password is neither parsed by iTop's file reader nor in the process list. New `itop-cron --status` (used in `docs/deployment.md`) | `itop-cron --status` signs in with the `#` password and lists the tasks |
+| Local image `arcus-itop:cronfix`, only `itop-cron` recreated | the cron runs: `ExecAsyncTask` and `CheckStopWatchThresholds` ran within seconds, the overdue nightly backup caught up, no sign-in errors |
+| Live journeys after the fix (`docker/sectest/e2e-live-fix5.log`, 3.6 min) | **6 passed, 2 skipped, 0 failed**: the portal request is assigned by full name, resolved, the caller gets iTop's email with the link, and the portal shows it resolved with the solution |
+
+Not covered: the cron fix on production and Azure until it is deployed (their current passwords work either way). The 2 skipped journeys are the known ones: the bell (`test.fixme`) and the pickers journey, which runs only on the mock API.
+
 ### 2026-11-24 — IRAOPS: demonstration data for the app's own pages
 
 `backend/scripts/demo-data/seed-app.mjs`, run in a one-off container of the BFF image, through the app's own services as the IRAOPS administrator inside the `iraops` customer (dated history written to the BFF tables directly).
@@ -126,6 +155,19 @@ The name is now read when the containers start instead of being compiled in, so 
 Bugs found: none in the product. While writing, a shell quirk put control characters into two regular expressions instead of `\b`; the first test run caught it and it was fixed before commit.
 
 Not covered: a full stack with iTop (the BFF's names are covered by unit tests). The hook did not record these runs automatically in this worktree, so they are listed here by hand.
+### 2026-11-23 — Production checks after the iTop refresh (PR #81)
+
+PR #81 merged as `136b52952efe`; the pipeline ran Source, Build, Approval (approved by the user) and Deploy, all succeeded. Read-only checks afterwards, through SSM and CloudFront:
+
+| Check | Result |
+|---|---|
+| Deploy of `136b52952efe` | backup copied to S3; images pulled; "image signature check off" (signing not enabled); iTop image changed (`itop-6061b2de98b8a5b5` → `itop-5eef9dacc2414264`), iTop upgrade ran in about a minute; all services healthy; live at 11:41 UTC |
+| Running images on the server | arcus-bff and arcus-web `136b52952efe`, arcus-itop and itop-cron `itop-5eef9dacc2414264`; iTop on PHP 8.4.28; BFF on Node v24.22.1 with no npm; web on nginx/1.30.7 |
+| Database | still MySQL 8.4.6, as expected: production's version comes from the `prod-env/MYSQL_IMAGE` setting, not changed |
+| Health | `/healthz` 200 on the server (port 8088) and through CloudFront; home page 200; `/api/auth/me` signed out 401 (the BFF answers); CSP header in place |
+| Warning "approvals-setup failed" | not new: `NOTIFICATION_FROM`/`MAIL_FROM` is not set yet (mailbox pending from IT) |
+
+Not covered: a signed-in check by a person; the agent full-name search bug (known, to be fixed separately); MySQL 8.4.13 in production (the user's choice).
 
 ### 2026-11-23 — iTop to Combodo's latest, its libraries patched, MySQL 8.4.13, PHP 8.4
 

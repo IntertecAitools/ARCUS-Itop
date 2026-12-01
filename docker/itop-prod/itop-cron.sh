@@ -15,15 +15,31 @@ ITOP_CRON_PASSWORD=${ITOP_CRON_PASSWORD:-${ITOP_PASSWORD:-}}
 CONF=/var/www/html/conf/production/config-itop.php
 # Written by itop-setup when it has finished (production only).
 DONE=/var/www/html/data/arcus-setup.done
-PARAMS=/tmp/cron.params
 
 : "${ITOP_CRON_USER:?ITOP_CRON_USER is not set}"
 : "${ITOP_CRON_PASSWORD:?ITOP_CRON_PASSWORD is not set}"
 
-# A params file rather than --auth_pwd on the command line, so the password
-# is not in the process list.
-umask 077
-printf 'auth_user=%s\nauth_pwd=%s\n' "$ITOP_CRON_USER" "$ITOP_CRON_PASSWORD" > "$PARAMS"
+# Runs cron.php with the password taken from the environment inside PHP.
+# Not --auth_pwd on the command line: that shows in the process list. Not
+# --param_file either: iTop's reader (utils::LoadParamFile) drops everything
+# after a '#' and splits the line on its last '=', so a password with either
+# character never signs in -- silently, and no email, SLA timer or escalation
+# runs. cron.php reads its arguments from the global $argv (utils::ReadParam),
+# so the password is added there, in this process only.
+run_cron() {
+    # shellcheck disable=SC2016 # PHP code: PHP expands $argv, not the shell.
+    ITOP_CRON_PASSWORD="$ITOP_CRON_PASSWORD" php -r '
+        $argv[] = "--auth_pwd=" . getenv("ITOP_CRON_PASSWORD");
+        $argc = count($argv);
+        require "/var/www/html/webservices/cron.php";
+    ' -- --auth_user="$ITOP_CRON_USER" "$@"
+}
+
+# `itop-cron --status`: every background task with its last and next run.
+if [ "${1:-}" = "--status" ]; then
+    run_cron --status_only=1
+    exit $?
+fi
 
 while :; do
     if [ ! -f "$CONF" ]; then
@@ -36,10 +52,10 @@ while :; do
         sleep 15
         continue
     fi
-    php /var/www/html/webservices/cron.php --param_file="$PARAMS" --verbose="${ITOP_CRON_VERBOSE:-0}"
+    run_cron --verbose="${ITOP_CRON_VERBOSE:-0}"
     status=$?
     if [ "$status" -ne 0 ]; then
-        echo "itop-cron: cron.php exited with $status; retrying in 60 s" >&2
+        echo "itop-cron: cron.php exited with $status; retrying in 60 s. On 'Access wrong credentials': ITOP_CRON_USER / ITOP_CRON_PASSWORD (else ITOP_USER / ITOP_PASSWORD) do not match an iTop Administrator account." >&2
         sleep 60
     else
         sleep "${ITOP_CRON_PAUSE:-10}"
