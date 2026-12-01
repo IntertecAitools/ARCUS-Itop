@@ -27,6 +27,7 @@ DONE=/var/www/html/data/arcus-setup.done
 # runs. cron.php reads its arguments from the global $argv (utils::ReadParam),
 # so the password is added there, in this process only.
 run_cron() {
+    # shellcheck disable=SC2016 # PHP code: PHP expands $argv, not the shell.
     ITOP_CRON_PASSWORD="$ITOP_CRON_PASSWORD" php -r '
         $argv[] = "--auth_pwd=" . getenv("ITOP_CRON_PASSWORD");
         $argc = count($argv);
@@ -54,7 +55,7 @@ while :; do
     run_cron --verbose="${ITOP_CRON_VERBOSE:-0}"
     status=$?
     if [ "$status" -ne 0 ]; then
-        echo "itop-cron: cron.php exited with $status; retrying in 60 s."             "On 'Access wrong credentials': ITOP_CRON_USER / ITOP_CRON_PASSWORD"             "(else ITOP_USER / ITOP_PASSWORD) do not match an iTop Administrator account." >&2
+        echo "itop-cron: cron.php exited with $status; retrying in 60 s. On 'Access wrong credentials': ITOP_CRON_USER / ITOP_CRON_PASSWORD (else ITOP_USER / ITOP_PASSWORD) do not match an iTop Administrator account." >&2
         sleep 60
     else
         sleep "${ITOP_CRON_PAUSE:-10}"
