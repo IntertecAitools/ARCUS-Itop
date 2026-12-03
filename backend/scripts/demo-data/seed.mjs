@@ -221,7 +221,7 @@ async function main() {
   for (const [family, list] of C.CATALOGUE) {
     const famId = await make('ServiceFamily', `family:${family}`, { name: family });
     await pool(`services ${family}`, list, async ([svc, subList]) => {
-      const sid = await make('Service', `service:${svc}`, { name: svc, org_id: providerId, servicefamily_id: famId, status: 'production', description: `${svc} for client staff, provided by the IRAOPS service desk.` });
+      const sid = await make('Service', `service:${svc}`, { name: svc, org_id: providerId, servicefamily_id: famId, status: 'production', description: `${svc} for client staff, provided by the ${C.PROVIDER} service desk.` });
       services[svc] = sid;
       for (const [sub, type, team] of subList) {
         const id = await make('ServiceSubcategory', `sub:${svc}:${sub}`, { name: sub, service_id: sid, request_type: type, status: 'production', description: `${sub} (${svc}).` });
@@ -266,7 +266,7 @@ async function main() {
     });
   });
   await pool('supplier contracts', C.PROVIDER_CONTRACTS, async ([name, vendor, cost]) => {
-    await make('ProviderContract', `pc:${name}`, { name, org_id: providerId, provider_id: vendorIds[vendor], status: 'production', start_date: '2025-07-01', end_date: '2027-06-30', cost: String(cost), cost_currency: 'dollars', cost_unit: 'per year', billing_frequency: 'yearly', description: `${name}, held by IRAOPS for client services.` });
+    await make('ProviderContract', `pc:${name}`, { name, org_id: providerId, provider_id: vendorIds[vendor], status: 'production', start_date: '2025-07-01', end_date: '2027-06-30', cost: String(cost), cost_currency: 'dollars', cost_unit: 'per year', billing_frequency: 'yearly', description: `${name}, held by ${C.PROVIDER} for client services.` });
   });
 
   // Equipment catalogue.
