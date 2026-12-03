@@ -319,17 +319,17 @@ function Hero() {
    Logo marquee
    ----------------------------------------------------------------------- */
 
-// Invented organisations with simple generated marks: placeholders until
-// real customer logos (with permission) replace them.
+// Sectors, not customers: invented company names here read as customer logos.
+// Replace with real customer logos only with their permission (FUN-02).
 const ORGS = [
-  { name: 'Northgate', mark: 'circle' },
-  { name: 'Halcyon', mark: 'square' },
-  { name: 'Meridian', mark: 'tri' },
-  { name: 'Orbitline', mark: 'ring' },
-  { name: 'Tessel', mark: 'diamond' },
-  { name: 'Alderbank', mark: 'bars' },
-  { name: 'Quayside', mark: 'circle' },
-  { name: 'Lumen Health', mark: 'ring' },
+  { name: 'Banking', mark: 'bars' },
+  { name: 'Healthcare', mark: 'ring' },
+  { name: 'Logistics', mark: 'square' },
+  { name: 'Government', mark: 'tri' },
+  { name: 'Hospitality', mark: 'circle' },
+  { name: 'Retail', mark: 'diamond' },
+  { name: 'Education', mark: 'square' },
+  { name: 'Utilities', mark: 'ring' },
 ] as const;
 
 function OrgMark({ mark }: { mark: (typeof ORGS)[number]['mark'] }) {
@@ -394,17 +394,17 @@ function Solutions() {
     {
       widget: <SlaFlowWidget />,
       title: 'SLAs that act on their own',
-      body: 'Clocks run on business hours, pause while you wait on the caller, and escalate before a breach, not after.',
+      body: 'Clocks run on business hours, pause while you wait on the caller, and warn the team before a breach, not after.',
     },
     {
       widget: <ActivityFeedWidget />,
       title: 'Every hand-off, as it happens',
-      body: 'Assignments, approvals, CAB decisions and root causes land in one feed, so nobody chases a status update.',
+      body: 'Assignments, approvals and CAB decisions are recorded on the ticket and reach the people involved by email and the bell, so nobody chases a status update.',
     },
     {
       widget: <MetricTilesWidget />,
       title: 'Numbers you can steer by',
-      body: 'Time to own, time to resolve and SLA compliance by team and service, live, with the trend beside it.',
+      body: 'Time to own, time to resolve and SLA compliance by team, priority and customer, live, with the trend beside it.',
     },
   ];
   return (
@@ -603,11 +603,11 @@ function Bento() {
    ----------------------------------------------------------------------- */
 
 const FEATURES = [
-  { icon: Siren, title: 'Incidents & major incidents', body: 'Triage, assign and resolve, then run a bridge when one outage hits hundreds of people.' },
+  { icon: Siren, title: 'Incidents & major incidents', body: 'Triage, assign and resolve, then declare a major incident and update everyone affected at once.' },
   { icon: ClipboardCheck, title: 'Request catalogue & approvals', body: 'Forms per service, approvals by role or manager, and fulfilment that tracks itself.' },
   { icon: Search, title: 'Problems & root cause', body: 'Group repeat incidents, record the root cause and the workaround, and stop the next one.' },
   { icon: GitPullRequest, title: 'Changes & CAB', body: 'Risk-assessed changes, CAB review and a calendar that shows what is landing when.' },
-  { icon: Timer, title: 'SLAs & business hours', body: 'Response and resolution targets per priority, on each team’s calendar and holidays.' },
+  { icon: Timer, title: 'SLAs & business hours', body: 'Response and resolution targets per priority, counted in each contract’s business hours and holidays.' },
   { icon: Boxes, title: 'CMDB', body: 'Servers, apps, contracts and who depends on them, linked to every ticket that touches them.' },
   { icon: LifeBuoy, title: 'Self-service portal', body: 'Employees raise requests, follow progress and find answers without calling anyone.' },
   { icon: KeyRound, title: 'Single sign-on & MFA', body: 'Sign in with Microsoft Entra ID or a password plus an authenticator code.' },
@@ -646,24 +646,25 @@ function Features() {
    Stories carousel
    ----------------------------------------------------------------------- */
 
-// Illustrative stories: swap for real, attributed customer quotes when there are some.
+// What each role gets, written as goals: not customer quotes. Replace with
+// real, attributed customer quotes only when there are some (FUN-02).
 const STORIES = [
   {
-    quote: 'Our P1s are owned in minutes, not hours.',
-    body: 'Clocks that follow our shifts and an escalation that fires on its own took the guesswork out of nights and weekends.',
-    who: 'IT operations lead',
+    quote: 'Own every P1 in minutes, not hours.',
+    body: 'Clocks that follow business hours and a warning before the target is missed take the guesswork out of nights and weekends.',
+    who: 'For IT operations leads',
     initials: 'IO',
   },
   {
-    quote: 'Employees stopped emailing us “any update?”',
-    body: 'The portal shows them exactly where their request is, so the service desk spends its time fixing things instead.',
-    who: 'Service desk manager',
+    quote: 'Fewer “any update?” emails.',
+    body: 'The portal shows employees exactly where their request is, so the service desk spends its time fixing things instead.',
+    who: 'For service desk managers',
     initials: 'SD',
   },
   {
-    quote: 'CAB went from an hour to fifteen minutes.',
-    body: 'Risk, impact and the change calendar are on one screen, so the board decides instead of hunting for context.',
-    who: 'Change manager',
+    quote: 'A shorter CAB.',
+    body: 'Plans, risk score and the change calendar are on one screen, so the board decides instead of hunting for context.',
+    who: 'For change managers',
     initials: 'CM',
   },
 ];
@@ -676,7 +677,7 @@ function Stories() {
     <section aria-labelledby="stories-heading" className="py-24">
       <div className="mx-auto grid max-w-7xl gap-12 px-5 sm:px-8 lg:grid-cols-[1fr_1.4fr]">
         <Reveal className="flex flex-col">
-          <Chip className="self-start">Stories</Chip>
+          <Chip className="self-start">Who it helps</Chip>
           <h2 id="stories-heading" className="mt-5 max-w-sm text-[22px] leading-8 font-medium text-ink">
             What changes when the whole desk works in one place.
           </h2>
@@ -727,14 +728,13 @@ function Stories() {
 const INTEGRATIONS = [
   { icon: Mail, name: 'Email to ticket', body: 'Every message to the desk becomes a ticket.' },
   { icon: KeyRound, name: 'Microsoft Entra ID', body: 'Single sign-on for staff and employees.' },
-  { icon: BellRing, name: 'Microsoft Teams', body: 'P1 alerts straight into the on-call channel.' },
-  { icon: MessageSquare, name: 'Slack', body: 'Route updates to the right channel.' },
+  { icon: Globe, name: 'OpenID Connect', body: 'Single sign-on with any OpenID Connect provider.' },
   { icon: Database, name: 'Built-in CMDB', body: 'A proven CMDB and record store underneath.' },
-  { icon: Users, name: 'LDAP / Active Directory', body: 'People and teams kept in sync.' },
-  { icon: FileSpreadsheet, name: 'Data import', body: 'Bring CSV and scheduled syncs in, mapped.' },
-  { icon: Globe, name: 'REST API', body: 'Automate anything the screens can do.' },
+  { icon: Users, name: 'Sync sources', body: 'Repeated feeds from an HR or inventory tool, reconciled.' },
+  { icon: FileSpreadsheet, name: 'Data import', body: 'CSV or Excel, mapped, with a dry run first.' },
+  { icon: Network, name: 'Impact analysis', body: 'See what depends on a server before you touch it.' },
   { icon: AtSign, name: 'SMTP notifications', body: 'Templated emails on any state change.' },
-  { icon: Network, name: 'Monitoring alerts', body: 'Turn alerts into incidents automatically.' },
+  { icon: BellRing, name: 'In-app bell', body: 'The same notifications inside the app.' },
 ];
 
 function Integrations() {
@@ -746,7 +746,7 @@ function Integrations() {
           chip="Integrations"
           id="integrations-heading"
           title="Connects to the tools you already run"
-          sub="Mail, identity, chat and your existing records plug in, so the desk fits your estate instead of the other way round."
+          sub="Mail, identity and your existing records plug in, so the desk fits your estate instead of the other way round."
         />
         <Reveal delay={150}>
           <Link to="/login" className={buttonClasses({ size: 'lg', className: 'h-11 px-5' })}>
@@ -784,14 +784,14 @@ const EDITIONS = [
     name: 'Professional',
     tag: 'Most chosen',
     blurb: 'Full ITSM for teams that run changes and problems.',
-    items: ['Everything in Essentials', 'Problems and root cause', 'Changes and CAB', 'Approvals and request forms'],
+    items: ['Everything in Essentials', 'Problems and root cause', 'Changes and CAB', 'Approvals and request forms', 'Single sign-on'],
     highlight: true,
   },
   {
     name: 'Enterprise',
     tag: 'For groups and regulated estates',
-    blurb: 'Many organisations, strict access, your own identity provider.',
-    items: ['Everything in Professional', 'Multi-tenancy', 'Single sign-on and MFA', 'Audit and data sync'],
+    blurb: 'Many organisations on one desk, each with its own branding and administration.',
+    items: ['Everything in Professional', 'Multi-tenancy', 'Data-quality audit and sync sources', 'Premium support included'],
   },
 ];
 

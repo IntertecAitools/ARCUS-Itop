@@ -4,6 +4,30 @@ Every test run, newest last. Entries are appended automatically by `.claude/hook
 
 ## Sessions
 
+### 2026-12-03 — Customer delivery pack (docs/delivery) and landing page claims
+
+Branch `claude/readiness-delivery-pack-3d1c21`. Mostly documents; one frontend copy change (landing page) and a small change to the demo-data scripts. The hook did not record these runs (they ran in the background), so they are listed here.
+
+| What ran | Result |
+|---|---|
+| Frontend typecheck (`npm run typecheck`) after the landing page copy change | ✅ no errors |
+| Frontend unit tests (`npx vitest run`) | ✅ 64 files, 337 passed, 0 failed |
+| Demo-data scripts: `node --check` on `content.mjs`, `seed.mjs`, `seed-app.mjs` after making provider / domain / tenant settable | ✅ all parse |
+| `content.mjs` imported with and without `DEMO_PROVIDER` / `DEMO_DOMAIN` | ✅ defaults still IRAOPS / iraops.ae; override renames locations and the staff-directory report |
+| GTM-06 quote workbook recalculated in Microsoft Excel (default inputs: Professional, SaaS, 50 agents, 3 years) | ✅ every total equals a hand calculation (total contract value 98,880.00 with placeholder prices) |
+| DOC-02 screenshots: production build on sample data (`VITE_API_MODE=mock`) served on :5183, 28 pages captured with Playwright | ✅ 28 / 28 after fixes below |
+
+Problems found and fixed
+- Screenshot script: the Vite dev server took over 30 s for a first page, so the first run timed out; switched to a production build + preview. Detail pages could not be opened by clicking list rows (rows are not links) and the incident list was empty: the script now sets the mock's `seeded` flag and the light theme, and opens records by their sample ids. (`docs/delivery/tools/shoot-guides.mjs`)
+- While checking claims: email to ticket creates **incidents**, not requests (guides and a UAT script corrected); SaaS has no separate staging platform and runs in N. Virginia, so "UAE cloud hosting" is a dedicated installation only (IMP-01, IMP-06, GTM-01 corrected; comparison workbook change proposed in FUN-02).
+
+Not covered
+- No browser journey (Playwright `npm run e2e`) after the landing page copy change; the change is text only and the typecheck and unit tests pass. The changed page was checked once in a browser (sample-data build): the editions, integrations and "Who it helps" sections show the new wording, and none of the removed claims (Teams, Slack, invented company names, "run a bridge", SSO under Enterprise) appear.
+- The demo-data seed was not run against an installation (needs an approved place: GTM-01).
+- The UAT scripts (IMP-05) were written from the screens and docs; they were not executed.
+
+CI on PR #87: Security scans failed on `react-router` 7.18.4 (the same CVE as above, not caused by this branch); resolved by merging `main`, which has 7.18.7. A local bump to 7.18.5 was dropped in favour of main's.
+
 ### 2026-12-03 (later) — Non-production Terraform (ARC-09), security-scan fix
 
 Same branch, PR #86. Nothing applied in AWS; `nonprod_enabled` stays `false`.
