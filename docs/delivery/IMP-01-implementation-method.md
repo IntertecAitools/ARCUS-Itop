@@ -157,6 +157,7 @@ Activities
 - Reconcile: counts per type, a sample of records checked field by field by the customer.
 - Repeat until clean. Record the timings; they plan the cutover (IMP-06).
 - Agree what happens to tickets still open in the old tool at cutover (move, or finish in the old tool).
+- Note: the import wizard loads people, organisations, teams, locations, CIs and software, not tickets. Moving open tickets or ticket history needs a scripted load by Arcus engineering, scoped and priced in phase 1; most customers re-raise the few open tickets by hand and keep the old tool read-only for history.
 
 Deliverables
 - **Mapping sheet** — old field → new field, with transformation rules.
