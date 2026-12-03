@@ -107,7 +107,7 @@ Root causes of incidents. Backend: `backend/src/modules/problems/`; iTop extensi
 | Feature | What it does | Who uses it | Status | Where |
 |---|---|---|---|---|
 | Problem records | New problem, My problems, All open problems, Search | Problem managers | ✅ Built | Problem management in the sidebar; `/records/Problem/:id` |
-| Root cause tab | Root cause, workaround and solution fields | Problem managers | ✅ Built | Root cause tab; `GET|PUT /api/problems/:id/analysis` |
+| Root cause tab | Root cause, workaround and solution fields | Problem managers | ✅ Built | Root cause tab; `GET\|PUT /api/problems/:id/analysis` |
 | Root-cause evidence and likely causes | Related incidents, changes, CIs and log entries over a look-back window (default 72 hours), with scored likely causes | Problem managers | ✅ Built | `GET /api/problems/:id/rca-evidence` |
 | AI-drafted RCA | Claude drafts a root-cause analysis citing the evidence; a person reviews and edits before saving; the log and history record the model and the reviewer | Problem managers | ✅ Built (PRO, `ai` feature; Anthropic API or Amazon Bedrock; can be turned off per installation or customer) | "Draft with AI"; `POST /api/problems/:id/rca-draft`; see [06-agents.md](06-agents.md) |
 | Known error from a problem | Create a known error pre-filled from the problem | Problem managers | ✅ Built | `POST /api/problems/:id/known-errors` |
@@ -122,12 +122,12 @@ Planned changes to services and CIs. Backend: `backend/src/modules/changes/`; iT
 |---|---|---|---|---|
 | Change records | Routine, normal and emergency changes; New change, Changes assigned to me, Open, Awaiting approval, Awaiting acceptance, Search; "My changes" | Change implementors and supervisors | ✅ Built | Change management in the sidebar; `/records/NormalChange/:id` etc. |
 | Required plans per change type | Implementation, rollback and test plans; the Plan and Implement steps are refused until the plans the type requires exist | Change managers; administrators set the rules | ✅ Built | CAB & plans tab; `PUT /api/changes/:id/plans`; `/change-rules` |
-| Risk questionnaire | Weighted questions per change type, score 0–100 (low, medium, high); a high-risk routine change is refused and must go to the CAB | Change implementors; administrators define questions | ✅ Built | CAB & plans tab; `GET|PUT /api/changes/:id/risk`; `/change-risk` |
+| Risk questionnaire | Weighted questions per change type, score 0–100 (low, medium, high); a high-risk routine change is refused and must go to the CAB | Change implementors; administrators define questions | ✅ Built | CAB & plans tab; `GET\|PUT /api/changes/:id/risk`; `/change-risk` |
 | Awaiting CAB queue | Normal and emergency changes waiting for the board | CAB members | ✅ Built | `/cab`; `GET /api/changes/cab` |
 | CAB decisions | Approved, deferred or rejected, with meeting date, attendees (free text), conditions and notes; moves the change's lifecycle | CAB, change supervisors | ✅ Built | CAB & plans tab; `POST /api/changes/:id/cab-decisions` |
 | Change calendar | Changes by planned dates (month, week, day), filterable by team, CI, service and organisation; clashes (same CI or service at the same time) and blackout windows flagged | Change managers, CAB | ✅ Built | `/change-calendar`; `GET /api/changes/calendar` |
 | Change blackouts | Periods closed to changes | Administrators | ✅ Built | `/change-blackouts`; `/api/admin/change-blackouts` |
-| Post-implementation review | Outcome, what went well or badly, incidents caused, follow-up actions; a queue of changes still due a review | Change managers | ✅ Built | `/pir-due`; `GET|PUT /api/changes/:id/pir` |
+| Post-implementation review | Outcome, what went well or badly, incidents caused, follow-up actions; a queue of changes still due a review | Change managers | ✅ Built | `/pir-due`; `GET\|PUT /api/changes/:id/pir` |
 | Change approver mapping | Approvers chosen automatically per change type or service | — | 🟡 Partly built — CAB decisions record free-text attendees; no approver rules | — |
 | Change impact assessment | Impact from the CIs and services a change touches | — | 🟡 Partly built — calendar clash detection only | — |
 | Post-facto changes | Record a change after it was made (retrospective) | — | ❌ Not built | — |
