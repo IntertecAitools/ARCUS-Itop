@@ -1,0 +1,25 @@
+# Customer delivery pack
+
+What we use to sell, implement, train and support an Arcus Service Desk customer. Customer-facing documents name the product **Arcus Service Desk** and never the engine underneath.
+
+| ID | Document | Status |
+|---|---|---|
+| IMP-01 | [Standard implementation method](IMP-01-implementation-method.md) | Draft for Delivery review |
+| IMP-05 | [UAT script library](IMP-05-uat-script-library.md) · [workbook](IMP-05-uat-scripts.xlsx) | Draft (52 scripts, six practices) |
+| IMP-06 | [Cutover runbook and go-live checklist](IMP-06-cutover-runbook.md) | Draft for Delivery and Operations review |
+| SUP-11 | [Training courses](SUP-11-training-courses.md) | Outlines done; slides and exercise cards to make |
+| DOC-02 | [Agent guide](guides/agent-guide.md) · [Portal guide](guides/portal-guide.md) | English draft with screenshots; Arabic is a follow-up |
+| GTM-01 | [Demo tenant and demo scripts per edition](GTM-01-demo-tenant-and-scripts.md) | Scripts done; tenant not loaded (needs a decision on where) |
+| GTM-06 | [Quick quote tool](GTM-06-quick-quote.md) · [workbook](GTM-06-quick-quote.xlsx) | Working; **prices are DRAFT placeholders** until Finance approves |
+| FUN-02 | [Claims register](FUN-02-claims-register.md) | Landing page corrected; comparison workbook changes proposed |
+| FUN-13 | [IT asset management options](FUN-13-asset-management-options.md) | For Product decision |
+
+## Generated files
+
+Edit the source, then rebuild:
+
+| File | Source | Rebuild |
+|---|---|---|
+| IMP-05 Markdown and workbook | `tools/uat_scripts.py` | `python docs/delivery/tools/build_uat.py` |
+| GTM-06 workbook | `tools/build_quote.py` | `python docs/delivery/tools/build_quote.py` |
+| Guide screenshots `guides/img/` | `tools/shoot-guides.mjs` | see the comment at the top of the script |
