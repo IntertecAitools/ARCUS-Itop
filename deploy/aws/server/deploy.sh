@@ -3,7 +3,7 @@
 # Command, deploy/aws/pipeline/run-deploy.sh) from the release's own folder,
 # /opt/arcus/releases/<APP_TAG>:
 #
-#   deploy.sh <APP_TAG> <ITOP_TAG> <IMAGE_BASE> <PARAM_PATH> <REGION> <BACKUP_BUCKET> [<SIGNING_KEY>]
+#   deploy.sh <APP_TAG> <ITOP_TAG> <IMAGE_BASE> <PARAM_PATH> <REGION> <BACKUP_BUCKET> [<SIGNING_KEY>] [<MONITORING>]
 #
 #  1. writes prod.env and itop.env from SSM Parameter Store (<PARAM_PATH>/prod-env/*,
 #     <PARAM_PATH>/itop-env/*) into /opt/arcus/shared, mode 600;
@@ -14,10 +14,12 @@
 #  4. installs iTop on the first deploy, runs iTop's upgrade when the iTop image
 #     changed, otherwise re-applies iTop's settings (itop-setup);
 #  5. waits until `web` is healthy (nginx -> BFF -> iTop sign-in);
-#  6. on any failure after step 3, starts the previous release again and fails.
+#  6. on any failure after step 3, starts the previous release again and fails;
+#  7. turns the server's monitoring jobs on or off (MONITORING = on / off,
+#     the pipeline's MONITORING_ENABLED; server/monitoring/install.sh).
 set -Eeuo pipefail
 
-APP_TAG=$1 ITOP_TAG=$2 IMAGE_BASE=$3 PARAM_PATH=$4 REGION=$5 BACKUP_BUCKET=$6 SIGNING_KEY=${7:-}
+APP_TAG=$1 ITOP_TAG=$2 IMAGE_BASE=$3 PARAM_PATH=$4 REGION=$5 BACKUP_BUCKET=$6 SIGNING_KEY=${7:-} MONITORING=${8:-off}
 # SSM runs this as root, maybe without HOME: docker login and cosign must
 # agree on where the registry credentials are.
 export HOME=${HOME:-/root}
@@ -160,6 +162,16 @@ date -u +%FT%TZ > "$STATE/deployed_at"
 # Keep the five newest release folders and a week of images.
 ls -1dt "$ROOT"/releases/*/ 2>/dev/null | tail -n +6 | xargs -r rm -rf
 docker image prune -af --filter "until=168h" >/dev/null || true
+
+# --- 7. Monitoring jobs (capacity and backup metrics for the CloudWatch
+# alarms). A problem here never fails a deploy that is already live.
+PROJECT=$(echo "$PARAM_PATH" | cut -d/ -f2)
+if [ "$MONITORING" = on ]; then
+  bash "$REL/deploy/aws/server/monitoring/install.sh" on "$REGION" "$PROJECT" "$BACKUP_BUCKET" ||
+    log "WARNING: could not turn the monitoring jobs on"
+else
+  bash "$REL/deploy/aws/server/monitoring/install.sh" off || true
+fi
 
 dc "$REL" "$APP_TAG" "$ITOP_TAG" ps --format "table {{.Service}}\t{{.Status}}"
 log "DONE: $APP_TAG is live"

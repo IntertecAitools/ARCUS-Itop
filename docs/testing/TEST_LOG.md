@@ -4,6 +4,22 @@ Every test run, newest last. Entries are appended automatically by `.claude/hook
 
 ## Sessions
 
+### 2026-12-03 — Monitoring and alerts (BKP-06, HA-13, OPS-02, OPS-07), code only
+
+Branch `claude/readiness-ops-alerts-ffc9bb`. Nothing applied in AWS; `monitoring_enabled` stays `false`.
+
+| What ran | Where | Result |
+|---|---|---|
+| Ops-checks Lambda unit tests (`node --test deploy/aws/ops-checks/*.test.mjs`): synthetic page / sign-in / create-ticket checks against a fake site, daily backup report | Windows, Node 24 | ✅ 20 passed, 0 failed (after one fix, below) |
+| Server monitoring jobs (`bash deploy/aws/server/monitoring/test.sh`): memory, disk, MySQL connections, backup age, S3 copy age, failure count, with `aws` and `docker` stubbed | Git Bash | ✅ 12 checks passed |
+| shellcheck 0.11 on `deploy/aws/server/monitoring/*.sh` (all levels) and `deploy/aws/server/*.sh`, `deploy/aws/pipeline/*.sh` (`-S warning`) | Windows (shellcheck-py) | ✅ clean |
+| `terraform fmt -check` (deploy/aws/terraform) | Windows, Terraform 1.x | ✅ |
+| `terraform validate` | Windows | ⚠️ not run: the AWS provider (800 MB) takes about 3 minutes to start from this disk and Terraform stops waiting after 1 minute. Added to GitHub CI (Deployment files job) instead |
+
+**Bugs found:** one, in a test, not the code: the snapshot-age test expected 76 hours where the data gives 52 (fixed before commit).
+
+**Not covered:** no run on the real server or in AWS (the alarms, the Lambda's AWS calls, `install.sh` and the cron jobs are untested there); `deploy.sh` step 7 not run; Trivy IaC scan of `monitoring.tf` only in CI; the sign-in check against the real BFF (needs the monitoring portal account); email intake check not built (no mailbox).
+
 ### 2026-11-30 — Agent search by full name; two more bugs found behind it
 
 Bug: in the Assign dialog, typing an agent's full name found nobody. The search put the whole term in one `LIKE` per attribute, and no single attribute holds "first last". Since 97eee164 (2026-11-05). Fix: `searchCondition` in `backend/src/itop/oql.ts`: every word must match at least one attribute (AND of ORs, at most 8 words, each escaped as before). It is used by the team-members picker and by `buildOql`, so every picker and list search now handles several words. One word gives the same query as before.

@@ -65,3 +65,36 @@ variable "backup_retention_days" {
   type    = number
   default = 90
 }
+
+# Monitoring and alerts (monitoring.tf). Off until set to true.
+variable "monitoring_enabled" {
+  type    = bool
+  default = false
+}
+
+# The capacity alarm levels, in percent.
+variable "capacity_alert_percents" {
+  type    = list(number)
+  default = [70, 85]
+}
+
+# Sign in every 5 minutes as a monitoring portal account. Its login and
+# password go in the SSM SecureString /<project>/monitor/synthetic-login
+# first (deploy/aws/README.md, "Monitoring and alerts").
+variable "synthetic_signin_enabled" {
+  type    = bool
+  default = false
+}
+
+# Also create (and withdraw) a ticket as that account once an hour.
+variable "synthetic_create_ticket" {
+  type    = bool
+  default = false
+}
+
+# The custom domain's ACM certificate (us-east-1), once there is one: alarms
+# at 30 and 7 days before expiry. Empty: the CloudFront default certificate.
+variable "certificate_arn" {
+  type    = string
+  default = ""
+}
