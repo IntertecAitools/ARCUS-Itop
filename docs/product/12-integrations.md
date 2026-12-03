@@ -298,7 +298,7 @@ flowchart LR
 | `RCA_AI_PROVIDER` | `anthropic` | `anthropic` or `bedrock` |
 | `ANTHROPIC_API_KEY` | — | Anthropic API key (secret; without it the AI is off) |
 | `AWS_REGION` | — | Bedrock region (required with Bedrock) |
-| `AWS_BEARER_TOKEN_BEDROCK`, or AWS credentials (`AWS_ACCESS_KEY_ID`, `AWS_PROFILE`, instance role) | — | Bedrock credentials, read by the Bedrock SDK (secret in SSM on AWS) |
+| `AWS_BEARER_TOKEN_BEDROCK`, or AWS credentials (`AWS_ACCESS_KEY_ID`, `AWS_PROFILE`) | — | Bedrock credentials, read by the Bedrock SDK (secret in SSM on AWS). AI drafting turns on only when one of these settings is present: a server's instance role or managed identity alone leaves it off (`rcaConfig` in `backend/src/config/env.ts`; see [06-agents.md](06-agents.md)) |
 | `RCA_AI_MODEL` / `BEDROCK_MODEL_ID` | `claude-opus-5-5` / `anthropic.claude-opus-5-5` | Model |
 | `RCA_AI_EFFORT` | `high` | `low` … `max` |
 | `RCA_AI_PRIVATE_LOGS` | `off` | Also send incidents' private logs |
