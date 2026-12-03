@@ -28,6 +28,7 @@ Operational detail lives in the platform documents and is linked, not repeated:
 
 | Step | SaaS (our multi-tenant platform) | Dedicated installation (customer cloud or Arcus-managed single customer) |
 |---|---|---|
+| Staging | A second, non-production tenant for the customer on the same platform (there is no separate staging platform) | The licensed test installation |
 | Production environment | Arcus Operations creates the tenant, its host name and its organisations (`tenants` command), and the licence | Installed per `docs/deployment.md`, steps 1–6; licence issued for that installation |
 | Backups | Platform backups (Arcus Operations) | `backup` service; **take a manual backup before and after cutover** |
 | Who runs technical steps | Arcus Operations | Arcus Operations or the customer's IT, per contract |

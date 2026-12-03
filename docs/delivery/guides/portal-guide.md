@@ -42,7 +42,7 @@ The portal works on a phone's browser too; nothing to install.
 
 You can add files once the request is raised (up to 32 MB each).
 
-**By email:** you can also email the service desk; your email becomes a request under your name and appears in **My requests**. Replies that keep the reference in the subject are added to the same request.
+**By email:** you can also email the service desk; your email becomes a ticket under your name, you get a reply with its reference, and it appears in **My requests**. Replies that keep the reference in the subject are added to the same request.
 
 ## 4. Following your requests
 

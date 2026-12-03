@@ -51,7 +51,7 @@ Activities
 - Confirm the order: edition, number of agents, term, add-ons (dedicated instance, BYOK, premium support), hosting (our SaaS or a dedicated installation).
 - Confirm the scope: which practices go live first (for example incident + request, then change in a second wave).
 - Collect contacts, the customer's calendar constraints (freeze periods, Ramadan hours, year-end) and the target go-live date.
-- Provision the customer's tenant on a non-production environment (staging tenant) so workshops can show the real product.
+- Provision a **staging tenant** for the customer so workshops can show the real product: on SaaS, a second, non-production tenant of the customer on the platform (there is no separate staging platform today); for a dedicated installation, its test installation (every installed licence covers a test and a standby installation).
 - Agree the status rhythm: weekly status report, fortnightly steering.
 
 Deliverables

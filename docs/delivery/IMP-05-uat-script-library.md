@@ -202,7 +202,7 @@ Result: ☐ Pass ☐ Fail ☐ Blocked · Tester: ______ · Date: ______ · Defec
 1. Send an email to the support mailbox from a known user.
 2. Reply to the acknowledgement or a notification with [I-…] in the subject.
 
-**Expected:** A new ticket is created for that caller. The reply is added to the same ticket's log, not a new ticket.
+**Expected:** A new incident is created for that caller and an acknowledgement with its reference is sent. The reply is added to the same incident's log, not a new ticket.
 
 Result: ☐ Pass ☐ Fail ☐ Blocked · Tester: ______ · Date: ______ · Defect: ______
 

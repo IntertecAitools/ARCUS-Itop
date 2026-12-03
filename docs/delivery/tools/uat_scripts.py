@@ -115,7 +115,7 @@ add("INC", "Email to ticket", "End user (by email)",
     "The support mailbox is connected.",
     ["Send an email to the support mailbox from a known user.",
      "Reply to the acknowledgement or a notification with [I-…] in the subject."],
-    "A new ticket is created for that caller. The reply is added to the same ticket's log, not a new ticket.",
+    "A new incident is created for that caller and an acknowledgement with its reference is sent. The reply is added to the same incident's log, not a new ticket.",
     source="Email to ticket")
 add("INC", "Auto-close a resolved incident", "Administrator",
     "Auto-close on (agreed number of days). A resolved incident older than that.",

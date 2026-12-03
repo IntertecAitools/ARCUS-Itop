@@ -95,7 +95,7 @@ A request is someone asking for something: "I need a new monitor". Requests usua
 - Open the request from **Helpdesk** or your team's queue.
 - Answers to the service's own questions appear under **Request details**.
 - Assign, reply, set Pending, and **Mark as resolved** with a solution, as for incidents.
-- **Email to ticket:** an email to the support mailbox becomes a ticket under the sender's name; replies that keep the reference (for example `[R-000101]`) in the subject are added to the same ticket.
+- **Email to ticket:** an email to the support mailbox becomes an **incident** under the sender's name, and the sender gets an acknowledgement with its reference; replies that keep the reference (for example `[I-001042]`) in the subject are added to the same incident's log.
 
 ## 6. Approvals (Professional)
 

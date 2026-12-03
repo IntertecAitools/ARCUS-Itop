@@ -31,7 +31,7 @@ Loading the data writes to a running installation, so it is **not done in this d
 | Option | Cost | Notes |
 |---|---|---|
 | A. A `demo` tenant on the SaaS production platform | No new infrastructure; shares production | Demo data sits beside customer tenants (separated by tenancy). Needs Operations approval. |
-| B. A separate small demo installation (SaaS staging-sized) | New cloud cost | Cleanest; can reset freely. Needs a cost approval. |
+| B. A separate small demo installation | New cloud cost | Cleanest; can reset freely. Needs a cost approval. |
 | C. Local Docker on a pre-sales laptop | None | For offline demos; follow `backend/README.md`, "Local iTop". |
 
 ### How to build it (once the place is approved)
@@ -91,7 +91,7 @@ Professional, shortened to 25 minutes, then:
 | 34–38 | **Data-quality audit**: run all; open a failing rule (e.g. servers with no owner) | "Audit rules keep the CMDB honest, written without code." |
 | 38–41 | **Sync sources**: a repeated feed from an inventory tool; **Data import** with a dry run | |
 | 41–43 | **Licence page**: edition, agents used, limits; premium support included | |
-| 43–45 | Deployment choices: our UAE-hosted SaaS or the customer's own data centre, offline licence activation; wrap-up | |
+| 43–45 | Deployment choices: our SaaS, a dedicated installation in the UAE (for example on Azure UAE North) or the customer's own data centre; offline licence activation; wrap-up | |
 
 ### Do not demo or promise
 
