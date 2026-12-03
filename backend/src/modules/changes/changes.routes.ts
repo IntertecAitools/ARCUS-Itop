@@ -8,6 +8,7 @@ import {
   cabDecisionSchema,
   calendarQuerySchema,
   changeIdParamSchema,
+  impactQuerySchema,
   pirSchema,
   planRulesSchema,
   plansSchema,
@@ -23,7 +24,7 @@ import {
  * /api/admin (the guard keeps that prefix to the Administrator profile).
  */
 export function registerChangeRoutes(app: FastifyInstance, services: Services): void {
-  const { changes, changeCalendar, changeRisk, changePir } = services;
+  const { changes, changeCalendar, changeRisk, changePir, changeImpact } = services;
 
   /** Static paths, declared before `/:id`. */
   app.get("/api/changes/cab", async () => changes.queue());
@@ -54,6 +55,13 @@ export function registerChangeRoutes(app: FastifyInstance, services: Services): 
     const result = await changes.decide(id, body);
     reply.code(201);
     return result;
+  });
+
+  /** What the change affects: CIs downstream, services, customers, open incidents, clashes. */
+  app.get("/api/changes/:id/impact", async (request) => {
+    const { id } = parse(changeIdParamSchema, request.params, "path parameters");
+    const { depth, refresh } = parse(impactQuerySchema, request.query, "query parameters");
+    return changeImpact.impact(id, depth, refresh);
   });
 
   app.get("/api/changes/:id/risk", async (request) => {

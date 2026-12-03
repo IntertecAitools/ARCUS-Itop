@@ -34,6 +34,9 @@ const ProblemAnalysisPanel = lazy(() =>
 const ChangeGovernancePanel = lazy(() =>
   import('@/features/changes').then((m) => ({ default: m.ChangeGovernancePanel })),
 );
+const ChangeImpactPanel = lazy(() =>
+  import('@/features/changes').then((m) => ({ default: m.ChangeImpactPanel })),
+);
 
 /**
  * An incident's major-incident panel (declare, child incidents, stakeholder
@@ -251,7 +254,12 @@ export function RecordDetailPage() {
     { id: 'details', label: 'Details' },
     ...(info.name === 'Incident' ? [{ id: 'major', label: 'Major incident' }] : []),
     ...(info.name === 'Problem' ? [{ id: 'rca', label: 'Root cause' }] : []),
-    ...(CHANGE_CLASSES.has(info.name) ? [{ id: 'cab', label: 'CAB & plans' }] : []),
+    ...(CHANGE_CLASSES.has(info.name)
+      ? [
+          { id: 'cab', label: 'CAB & plans' },
+          { id: 'change-impact', label: 'Impact' },
+        ]
+      : []),
     ...(supportsAttachments ? [{ id: 'attachments', label: 'Attachments' }] : []),
     ...extraTabs.map(({ code }) => ({ id: code, label: fieldLabel(info, code) })),
     // iTop's impact analysis applies to configuration items.
@@ -406,6 +414,10 @@ export function RecordDetailPage() {
       ) : tab === 'cab' ? (
         <Suspense fallback={<Skeleton className="h-80 w-full" />}>
           <ChangeGovernancePanel id={id} />
+        </Suspense>
+      ) : tab === 'change-impact' ? (
+        <Suspense fallback={<Skeleton className="h-80 w-full" />}>
+          <ChangeImpactPanel id={id} />
         </Suspense>
       ) : tab === 'attachments' ? (
         <AttachmentsPanel className={className} id={id} />

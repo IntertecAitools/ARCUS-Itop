@@ -1245,6 +1245,26 @@ unless successful), incidents caused (by ref or id, read as the caller),
 follow-up actions. `GET /api/changes/pir-due`: implemented or monitored
 changes, and those closed in the last 90 days, without a review.
 
+**Impact of a change** — `GET /api/changes/:id/impact?depth=1..10` (default 5,
+`refresh=true` skips the cache). From the change's CIs (`lnkFunctionalCIToTicket`,
+the first 50), one `core/get_related` call follows iTop's `impacts` relation
+downwards from all of them at once (`key` is an OQL `SELECT FunctionalCI WHERE id
+IN (…)`). Then: the services every CI in the graph supports
+(`lnkFunctionalCIToService`); the **customers** whose `CustomerContract` covers
+one of those services and is in force when the change starts (or today if it is
+not scheduled: not obsolete, started, not ended); incidents not resolved or
+closed on any of the CIs (the newest 100); and **clashes**: the change calendar
+over the change's planned span (its own clashes, same CI or service) plus
+changes in that span working on a CI this change affects. The answer also gives
+a **reach** (`one-team` / `one-service` / `several` / `business`) that the risk
+question "what is affected?" shows as a suggestion: a business process or two
+customers is the business; two services or applications, several; one, one
+service; otherwise one team. Everything is read as the caller; the answer is
+cached two minutes per user, change and depth, because the CAB queue asks for
+each change it lists and iTop's impact lookup is slow on a large CMDB. Screens:
+the change's Impact tab, an Impact column on Awaiting CAB, the hint on the risk
+questionnaire.
+
 **Knowledge articles** — FAQs and known errors get a workflow:
 draft → in review → published → retired (`/api/knowledge/articles`,
 `…/:kind/:id`, `…/:kind/:id/actions`). Any FAQ or known error created through

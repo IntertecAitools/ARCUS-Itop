@@ -1,9 +1,10 @@
 import { Link } from 'react-router-dom';
 import { PageHeader } from '@/components/layout';
-import { Badge, Card, CardBody, CardHeader } from '@/components/ui';
+import { Badge, Card, CardBody, CardHeader, Skeleton } from '@/components/ui';
 import { DataTable, type Column } from '@/components/data-display';
 import { dateTimeText } from '@/lib/utils';
-import { useCabQueue } from '../api/useChanges';
+import { useCabQueue, useChangeImpact } from '../api/useChanges';
+import { impactSummary, REACH_LABEL, REACH_TONE } from '../lib/impact';
 import { DECISION_LABEL, PLAN_LABEL, TYPE_LABEL } from '../lib/labels';
 import type { CabQueueItem, ChangeType } from '../types';
 
@@ -61,6 +62,12 @@ const columns: Column<CabQueueItem>[] = [
     accessorKey: 'outage',
     size: 90,
     cell: ({ row }) => (row.original.outage ? <Badge size="sm" tone="warning">Outage</Badge> : 'No'),
+  },
+  {
+    id: 'impact',
+    header: 'Impact',
+    size: 260,
+    cell: ({ row }) => <ImpactCell id={row.original.id} />,
   },
   {
     id: 'last',
@@ -139,5 +146,25 @@ export function CabQueuePage() {
         </CardBody>
       </Card>
     </>
+  );
+}
+
+/**
+ * The change's reach and a one-line summary of what it affects, so the CAB
+ * sees it before opening the change. Each row asks the BFF, which caches it.
+ */
+function ImpactCell({ id }: { id: string }) {
+  const { data, isLoading, isError } = useChangeImpact(id);
+  if (isLoading) return <Skeleton className="h-8 w-48" />;
+  if (isError || !data) return <span className="text-ink-muted">Not available</span>;
+  return (
+    <span className="flex min-w-0 flex-col items-start gap-0.5">
+      <Badge size="sm" tone={REACH_TONE[data.reach]}>
+        {REACH_LABEL[data.reach]}
+      </Badge>
+      <span className="truncate text-[12px] text-ink-muted" title={data.reachReason}>
+        {impactSummary(data)}
+      </span>
+    </span>
   );
 }
