@@ -28,6 +28,7 @@ tagged `arcus-servicedesk`. Nothing else in the account is touched.
 | Settings and secrets | Systems Manager → Parameter Store → `/arcus-servicedesk/prod/prod-env/*` and `/itop-env/*` |
 | Deploy logs | CloudWatch Logs → `/arcus-servicedesk/deploy` (and the Deploy stage's CodeBuild log) |
 | Backups | S3 `arcus-servicedesk-backups-557690608274/daily/` (90 days), plus daily disk snapshots (14) |
+| Alerts | email from SNS `arcus-servicedesk-notify`; alarms in CloudWatch → Alarms (`arcus-servicedesk-*`); [Monitoring and alerts](#monitoring-and-alerts) |
 | Images | ECR `arcus-servicedesk/arcus-bff`, `arcus-web`, `arcus-itop` (30 newest kept; 60 with image signing, signatures included) |
 | Scan reports and SBOMs | S3 `arcus-servicedesk-pipeline-557690608274/bundles/<APP_TAG>/security/` (180 days), and the Build stage's artifacts |
 
@@ -118,6 +119,148 @@ bash security/sign-image.sh awskms:///alias/arcus-servicedesk-image-signing   55
 
 To turn it off again: `image_signing_enabled = false`, plan, apply. The key
 then waits 30 days before it is deleted.
+
+## Monitoring and alerts
+
+`deploy/aws/terraform/monitoring.tf`, off until `monitoring_enabled = true`.
+Every alert is an email from the SNS topic `arcus-servicedesk-notify` (the
+`notify_emails`), when an alarm fires and again when it clears. What to do
+when one arrives: [`docs/operations/incident-process.md`](../../docs/operations/incident-process.md).
+
+| Alarm (`arcus-servicedesk-…`) | Fires when | Readiness |
+|---|---|---|
+| `cpu-70`, `cpu-85` | CPU average above 70 % / 85 % for 15 minutes | HA-13 |
+| `memory-70`, `memory-85` | memory in use above 70 % / 85 % for 10 minutes | HA-13 |
+| `disk-70`, `disk-85` | the server's disk above 70 % / 85 % | HA-13 |
+| `db-connections-70`, `db-connections-85` | MySQL connections above 70 % / 85 % of `max_connections` for 10 minutes | HA-13 |
+| `backup-missed` | no complete backup on the server for more than 26 hours (missed, failed, or the hourly check stopped reporting) | BKP-06 |
+| `backup-copy-missed` | no backup reached S3 for more than 26 hours | BKP-06 |
+| `backup-failed` | the backup container logged `backup: FAILED` | BKP-06 |
+| `synthetic-page` | the home page did not load through CloudFront twice in a row (10 minutes) | OPS-02 |
+| `synthetic-signin` | (with `synthetic_signin_enabled`) the monitoring account could not sign in and list its tickets twice in a row | OPS-02 |
+| `synthetic-createticket` | (with `synthetic_create_ticket`) the hourly create-and-withdraw ticket failed | OPS-02 |
+| `certificate-30-days`, `certificate-7-days` | (with `certificate_arn`) the custom domain's certificate expires within 30 / 7 days | OPS-07 |
+| `server-status` (always on, `server.tf`) | the server fails EC2's status checks | |
+
+Plus a **daily backup report** email at 07:00 UAE (Lambda
+`arcus-servicedesk-ops-checks`): the newest backup in S3 with its three
+files and sizes, how many are kept, the newest disk snapshot, and any alarm
+firing. Its subject ends in `OK` or `PROBLEM`.
+
+**Where the numbers come from:** CPU from EC2. Memory, disk and MySQL
+connections from `arcus-metrics` on the server, every minute; backup age and
+failures from `arcus-backup-check`, every hour (both in
+`deploy/aws/server/monitoring/`, installed by the deploy while monitoring is
+on: `/etc/cron.d/arcus-monitoring`). The synthetic checks run in the Lambda,
+from outside, every 5 minutes; its log (`/aws/lambda/arcus-servicedesk-ops-checks`)
+says what failed.
+
+**Certificates:** the site uses CloudFront's own `*.cloudfront.net`
+certificate, which AWS renews; nothing can expire. With a custom domain
+(below), the ACM certificate renews itself as long as its DNS validation
+record stays in place; set `certificate_arn` to get the 30- and 7-day
+alarms in case it does not. Also watch: the SSO client secret's expiry date
+(Entra ID; `docs/deployment.md`, "Sign-in"), which no alarm covers.
+
+**Cost:** about USD 5 a month (CloudWatch: about 10 custom metrics, up to 17
+alarms, the server's metric calls; the Lambda and its logs stay under
+USD 1).
+
+### Turning it on
+
+1. Add `monitoring_enabled = true` to `deploy/aws/terraform/terraform.tfvars`.
+2. `terraform init` (adds the `archive` provider), then `terraform plan`. It
+   should show only: the `server-metrics` role policy, 8 capacity alarms,
+   3 backup alarms, the `ops-checks` Lambda with its role, policy, log
+   group, 2 schedules and their permissions, 1 synthetic alarm, and the
+   `MONITORING_ENABLED` variable on the deploy CodeBuild project.
+3. `terraform apply`, then **Release change** on the pipeline: the deploy
+   installs the server's jobs ("monitoring: on" at the end of its log).
+   Until then `backup-missed` fires, because nothing reports yet.
+
+**The sign-in check** needs a portal (end-user) account, because staff
+accounts need MFA. Create one in the app (e.g. `synthetic-monitor`, a
+contact in an organisation of its own called "Monitoring", long random
+password), sign in with it once by hand, then store it and turn the check on:
+
+```powershell
+$p = Read-Host -AsSecureString 'Password'
+$v = @{ login = 'synthetic-monitor'; password = [Net.NetworkCredential]::new('', $p).Password } | ConvertTo-Json -Compress
+aws ssm put-parameter --name /arcus-servicedesk/monitor/synthetic-login --type SecureString --value $v --overwrite
+```
+
+then `synthetic_signin_enabled = true`, plan, apply. Every check signs in
+and out, so the account's sign-ins show in the sign-in audit log.
+`synthetic_create_ticket = true` adds an hourly ticket, created and
+withdrawn at once, in that organisation (24 withdrawn tickets a day).
+
+**Email intake** is not checked yet: it needs the support mailbox first. The
+check would then send a mail and wait for its ticket.
+
+**Turning it off:** `monitoring_enabled = false`, plan, apply, Release
+change (the deploy removes the server's jobs).
+
+## Staging and demo (non-production)
+
+`deploy/aws/terraform/nonprod.tf`, off until `nonprod_enabled = true`. Why
+and what it costs: [`docs/operations/environments.md`](../../docs/operations/environments.md)
+(readiness ARC-09). One server, `arcus-servicedesk-nonprod`, runs two stacks:
+**staging** and **demo**, each with its own settings, secrets and CloudFront
+address. Its role cannot read production's backups or settings (explicit
+denies), and it has no backups of its own: it only ever holds seed data.
+
+It is **stopped** unless someone starts it, and stopped again every day at
+20:00 UAE. `nonprod_weekday_hours = true` also starts it at 07:00 Monday to
+Friday (about USD 34 a month instead of about 12).
+
+### Turning it on (needs approval: it costs money)
+
+1. `nonprod_enabled = true` in `terraform.tfvars`, `terraform plan`. It
+   should show only new `nonprod` resources (server, security group, role
+   with its policy and profile, two CloudFront distributions, the
+   distribution-list parameter, the deploy log group, the stop schedule and
+   its role) and change nothing in production.
+2. `terraform apply`. The server starts once to install Docker; it stops at 20:00.
+3. Settings for each stack, with **new** secrets:
+
+```powershell
+$urls = terraform -chdir=deploy/aws/terraform output -json nonprod_urls | ConvertFrom-Json
+.\deploy\aws\scripts\init-settings.ps1 -Path /arcus-servicedesk/staging -AppUrl $urls.staging -TimeZone Asia/Dubai
+.\deploy\aws\scripts\init-settings.ps1 -Path /arcus-servicedesk/demo -AppUrl $urls.demo -TimeZone Asia/Dubai
+.\deploy\aws\scripts\set-setting.ps1 -Path /arcus-servicedesk/staging prod-env WEB_BIND -Value 0.0.0.0
+.\deploy\aws\scripts\set-setting.ps1 -Path /arcus-servicedesk/demo prod-env WEB_BIND -Value 0.0.0.0
+.\deploy\aws\scripts\set-setting.ps1 -Path /arcus-servicedesk/demo prod-env WEB_PORT -Value 8089
+```
+
+   Leave `SMTP_*` unset, or point it at a test mailbox: staging and demo
+   must never mail customers.
+
+### Deploying a release to staging or demo
+
+Start the server (EC2 → `arcus-servicedesk-nonprod` → **Start**, or
+`aws ec2 start-instances`), wait about 5 minutes for CloudFront, then from a
+machine with the AWS CLI and bash, with the release's tags (the Build
+stage's output, or `/opt/arcus/state/*_tag` on production):
+
+```bash
+cd deploy/aws/terraform
+APP_TAG=<app tag> ITOP_TAG=<itop tag> ARCUS_STACK=staging \
+INSTANCE_ID=$(terraform output -raw nonprod_instance_id) \
+ARTIFACT_BUCKET=arcus-servicedesk-pipeline-557690608274 \
+IMAGE_BASE=557690608274.dkr.ecr.us-east-1.amazonaws.com/arcus-servicedesk/ \
+PARAM_PATH=/arcus-servicedesk/staging BACKUP_BUCKET=none \
+DEPLOY_LOG_GROUP=/arcus-servicedesk/nonprod-deploy \
+bash ../pipeline/run-deploy.sh
+```
+
+(`ARCUS_STACK=demo`, `PARAM_PATH=/arcus-servicedesk/demo` for demo.) The
+first deploy of each stack installs iTop (about 15 minutes).
+
+**Demo data:** `backend/scripts/demo-data/seed.mjs`, run on that server
+against the demo stack (its header shows the command; the network is
+`demo_itop` and the env file `/opt/arcus-demo/shared/prod.env`).
+**Never** restore a production backup on this server: its role refuses the
+backup bucket, and its secrets would not open one anyway.
 
 ## Mail, once IT provides the mailbox
 

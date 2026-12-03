@@ -239,6 +239,11 @@ resource "aws_codebuild_project" "deploy" {
       name  = "DEPLOY_LOG_GROUP"
       value = aws_cloudwatch_log_group.deploy.name
     }
+    # The server's monitoring jobs (monitoring.tf): on / off.
+    environment_variable {
+      name  = "MONITORING_ENABLED"
+      value = var.monitoring_enabled ? "on" : "off"
+    }
     # Image signing (image-signing.tf): only when image_signing_enabled.
     dynamic "environment_variable" {
       for_each = var.image_signing_enabled ? [local.image_signing_key] : []
