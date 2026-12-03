@@ -4,6 +4,25 @@ Every test run, newest last. Entries are appended automatically by `.claude/hook
 
 ## Sessions
 
+### 2026-12-03 — Product documentation (setup, testing, debugging): test counts
+
+Branch `claude/docs-d-setup-e09fff` (from 711c578a), documentation only; no product code changed. Tests were started only to get exact counts for `docs/product/13-testing-qa.md`, on a machine shared with several other sessions.
+
+| What ran | Result |
+|---|---|
+| Backend `npm test` (under `timeout 590`, while `npm ci` ran in `frontend/`) | inconclusive: stopped by the timeout after 579 s; 888 tests reported, 880 passed, 8 files marked failed only because the timeout cut them off (problems, request-forms, routes, service-levels, sla, tenancy, tenant-admin, trust-proxy). Not a product failure |
+| Backend `npm test`, then frontend `npx vitest run`, in the background | did not run: drive C: filled up (spawn `UNKNOWN` errors) and the session's process crashed |
+| Playwright `test --list` (a listing, not a run), mock target | 39 tests in 12 files |
+
+The counts in the document are therefore counted from the code (backend 65 files and 1,004 `test(`/`it(` calls; frontend 64 files and 317 calls plus 2 `.each`; 13 journey specs with 35 `test(` and 1 `test.fixme`), next to the last full runs recorded here (backend 1016/1016 on 2026-11-30, frontend 337/337 on 2026-11-24).
+
+Found about the recording hook (not fixed; documented in `docs/product/13-testing-qa.md`, section 10):
+
+- It writes to `$CLAUDE_PROJECT_DIR/docs/testing/TEST_LOG.md`. From a worktree session that is the **main checkout's** log (`C:\Users\Venkatesh.V\Arcus_ITOP`, on `main@f5b5c708` with uncommitted changes), not the worktree's, so none of this session's runs reached this file automatically.
+- It classifies by command text: a `grep` of this file that mentioned "api-check" was logged in the main checkout's log as "Live API check ✅ 213 passed, 0 failed" (2026-12-03 07:24 UTC). That entry is not a test run. `npm run e2e:<name>` scripts also match the Playwright pattern and are labelled "Browser journeys, mock API".
+
+Not covered: no suite completed in this session; the counts were not confirmed by a run.
+
 ### 2026-11-30 — Agent search by full name; two more bugs found behind it
 
 Bug: in the Assign dialog, typing an agent's full name found nobody. The search put the whole term in one `LIKE` per attribute, and no single attribute holds "first last". Since 97eee164 (2026-11-05). Fix: `searchCondition` in `backend/src/itop/oql.ts`: every word must match at least one attribute (AND of ORs, at most 8 words, each escaped as before). It is used by the team-members picker and by `buildOql`, so every picker and list search now handles several words. One word gives the same query as before.
