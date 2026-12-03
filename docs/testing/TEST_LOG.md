@@ -22,7 +22,7 @@ Problems found and fixed
 - While checking claims: email to ticket creates **incidents**, not requests (guides and a UAT script corrected); SaaS has no separate staging platform and runs in N. Virginia, so "UAE cloud hosting" is a dedicated installation only (IMP-01, IMP-06, GTM-01 corrected; comparison workbook change proposed in FUN-02).
 
 Not covered
-- No browser journey (Playwright `npm run e2e`) after the landing page copy change; the change is text only and the typecheck and unit tests pass. The landing page was not looked at in a browser after the change.
+- No browser journey (Playwright `npm run e2e`) after the landing page copy change; the change is text only and the typecheck and unit tests pass. The changed page was checked once in a browser (sample-data build): the editions, integrations and "Who it helps" sections show the new wording, and none of the removed claims (Teams, Slack, invented company names, "run a bridge", SSO under Enterprise) appear.
 - The demo-data seed was not run against an installation (needs an approved place: GTM-01).
 - The UAT scripts (IMP-05) were written from the screens and docs; they were not executed.
 
