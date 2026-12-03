@@ -4,6 +4,27 @@ Every test run, newest last. Entries are appended automatically by `.claude/hook
 
 ## Sessions
 
+### 2026-12-03 — Change impact view (Impact tab, CAB queue column, risk hint)
+
+New `GET /api/changes/:id/impact`: one `core/get_related` call from all the change's CIs (an OQL key), plus services, customers with contracts in force, open incidents and clashes (calendar plus changes on an affected CI). Screens: the change's Impact tab, an Impact column on Awaiting CAB, a suggested answer under the risk question "what is affected?". The CI impact graph was split into `ImpactGraph` so both tabs draw with the same code; `layoutGraph` now takes several roots.
+
+| Check | Result |
+|---|---|
+| Local iTop, by hand: `core/get_related` with key `SELECT FunctionalCI WHERE id IN (638,645)` | works: "Scope: 2", both roots returned. `SELECT Server` (43 roots) took over two minutes, hence the 50-CI cap and the two-minute cache |
+| Backend typecheck; new `backend/test/change-impact.test.ts` | passed; 9/9 (reach rules, clashes on an affected CI, a contract ended or obsolete is not a customer, cache per user and depth, refresh, no CIs means no impact lookup, 50-CI cap) |
+| Backend unit tests, full | passed; 1025/1025 |
+| Frontend typecheck | passed |
+| Frontend unit tests, full | 343/344 the first time; the one failure, `ProblemAnalysisPanel` "saves the analysis…", passes on its own (6/6), a timeout on a busy machine; new tests: 5 in `ChangeImpactPanel.test.tsx`, 2 in `graph-layout.test.ts` |
+| Frontend changes and records tests, after the last fix | passed; 39/39 |
+| Browser, mock mode (port 5197) | Awaiting CAB shows the reach and summary per change; change C-000012's Impact tab shows the reach, six figures, the graph from db01, services, customers, the open incident and the clashing change; the CAB & plans tab shows the hint and "Use this answer". Found and fixed: the Services card counted 2 but listed 4 (services and applications); now "Services and applications", 4 |
+| Browser journeys, mock API (`npm run e2e`) | 38 passed, 1 failed: `licence.spec.ts` LT-01. Run alone, LT-01 passed and LT-14 timed out instead (it passed in the full run): the licensing journeys are flaky on this machine, and this change does not touch licensing |
+
+Demo data: two normal changes (12, 13) added to the mock records, so a change's record screen opens in mock mode. Until now the CAB queue mock linked to changes that did not exist.
+
+Not covered: **the live check against the local iTop**. Drive C: is full (about 0.9 GB free), the local iTop stopped answering (every REST call timed out) and Docker Desktop returns 500, so the BFF could not be run against it. Also not covered: tenancy with the new call (it goes through the same scoped client as the CI impact graph), and the speed of `core/get_related` on a large CMDB with many CAB rows at once.
+
+Merged with main after PR #86 (react-router 7.18.7): checks re-run, results below this entry in the automatic log.
+
 ### 2026-12-03 — Customer delivery pack (docs/delivery) and landing page claims
 
 Branch `claude/readiness-delivery-pack-3d1c21`. Mostly documents; one frontend copy change (landing page) and a small change to the demo-data scripts. The hook did not record these runs (they ran in the background), so they are listed here.

@@ -99,4 +99,34 @@ describe('layoutGraph', () => {
       expect(layout.nodes.find((n) => n.isRoot)?.key).toBe('Server::1');
     });
   });
+
+  it('starts from every root at once, for a change with several CIs', () => {
+    const g = {
+      ...graph([
+        ['Server::1', 'VirtualMachine::3'],
+        ['Server::2', 'VirtualMachine::4'],
+        ['VirtualMachine::4', 'ApplicationSolution::9'],
+      ]),
+      roots: [
+        { class: 'Server', id: 1 },
+        { class: 'Server', id: 2 },
+      ],
+    };
+    const layout = layoutGraph(g, { groupThreshold: 0 });
+    const byKey = Object.fromEntries(layout.nodes.map((n) => [n.key, n]));
+    expect(byKey['Server::1']).toMatchObject({ level: 0, isRoot: true });
+    expect(byKey['Server::2']).toMatchObject({ level: 0, isRoot: true });
+    expect(byKey['VirtualMachine::4']).toMatchObject({ level: 1, isRoot: false });
+    expect(byKey['ApplicationSolution::9']?.level).toBe(2);
+    expect(layout.levels).toBe(3);
+  });
+
+  it('never folds roots, even many of one class', () => {
+    const roots = [1, 2, 3, 4, 5, 6].map((id) => ({ class: 'Server', id }));
+    const g = { ...graph(roots.map((r) => [`Server::${r.id}`, 'ApplicationSolution::9'] as [string, string])), roots };
+    const layout = layoutGraph(g, { groupThreshold: 2 });
+    expect(layout.nodes.filter((n) => n.isRoot)).toHaveLength(6);
+    expect(layout.nodes.some((n) => n.members)).toBe(false);
+  });
 });
+

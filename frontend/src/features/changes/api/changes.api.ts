@@ -12,6 +12,7 @@ import type {
   RiskModel,
   RiskModelDto,
   CabQueue,
+  ChangeImpact,
   ChangeGovernance,
   ChangePlans,
   PlanRules,
@@ -30,6 +31,13 @@ export function savePlans(id: string, plans: Partial<ChangePlans>) {
 
 export function recordCabDecision(id: string, input: CabDecisionInput) {
   return apiClient.post<ChangeGovernance>(`/changes/${id}/cab-decisions`, input);
+}
+
+/** What the change affects; `refresh` works it out again instead of using the BFF's short cache. */
+export function getImpact(id: string, depth: number, refresh = false) {
+  return apiClient.get<ChangeImpact>(`/changes/${id}/impact`, {
+    query: { depth, ...(refresh ? { refresh: 'true' } : {}) },
+  });
 }
 
 export function getCabQueue() {

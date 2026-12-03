@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Badge, Button, Card, CardBody, CardHeader, Skeleton, type BadgeTone } from '@/components/ui';
 import { dateTimeText } from '@/lib/utils';
-import { useChangeRisk, useSaveRisk } from '../api/useChanges';
+import { IMPACT_DEPTH, useChangeImpact, useChangeRisk, useSaveRisk } from '../api/useChanges';
+import { IMPACT_QUESTION_ID } from '../lib/impact';
 import type { RiskLevel } from '../types';
 
 const ALERT = 'rounded-card border px-3 py-2 text-[13px]';
@@ -20,6 +21,9 @@ export function RiskCard({ id }: { id: string }) {
   const risk = useChangeRisk(id);
   const save = useSaveRisk(id);
   const [answers, setAnswers] = useState<Record<string, string>>({});
+  // The real impact answers "what is affected?": fetched only when that question is asked.
+  const asksImpact = Boolean(risk.data?.questions.some((q) => q.id === IMPACT_QUESTION_ID));
+  const impact = useChangeImpact(id, IMPACT_DEPTH, { enabled: asksImpact });
 
   useEffect(() => {
     if (risk.data) setAnswers({ ...risk.data.answers });
@@ -89,6 +93,16 @@ export function RiskCard({ id }: { id: string }) {
               <fieldset key={q.id} className="space-y-1.5" disabled={!data.canEdit}>
                 <legend className="text-[13px] font-medium text-ink">{q.text}</legend>
                 {q.help ? <p className="text-[12px] text-ink-muted">{q.help}</p> : null}
+                {q.id === IMPACT_QUESTION_ID ? (
+                  <ImpactHint
+                    option={q.options.find((o) => o.id === impact.data?.reach)}
+                    reason={impact.data?.reachReason ?? ''}
+                    chosen={answers[q.id]}
+                    loading={impact.isLoading}
+                    canEdit={data.canEdit}
+                    onUse={(optionId) => setAnswers((a) => ({ ...a, [q.id]: optionId }))}
+                  />
+                ) : null}
                 <div className="flex flex-wrap gap-x-4 gap-y-1.5">
                   {q.options.map((o) => (
                     <label key={o.id} className="flex items-center gap-1.5 text-[13px] text-ink">
@@ -126,5 +140,42 @@ export function RiskCard({ id }: { id: string }) {
         )}
       </CardBody>
     </Card>
+  );
+}
+
+/**
+ * Under "what is affected?": the answer the change's real impact points to
+ * (its Impact tab), with a button to pick it. The person still decides.
+ */
+function ImpactHint({
+  option,
+  reason,
+  chosen,
+  loading,
+  canEdit,
+  onUse,
+}: {
+  option: { id: string; label: string } | undefined;
+  reason: string;
+  chosen: string | undefined;
+  loading: boolean;
+  canEdit: boolean;
+  onUse: (optionId: string) => void;
+}) {
+  if (loading) return <p className="text-[12px] text-ink-muted">Working out what the change affects…</p>;
+  if (!option) return null;
+  const same = chosen === option.id;
+  return (
+    <p className="flex flex-wrap items-center gap-2 text-[12px] text-ink-secondary" data-testid="impact-hint">
+      <span>
+        From the change’s impact: <strong className="font-medium text-ink">{option.label}</strong>. {reason}
+      </span>
+      {canEdit && !same ? (
+        <Button type="button" variant="ghost" size="sm" onClick={() => onUse(option.id)}>
+          Use this answer
+        </Button>
+      ) : null}
+      {chosen && !same ? <span className="text-warning-ink">Your answer differs.</span> : null}
+    </p>
   );
 }

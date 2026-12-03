@@ -21,3 +21,5 @@ export { humaniseAttcode } from './components/FieldControls';
 // Shared with problems (the "Create known error" dialog).
 export { RecordDialog } from './components/TransitionDialog';
 export type { ExportFormat, RecordList } from './types';
+export { ImpactGraph } from './components/ImpactGraph';
+export type { RelationGraph } from './types';
