@@ -200,6 +200,68 @@ check would then send a mail and wait for its ticket.
 **Turning it off:** `monitoring_enabled = false`, plan, apply, Release
 change (the deploy removes the server's jobs).
 
+## Staging and demo (non-production)
+
+`deploy/aws/terraform/nonprod.tf`, off until `nonprod_enabled = true`. Why
+and what it costs: [`docs/operations/environments.md`](../../docs/operations/environments.md)
+(readiness ARC-09). One server, `arcus-servicedesk-nonprod`, runs two stacks:
+**staging** and **demo**, each with its own settings, secrets and CloudFront
+address. Its role cannot read production's backups or settings (explicit
+denies), and it has no backups of its own: it only ever holds seed data.
+
+It is **stopped** unless someone starts it, and stopped again every day at
+20:00 UAE. `nonprod_weekday_hours = true` also starts it at 07:00 Monday to
+Friday (about USD 34 a month instead of about 12).
+
+### Turning it on (needs approval: it costs money)
+
+1. `nonprod_enabled = true` in `terraform.tfvars`, `terraform plan`. It
+   should show only new `nonprod` resources (server, security group, role
+   with its policy and profile, two CloudFront distributions, the
+   distribution-list parameter, the deploy log group, the stop schedule and
+   its role) and change nothing in production.
+2. `terraform apply`. The server starts once to install Docker; it stops at 20:00.
+3. Settings for each stack, with **new** secrets:
+
+```powershell
+$urls = terraform -chdir=deploy/aws/terraform output -json nonprod_urls | ConvertFrom-Json
+.\deploy\aws\scripts\init-settings.ps1 -Path /arcus-servicedesk/staging -AppUrl $urls.staging -TimeZone Asia/Dubai
+.\deploy\aws\scripts\init-settings.ps1 -Path /arcus-servicedesk/demo -AppUrl $urls.demo -TimeZone Asia/Dubai
+.\deploy\aws\scripts\set-setting.ps1 -Path /arcus-servicedesk/staging prod-env WEB_BIND -Value 0.0.0.0
+.\deploy\aws\scripts\set-setting.ps1 -Path /arcus-servicedesk/demo prod-env WEB_BIND -Value 0.0.0.0
+.\deploy\aws\scripts\set-setting.ps1 -Path /arcus-servicedesk/demo prod-env WEB_PORT -Value 8089
+```
+
+   Leave `SMTP_*` unset, or point it at a test mailbox: staging and demo
+   must never mail customers.
+
+### Deploying a release to staging or demo
+
+Start the server (EC2 → `arcus-servicedesk-nonprod` → **Start**, or
+`aws ec2 start-instances`), wait about 5 minutes for CloudFront, then from a
+machine with the AWS CLI and bash, with the release's tags (the Build
+stage's output, or `/opt/arcus/state/*_tag` on production):
+
+```bash
+cd deploy/aws/terraform
+APP_TAG=<app tag> ITOP_TAG=<itop tag> ARCUS_STACK=staging \
+INSTANCE_ID=$(terraform output -raw nonprod_instance_id) \
+ARTIFACT_BUCKET=arcus-servicedesk-pipeline-557690608274 \
+IMAGE_BASE=557690608274.dkr.ecr.us-east-1.amazonaws.com/arcus-servicedesk/ \
+PARAM_PATH=/arcus-servicedesk/staging BACKUP_BUCKET=none \
+DEPLOY_LOG_GROUP=/arcus-servicedesk/nonprod-deploy \
+bash ../pipeline/run-deploy.sh
+```
+
+(`ARCUS_STACK=demo`, `PARAM_PATH=/arcus-servicedesk/demo` for demo.) The
+first deploy of each stack installs iTop (about 15 minutes).
+
+**Demo data:** `backend/scripts/demo-data/seed.mjs`, run on that server
+against the demo stack (its header shows the command; the network is
+`demo_itop` and the env file `/opt/arcus-demo/shared/prod.env`).
+**Never** restore a production backup on this server: its role refuses the
+backup bucket, and its secrets would not open one anyway.
+
 ## Mail, once IT provides the mailbox
 
 | File | Setting | Value |

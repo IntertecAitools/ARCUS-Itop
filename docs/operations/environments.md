@@ -1,7 +1,10 @@
 # Environments: what exists and the proposal
 
-> **Status: PROPOSAL, needs a decision** (readiness item ARC-09). Nothing in
-> this document has been built. Prices are AWS us-east-1 on-demand,
+> **Status: PROPOSAL; Terraform written, not applied** (readiness item
+> ARC-09). The cheapest option (A) is written as code in
+> `deploy/aws/terraform/nonprod.tf`, behind `nonprod_enabled = false`; one
+> switch turns it into option B (section 4). Nothing is created in AWS until
+> someone approves and applies it. Prices are AWS us-east-1 on-demand,
 > December 2026, before tax, rounded.
 
 The requirement: separate **development, test, staging, production and
@@ -102,7 +105,24 @@ the exact images production will get.
 
 Each of these needs its own yes, and `terraform apply` a separate yes.
 
-## 4. Azure IRAOPS
+## 4. What is built (not applied)
+
+`deploy/aws/terraform/nonprod.tf`, all behind `nonprod_enabled = false`:
+
+| Piece | What |
+|---|---|
+| Server | `arcus-servicedesk-nonprod`, `t3.large`, 80 GB encrypted disk, Ubuntu 24.04, no SSH (Session Manager), first boot `nonprod-user-data.sh` |
+| Two stacks | `staging` (port 8088) and `demo` (port 8089), each in `/opt/arcus-<stack>` as its own compose project; deployed with the same `deploy.sh` as production (`ARCUS_STACK`, `BACKUP_BUCKET=none`) |
+| Addresses | two CloudFront distributions (`terraform output nonprod_urls`); after each start the server points them at its new address (`arcus-cdn-origin`, a few minutes) |
+| Settings | `/arcus-servicedesk/staging/*` and `/arcus-servicedesk/demo/*`, created with `init-settings.ps1 -Path …` (fresh secrets, never production's) |
+| Production data kept out | the server's role **denies** production's backup bucket, production settings, the monitoring login, commands on the production server, and KMS signing |
+| Schedule | stopped every day at 20:00 UAE (`nonprod_stop_time`); with `nonprod_weekday_hours = true` also started 07:00 Monday to Friday |
+| Not built | the pipeline stage "deploy to staging, then smoke test, before the production approval"; the nightly demo reset; mail sink (set `SMTP_HOST` of staging/demo to a test mailbox by hand) |
+
+How to switch it on, deploy a stack and load demo data:
+`deploy/aws/README.md`, "Staging and demo (non-production)".
+
+## 5. Azure IRAOPS
 
 IRAOPS is a separate customer installation; it does **not** need its own
 staging/demo if it runs the same images that passed Intertec's staging. What

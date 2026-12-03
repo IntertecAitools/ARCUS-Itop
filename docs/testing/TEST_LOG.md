@@ -4,6 +4,23 @@ Every test run, newest last. Entries are appended automatically by `.claude/hook
 
 ## Sessions
 
+### 2026-12-03 (later) — Non-production Terraform (ARC-09), security-scan fix
+
+Same branch, PR #86. Nothing applied in AWS; `nonprod_enabled` stays `false`.
+
+| What ran | Where | Result |
+|---|---|---|
+| GitHub CI on PR #86 (first push) | GitHub | ✅ Deployment files (incl. the new `terraform validate`, monitoring `test.sh`, Lambda tests, shellcheck), backend, frontend, images, signing; ❌ Security scans: new HIGH `react-router` CVE-2026-139995 (7.18.4), also on `main` |
+| `terraform fmt -check` with `nonprod.tf` | Windows | ✅ |
+| shellcheck `-S warning` on `deploy.sh`, `run-deploy.sh` after the stack changes; `bash -n deploy.sh` | Windows | ✅ |
+| The `WEB_PORT` read in `deploy.sh` against a sample `prod.env` (`'8089'` → 8089, missing → 8088) | Git Bash | ✅ |
+
+**Bugs found and fixed:**
+- Security scan failing on `react-router` 7.18.4: lock file moved to 7.18.7 (only those two entries), commit 2a86dd49.
+- `deploy.sh`'s final health check was fixed to port 8088, so a demo stack on 8089 would always roll back; it now reads the stack's `WEB_PORT` (production unchanged).
+
+**Not covered:** `terraform validate`/plan of `nonprod.tf` runs in CI only; the non-prod server, its boot script (`nonprod-user-data.sh`, `arcus-cdn-origin`), the start/stop schedule and a stack deploy were not run (nothing applied); frontend with react-router 7.18.7 checked only by CI's tests and build.
+
 ### 2026-12-03 — Monitoring and alerts (BKP-06, HA-13, OPS-02, OPS-07), code only
 
 Branch `claude/readiness-ops-alerts-ffc9bb`. Nothing applied in AWS; `monitoring_enabled` stays `false`.

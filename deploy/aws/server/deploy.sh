@@ -17,13 +17,19 @@
 #  6. on any failure after step 3, starts the previous release again and fails;
 #  7. turns the server's monitoring jobs on or off (MONITORING = on / off,
 #     the pipeline's MONITORING_ENABLED; server/monitoring/install.sh).
+#
+# Non-production stacks (nonprod.tf: staging and demo on one server) set
+# ARCUS_STACK (the compose project name, e.g. staging) and ARCUS_ROOT (their
+# own /opt/arcus-<stack>), and pass BACKUP_BUCKET=none (no copy to S3).
+# Production sets neither: /opt/arcus, project "arcus", as always.
 set -Eeuo pipefail
 
 APP_TAG=$1 ITOP_TAG=$2 IMAGE_BASE=$3 PARAM_PATH=$4 REGION=$5 BACKUP_BUCKET=$6 SIGNING_KEY=${7:-} MONITORING=${8:-off}
 # SSM runs this as root, maybe without HOME: docker login and cosign must
 # agree on where the registry credentials are.
 export HOME=${HOME:-/root}
-ROOT=/opt/arcus
+ROOT=${ARCUS_ROOT:-/opt/arcus}
+if [ -n "${ARCUS_STACK:-}" ]; then export COMPOSE_PROJECT_NAME=$ARCUS_STACK; fi
 REL=$(cd "$(dirname "$0")/../../.." && pwd)
 SHARED=$ROOT/shared
 STATE=$ROOT/state
@@ -73,8 +79,10 @@ log "settings written ($(wc -l < "$SHARED/prod.env") + $(wc -l < "$SHARED/itop.e
 if [ -f "$STATE/installed" ] && [ -n "$PREV_APP" ] && [ -d "$PREV_REL" ]; then
   log "backup before deploying"
   dc "$PREV_REL" "$PREV_APP" "$PREV_ITOP" run --rm backup backup
-  aws s3 sync "$ROOT/backups" "s3://$BACKUP_BUCKET/daily/" --region "$REGION" --only-show-errors
-  log "backup copied to s3://$BACKUP_BUCKET/daily/"
+  if [ "$BACKUP_BUCKET" != none ]; then
+    aws s3 sync "$ROOT/backups" "s3://$BACKUP_BUCKET/daily/" --region "$REGION" --only-show-errors
+    log "backup copied to s3://$BACKUP_BUCKET/daily/"
+  fi
 fi
 
 # --- 3. New images, new release.
@@ -144,7 +152,9 @@ dc "$REL" "$APP_TAG" "$ITOP_TAG" restart itop itop-cron
 log "waiting for the platform to be healthy"
 wait_healthy bff 30
 wait_healthy web 60
-curl -fsS -o /dev/null http://127.0.0.1:8088/healthz
+# The stack's own port (WEB_PORT in prod.env; production: 8088).
+WEB_PORT=$(sed -n "s/^WEB_PORT='\([0-9]*\)'\$/\1/p" "$SHARED/prod.env")
+curl -fsS -o /dev/null "http://127.0.0.1:${WEB_PORT:-8088}/healthz"
 
 if [ ! -f "$STATE/approvals.done" ]; then
   log "turning on approval notifications (once)"
