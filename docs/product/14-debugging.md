@@ -16,7 +16,7 @@
 | Structured JSON logs from the BFF, with secrets redacted | ✅ Built |
 | Admin status endpoints (mail intake, auto-close, sign-in audit, licence status) | ✅ Built |
 | Admin screens for auto-close, notifications sent, licence and audit | ✅ Built |
-| Screens for mail-intake status and the sign-in audit log | ❌ Not built (API only) |
+| Mail-intake status and the sign-in audit log | 🟡 Partly built: available through the API, no screen yet |
 | Central log collection and alerting for the running containers | ❌ Not built: container logs stay on the server; only deploy logs go to CloudWatch |
 
 ## Contents
