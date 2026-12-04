@@ -133,6 +133,7 @@ export function registerPortalRoutes(app: FastifyInstance, services: Services): 
     const who = caller();
     const host = await portal.attachmentHost(who, id);
     const upload = await readUpload(request);
+    await services.uploadScreen.check(upload, request.log);
     // Written with the service account (end users cannot reach iTop), but
     // recorded under the end user.
     const created = await runAsServiceAccount(() =>

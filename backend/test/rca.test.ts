@@ -275,9 +275,11 @@ describe("RCA prompt", () => {
 
   it("logs what was sent for audit, never a key", () => {
     const prompt = buildRcaPrompt(evidence(), context);
-    const entry = auditEntry(prompt, { problemRef: "P-000035", login: "pm", model: "claude-opus-5-5" });
+    const entry = auditEntry(prompt, { problemRef: "P-000035", userId: 7, model: "claude-opus-5-5" });
     assert.equal(entry["event"], "rca_ai_request");
-    assert.equal((entry["sent"] as { user: string }).user, prompt.user);
+    // DPP-09: a fingerprint of the prompt, never its text (ticket words) or the login.
+    assert.equal(entry["sent"], undefined);
+    assert.doesNotMatch(JSON.stringify(entry), /Orders page times out|"login"/);
     assert.match(String(entry["sha256"]), /^[0-9a-f]{64}$/);
     assert.doesNotMatch(JSON.stringify(entry), /sk-ant|apiKey/i);
   });

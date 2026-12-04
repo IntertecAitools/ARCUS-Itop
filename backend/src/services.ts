@@ -138,6 +138,10 @@ import { MfaService } from "./platform/auth/mfa.service.js";
 import { Sealer } from "./platform/auth/seal.js";
 import { MemorySignInAudit, MySqlSignInAudit, type SignInAudit } from "./platform/auth/sign-in-audit.js";
 import { SsoService } from "./platform/auth/sso.service.js";
+import { MemoryAuditTrail, MySqlAuditTrail, type AuditTrail } from "./platform/audit-trail/audit-trail.js";
+import { ChainedSignInAudit } from "./platform/audit-trail/recorder.js";
+import { SamlService } from "./platform/auth/saml.service.js";
+import { UploadScreen } from "./modules/attachments/upload-screen.js";
 import { NoBffRecords, SqlBffRecords, type BffRecords } from "./platform/data-rights/bff-records.js";
 import { DEFAULT_RETENTION, RetentionService } from "./platform/data-rights/retention.js";
 import { SubjectRequestService } from "./platform/data-rights/subject-requests.js";
@@ -172,6 +176,12 @@ export interface Services {
   /** Present when OIDC_ISSUER is set. */
   sso?: SsoService;
   signInAudit: SignInAudit;
+  /** The tamper-evident audit trail (SEC-15): sign-ins, admin, permission, export and AI actions. */
+  auditTrail: AuditTrail;
+  /** Present when SAML=on. */
+  saml?: SamlService;
+  /** Upload type allow-list and malware scan (SEC-13). */
+  uploadScreen: UploadScreen;
   passwordReset: PasswordResetService;
   users: UsersService;
   notifications: NotificationsService;
@@ -269,6 +279,7 @@ export interface BuildServicesOptions {
   resetTokens?: ResetTokenStore;
   mfaStore?: MfaStore;
   signInAudit?: SignInAudit;
+  auditTrail?: AuditTrail;
   /** Tenants for tests; otherwise from TENANTS_FILE or the BFF database. */
   tenants?: TenantStore;
   /** Preferences for tests; otherwise in the BFF database, or memory. */
@@ -413,7 +424,14 @@ export function buildServices(config: Config, options: BuildServicesOptions = {}
   const storedSignInAudit = options.signInAudit ?? stores!.signInAudit;
   // SIEM_EXPORT=on: every sign-in audit entry also goes to the SIEM(s).
   const siem = config.siem ? new SiemExporter(config.siem, options.logger) : undefined;
-  const signInAudit = siem ? new ForwardingSignInAudit(storedSignInAudit, siem) : storedSignInAudit;
+  // Every sign-in audit entry is also chained into the audit trail (SEC-15).
+  const auditTrail =
+    options.auditTrail ??
+    (stores?.pool
+      ? new MySqlAuditTrail(stores.pool, config.auditTrail?.key, options.logger)
+      : new MemoryAuditTrail(config.auditTrail?.key, options.logger));
+  const chainedSignInAudit = new ChainedSignInAudit(storedSignInAudit, auditTrail);
+  const signInAudit = siem ? new ForwardingSignInAudit(chainedSignInAudit, siem) : chainedSignInAudit;
   const tenantStore = buildTenantStore(config, stores?.pool, options.tenants);
   const staffAccess = new StaffAccessService(
     config.tenancy?.staffAccess ?? { mode: "open", maxHours: 8 },
@@ -469,7 +487,10 @@ export function buildServices(config: Config, options: BuildServicesOptions = {}
       : SILENT_BUDGET_LOG,
     options.aiClock,
   );
-  rca = new RcaService(rcaEvidence, objects, rcaConfig, rcaModel ? new BudgetedModel(rcaModel, aiBudget, "rca_draft") : undefined);
+  rca = new RcaService(rcaEvidence, objects, rcaConfig, rcaModel ? new BudgetedModel(rcaModel, aiBudget, "rca_draft") : undefined, {
+    auditTrail,
+    ...(config.aiTimeoutMs ? { timeoutMs: config.aiTimeoutMs } : {}),
+  });
   const incidents = new IncidentsService(objects, schema, defaultOrganization, ticketExtras, mailer);
   const dispatch = new DispatchService(
     client,
@@ -566,6 +587,9 @@ export function buildServices(config: Config, options: BuildServicesOptions = {}
     mfa: new MfaService(mfaStore, policy),
     ...(policy.sso ? { sso: new SsoService(policy.sso, new Sealer(config.auth.secret, "sso-state")) } : {}),
     signInAudit,
+    auditTrail,
+    ...(config.saml ? { saml: new SamlService(config.saml, new Sealer(config.auth.secret, "saml-state")) } : {}),
+    uploadScreen: new UploadScreen(config.uploads),
     ...(siem ? { siem } : {}),
     slo: new SloRecorder(),
     status: new StatusService(config.statusFile, Date.now, options.logger),
