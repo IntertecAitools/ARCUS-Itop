@@ -15,12 +15,27 @@ Branch `claude/readiness-compliance-27bee6`. Documents and a read-only collector
 | Collector, `--bff` against a stand-in BFF (scratch script, 205 accounts, 1,201 audit entries) | passed: users paged (2 pages), audit paged past 500, flagged accounts first, `=cmd` in a detail defused; a wrong session gives "not collected: HTTP 401" |
 | `build_matrix.py`, then `--check`, then again | tables written into 7 markdown files; `--check` clean; second run changes nothing; workbook opens (11 sheets); no mention of the engine product in the docs or the workbook |
 
-After merging `main` (#89–#93, then #97) into the branch: TEST_LOG conflict resolved keeping both sides; capability sources that pointed at PR #93 now point at the merged files; unit tests 11/11 again; `build_matrix.py --check` clean; collector run on the merged tree: 38 documents (34 draft), 7 base images, 0 expired acceptances, 109 test sessions.
+After merging `main` (#89–#93, then #97 and #94) into the branch: TEST_LOG conflict resolved keeping both sides; capability sources that pointed at PR #93 now point at the merged files; unit tests 11/11 again; `build_matrix.py --check` clean; collector run on the merged tree: 38 documents (34 draft), 7 base images, 0 expired acceptances, 109 test sessions.
 
 Bugs found and fixed on the way (in this PR's own code): wrapped `**Status: ...**` lines were missed (14 of 29 documents had "no status line"); the collector took scan reports from a CI run that had been cancelled; the table markers did not match an empty section.
 
 Not covered: `--aws` (day logic unit-tested only); `--bff` against the real service with SSO/MFA; the `Evidence` workflow itself (runs after merge, or by hand); the control texts themselves (to be checked against the official sources, as each document says).
 
+### 2026-12-04 — Deployed delivery pack and partner pack (DEP-01–06, 08–10, DPP-12, PAT-09/11, LEG-07, LEG-10, SUP-09)
+
+Documents only: `docs/delivery/deployed/` (10 files) and `docs/partners/` (3 files). No code changed, so no unit tests, typecheck or build were run.
+
+| Check | Result |
+|---|---|
+| Every relative link and every repository path named in the new files exists (small Python check over `](…)` links and `` `docs/…` ``, `` `backend/…` ``, `` `deploy/…` `` paths) | passed, 0 missing |
+| Engine name absent from the new customer- and partner-facing files (`grep -ri itop docs/delivery/deployed docs/partners`) | passed, 0 hits |
+| Effort totals in DEP-03 §4.1 added up by hand | two Premium totals were wrong (26.5 → 26, 42.5 → 40.5); fixed before commit |
+
+Facts found while writing (listed in `docs/delivery/deployed/README.md`, not fixed here): only one application server is supported, so the Large tier and automatic failover cannot be sold yet; Kubernetes is not a supported install until the Helm stream lands; there is no offline image bundle; AI accepts only the Anthropic API or Bedrock, so an on-premises model needs a new provider; SSO is OpenID Connect only (no SAML).
+
+Not covered: nothing was tried on a real customer-like installation (restore timings, DR RPO/RTO, alert tests in DEP-09 are design targets); GPU sizing in DEP-10 is from public specifications, not measured; legal and price items are drafts awaiting Legal and Finance.
+
+Later the same day: PR #94 merged with `main` twice (after #89–#93, then after #97). Only this file conflicted; both sides kept. `docs/delivery/README.md` merged on its own and keeps #97's new rows and the link to `deployed/` and `partners/`. The link/path check and the engine-name grep were re-run on the merged tree: 0 missing, 0 hits.
 ### 2026-12-04 — Support, implementation and sales documents (IMP-02/03/08, SUP-04/08/12, DOC-08, GTM-02/04)
 
 Branch `claude/readiness-sales-support-docs-b0e334`. Documents only, plus a new documentation site in `docs-portal/` (Docusaurus 3.10.2). No product code changed, so no unit, API or browser tests were run.
