@@ -4,6 +4,18 @@ Every test run, newest last. Entries are appended automatically by `.claude/hook
 
 ## Sessions
 
+### 2026-12-04 (later) — Merge conflicts on PRs #90 to #93 after #89 merged
+
+| PR | Conflict | Resolution |
+|---|---|---|
+| #90 | `docs/testing/TEST_LOG.md` (both sides added entries) | Merged `main`, kept both (ff972c7d) |
+| #91 | TEST_LOG as above; `frontend/package-lock.json`: the branch had dompurify 3.5.1, `main` 3.5.0 | Kept both log entries and 3.5.1 (newer, same range; `npm ci --dry-run` valid) (c2d38a83) |
+| #92 | none: already contained `main` | — |
+| #93 | TEST_LOG | Merged `main`, kept both (c44c4642) |
+
+Only documents came in from `main` (#89), so no local test run; CI re-runs on
+each push.
+
 ### 2026-12-04 — CI on PRs #89 to #93
 
 | PR | Failure | Fix |
