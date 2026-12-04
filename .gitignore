@@ -25,3 +25,6 @@ backend/.licence-dev/
 # Security scan tools and reports (security/README.md)
 /.security-tools/
 /security-reports/
+
+# Control evidence packs (docs/compliance/CMP-10-continuous-evidence.md)
+/evidence/

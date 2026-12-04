@@ -4,6 +4,23 @@ Every test run, newest last. Entries are appended automatically by `.claude/hook
 
 ## Sessions
 
+### 2026-12-04 — Compliance mappings and evidence collector (CMP-03, 04, 05, 07, 10, DPP-02)
+
+Branch `claude/readiness-compliance-27bee6`. Documents and a read-only collector; no product code changed, so the backend and frontend suites were not run. Nothing was run against production (no `--aws`, no `--bff` on the real service).
+
+| Check | Result |
+|---|---|
+| `node --test security/evidence/lib.test.mjs` | passed, 11/11 (report parsing, CSV formula defusing, accepted-risk expiry, access-review flags, backup gaps, wrapped status lines, options) |
+| Collector, `--ci`, real GitHub | passed: CI history (30 runs on main) and the `security-reports` / `image-reports` artifacts of run 47273664543 downloaded and summarised: 7 reports, 0 blocking, 182 critical/high with no fix yet (all in the engine image's OS packages) |
+| Collector, `--bff` against a stand-in BFF (scratch script, 205 accounts, 1,201 audit entries) | passed: users paged (2 pages), audit paged past 500, flagged accounts first, `=cmd` in a detail defused; a wrong session gives "not collected: HTTP 401" |
+| `build_matrix.py`, then `--check`, then again | tables written into 7 markdown files; `--check` clean; second run changes nothing; workbook opens (11 sheets); no mention of the engine product in the docs or the workbook |
+
+After merging `main` (#89–#93, then #97 and #94) into the branch: TEST_LOG conflict resolved keeping both sides; capability sources that pointed at PR #93 now point at the merged files; unit tests 11/11 again; `build_matrix.py --check` clean; collector run on the merged tree: 38 documents (34 draft), 7 base images, 0 expired acceptances, 109 test sessions.
+
+Bugs found and fixed on the way (in this PR's own code): wrapped `**Status: ...**` lines were missed (14 of 29 documents had "no status line"); the collector took scan reports from a CI run that had been cancelled; the table markers did not match an empty section.
+
+Not covered: `--aws` (day logic unit-tested only); `--bff` against the real service with SSO/MFA; the `Evidence` workflow itself (runs after merge, or by hand); the control texts themselves (to be checked against the official sources, as each document says).
+
 ### 2026-12-04 — Deployed delivery pack and partner pack (DEP-01–06, 08–10, DPP-12, PAT-09/11, LEG-07, LEG-10, SUP-09)
 
 Documents only: `docs/delivery/deployed/` (10 files) and `docs/partners/` (3 files). No code changed, so no unit tests, typecheck or build were run.
@@ -36,6 +53,7 @@ Branch `claude/readiness-sales-support-docs-b0e334`. Documents only, plus a new 
 CI on the PR (head `9e85d8dd`): every job passed except **Security scans**: the dependency scan (Trivy) found 9 HIGH/CRITICAL in `docs-portal/package-lock.json`, all from Docusaurus's own dependencies: `serialize-javascript` 6.0.2, `tinypool` 1.1.1, `websocket-driver` 0.7.5. Fixed with npm `overrides` in `docs-portal/package.json` (7.1.4, 2.2.0, 0.8.3); after that `npm run build` passed again (both locales) and `npm start` served `/agent-guide` (200). Trivy was not run locally (not installed here); the re-run on the PR is the check.
 
 Bugs found: the docs-portal dependency vulnerabilities above. Not covered: the Arabic texts in SUP-04 and the portal home page have not been reviewed by a native speaker; competitor statements in GTM-02 are unverified by design (marked **[verify]**); the docs site is not hosted anywhere, and no CI job builds it yet.
+
 ### 2026-12-04 (later) — PR #93 merged with `main` after #92 (performance)
 
 TEST_LOG conflict only (kept both); #92's changes to `env.ts` and
