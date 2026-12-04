@@ -346,3 +346,97 @@ export interface PirQueue {
   /** Closed changes older than this many days no longer ask for a review. */
   lookbackDays: number;
 }
+
+/* ------------------------------------------------------------------------- *
+ * Impact of a change
+ * ------------------------------------------------------------------------- */
+
+/** A CI, as the impact view lists it. */
+export interface ImpactCi {
+  id: string;
+  /** Its real class (Server, VirtualMachine, ...). */
+  class: string;
+  name: string;
+}
+
+/** A customer whose contract covers an affected service. */
+export interface ImpactCustomer {
+  id: string;
+  name: string;
+  /** Their contracts in force that cover an affected service. */
+  contracts: NamedRef[];
+  /** The affected services those contracts cover. */
+  services: NamedRef[];
+}
+
+export interface ImpactService extends NamedRef {
+  /** The CIs (the change's own or affected) that support it. */
+  via: string[];
+}
+
+export interface ImpactIncident {
+  id: string;
+  ref: string;
+  title: string;
+  status: string;
+  priority: string;
+  /** The affected CIs it is linked to. */
+  cis: string[];
+}
+
+/** Another change at an overlapping time that touches what this one does. */
+export interface ImpactClash {
+  changeId: string;
+  ref: string;
+  title: string;
+  type: ChangeType;
+  status: ChangeStatus;
+  /** ISO; `end` is "" when it has no planned end. */
+  start: string;
+  end: string;
+  /**
+   * What they share: one of this change's CIs, a service, or a CI this change
+   * affects (`affected`, the other change works on something downstream).
+   */
+  on: Array<{ kind: "ci" | "service" | "affected"; name: string }>;
+}
+
+/** The answer the risk question "what is affected?" gets from the real impact. */
+export type ImpactReach = "one-team" | "one-service" | "several" | "business";
+
+/** The impact graph: the change's CIs are its roots. */
+export interface ChangeImpactGraph {
+  roots: Array<{ class: string; id: number }>;
+  nodes: Array<{ key: string; class: string; id: number; label: string }>;
+  edges: Array<{ from: string; to: string }>;
+}
+
+export interface ChangeImpact {
+  changeId: string;
+  ref: string;
+  /** How many hops the impact was followed. */
+  depth: number;
+  /** The CIs the change works on (its "CIs" tab). */
+  cis: ImpactCi[];
+  /** The change has more CIs than the view follows; only the first ones were. */
+  cisTruncated: boolean;
+  /** Every CI the change's CIs impact, the CIs themselves left out. */
+  affected: ImpactCi[];
+  graph: ChangeImpactGraph;
+  services: ImpactService[];
+  /** Application solutions and business processes among the affected CIs. */
+  applications: NamedRef[];
+  businessProcesses: NamedRef[];
+  customers: ImpactCustomer[];
+  openIncidents: ImpactIncident[];
+  /** More open incidents than the view lists. */
+  incidentsTruncated: boolean;
+  /** The change has a planned start, so clashes could be looked for. */
+  scheduled: boolean;
+  clashes: ImpactClash[];
+  /** The reach these numbers point to, and why in a sentence. */
+  reach: ImpactReach;
+  reachReason: string;
+  /** ISO time the impact was worked out (it is cached for a short while). */
+  computedAt: string;
+}

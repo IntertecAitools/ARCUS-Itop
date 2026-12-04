@@ -7,6 +7,7 @@ export { ChangeRiskPage } from './pages/ChangeRiskPage';
 export { ChangeBlackoutsPage } from './pages/ChangeBlackoutsPage';
 // The "CAB & plans" tab of a change in the generic record screen.
 export { ChangeGovernancePanel } from './components/ChangeGovernancePanel';
+export { ChangeImpactPanel } from './components/ChangeImpactPanel';
 export type {
   CabDecision,
   CabDecisionInput,
@@ -31,4 +32,5 @@ export type {
   PlanRequirement,
   PlanRules,
   PlanRulesDto,
+  ChangeImpact,
 } from './types';

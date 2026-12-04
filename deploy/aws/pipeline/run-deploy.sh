@@ -3,7 +3,10 @@
 # Needs APP_TAG, ITOP_TAG (from the Build stage) and INSTANCE_ID,
 # ARTIFACT_BUCKET, IMAGE_BASE, PARAM_PATH, BACKUP_BUCKET, DEPLOY_LOG_GROUP
 # (the CodeBuild project's environment), and IMAGE_SIGNING_KEY when image
-# signing is on (the server then refuses unsigned images). Also usable by
+# signing is on (the server then refuses unsigned images), and
+# MONITORING_ENABLED (on / off, default off). For a non-production stack
+# (nonprod.tf) also ARCUS_STACK=staging|demo, with that server's INSTANCE_ID,
+# PARAM_PATH=/<project>/<stack> and BACKUP_BUCKET=none. Also usable by
 # hand for a rollback:
 #   APP_TAG=<older tag> ITOP_TAG=<its itop tag> ... bash run-deploy.sh
 set -euo pipefail
@@ -12,17 +15,21 @@ set -euo pipefail
 : "${PARAM_PATH:?}" "${BACKUP_BUCKET:?}" "${DEPLOY_LOG_GROUP:?}"
 REGION="${AWS_REGION:-${AWS_DEFAULT_REGION:-us-east-1}}"
 SIGNING_KEY="${IMAGE_SIGNING_KEY:-}"
+MONITORING="${MONITORING_ENABLED:-off}"
+STACK="${ARCUS_STACK:-}"
+ROOT=/opt/arcus${STACK:+-$STACK}
 
 # What runs on the server: fetch this release's bundle, run its deploy.sh.
 # SSM runs this with /bin/sh (dash): POSIX only here; deploy.sh is bash.
 read -r -d '' SCRIPT <<EOF || true
 set -eu
-REL=/opt/arcus/releases/$APP_TAG
+REL=$ROOT/releases/$APP_TAG
 mkdir -p "\$REL"
 aws s3 cp "s3://$ARTIFACT_BUCKET/bundles/$APP_TAG.tgz" /tmp/arcus-bundle.tgz --region $REGION --only-show-errors
 tar -xzf /tmp/arcus-bundle.tgz -C "\$REL"
 rm -f /tmp/arcus-bundle.tgz
-exec bash "\$REL/deploy/aws/server/deploy.sh" "$APP_TAG" "$ITOP_TAG" "$IMAGE_BASE" "$PARAM_PATH" "$REGION" "$BACKUP_BUCKET" "$SIGNING_KEY"
+export ARCUS_ROOT=$ROOT ARCUS_STACK=$STACK
+exec bash "\$REL/deploy/aws/server/deploy.sh" "$APP_TAG" "$ITOP_TAG" "$IMAGE_BASE" "$PARAM_PATH" "$REGION" "$BACKUP_BUCKET" "$SIGNING_KEY" "$MONITORING"
 EOF
 
 jq -n --arg c "$SCRIPT" '{commands: [$c], executionTimeout: ["5400"]}' > /tmp/ssm-params.json

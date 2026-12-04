@@ -14,6 +14,7 @@ import {
   saveRiskModel,
   updateBlackout,
   getCabQueue,
+  getImpact,
   getGovernance,
   getPlanRules,
   recordCabDecision,
@@ -161,4 +162,26 @@ export function useSavePir(id: string) {
 
 export function usePirQueue() {
   return useQuery({ queryKey: queryKeys.changes.pirDue(), queryFn: getPirQueue });
+}
+
+/** The depth the impact view follows by default (the BFF's default too). */
+export const IMPACT_DEPTH = 5;
+
+/**
+ * What the change affects. The BFF caches the answer for a couple of minutes;
+ * `refresh()` asks it to work the impact out again.
+ */
+export function useChangeImpact(id: string, depth = IMPACT_DEPTH, options: { enabled?: boolean } = {}) {
+  const queryClient = useQueryClient();
+  const query = useQuery({
+    queryKey: queryKeys.changes.impact(id, depth),
+    queryFn: () => getImpact(id, depth),
+    staleTime: 2 * 60 * 1000,
+    enabled: options.enabled ?? true,
+  });
+  const refresh = useMutation({
+    mutationFn: () => getImpact(id, depth, true),
+    onSuccess: (data) => queryClient.setQueryData(queryKeys.changes.impact(id, depth), data),
+  });
+  return { ...query, refresh };
 }
