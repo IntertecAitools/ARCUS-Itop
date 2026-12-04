@@ -91,6 +91,15 @@ export function enterRequestContext(caller: Caller | undefined, tenant?: TenantS
 }
 
 /**
+ * Binds an integration (an API client) to the rest of the current request:
+ * it has no iTop account of its own, so every iTop call runs as the service
+ * account, held to `tenant` by the tenant guard like any other request.
+ */
+export function enterServiceContext(caller: Caller, tenant?: TenantScope): void {
+  storage.enterWith({ caller, asService: true, ...(tenant ? { tenant } : {}) });
+}
+
+/**
  * Runs `fn` with `caller` bound; for code outside a request (tests, jobs).
  * The current tenant stays bound unless one is given: switching the account
  * a call runs as never widens what it may see.

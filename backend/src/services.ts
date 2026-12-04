@@ -6,6 +6,15 @@ import { DashboardService } from "./modules/dashboard/index.js";
 import { DirectoryService } from "./modules/directory/index.js";
 import { IncidentsService, TicketExtras } from "./modules/incidents/index.js";
 import {
+  AiBudget,
+  BudgetedModel,
+  MemoryAiUsageStore,
+  MySqlAiUsageStore,
+  SILENT_BUDGET_LOG,
+  DEFAULT_AI_BUDGET,
+  type AiUsageStore,
+} from "./platform/ai-budget/ai-budget.js";
+import {
   anthropicRcaModel,
   bedrockRcaModel,
   ProblemsService,
@@ -110,6 +119,12 @@ import { DefaultOrganization } from "./shared/default-organization.js";
 import { CurrentContact } from "./shared/current-contact.js";
 import { TenantScopedClient } from "./platform/tenancy/scoped-client.js";
 import { scopeOf, TenantResolver } from "./platform/tenancy/resolve.js";
+import {
+  MemoryStaffAccessStore,
+  MySqlStaffAccessStore,
+  StaffAccessService,
+  type StaffAccessStore,
+} from "./platform/tenancy/staff-access.js";
 import { TenantAdminService } from "./platform/tenancy/tenant-admin.service.js";
 import { tenantOfEmail } from "./platform/tenancy/tenant.store.js";
 import { RegistrationService } from "./platform/portal/registration.service.js";
@@ -126,6 +141,7 @@ import { SubjectRequestService } from "./platform/data-rights/subject-requests.j
 import { CustomerExportService } from "./platform/data-rights/customer-export.js";
 import { ContractEndService } from "./platform/data-rights/contract-end.js";
 import type { SignInPolicy } from "./config/env.js";
+import { buildIntegrations, type Integrations } from "./platform/integrations/index.js";
 
 /** No MFA, no single sign-on: what a Config without a sign-in policy (tests) means. */
 const PASSWORD_ONLY: SignInPolicy = {
@@ -168,6 +184,7 @@ export interface Services {
   problems: ProblemsService;
   /** Root-cause evidence and the AI draft on problems. */
   rca: RcaService;
+  aiBudget: AiBudget;
   sla: SlaService;
   /** Coverage windows and holidays (Combodo's business-hours modules). */
   businessHours: BusinessHoursService;
@@ -205,6 +222,7 @@ export interface Services {
   defaultOrganization: DefaultOrganization;
   currentContact: CurrentContact;
   tenancy: TenantResolver;
+  staffAccess: StaffAccessService;
   tenantStore: TenantStore;
   /** A customer's own administration: organisations, teams, branding, email domains. */
   tenantAdmin: TenantAdminService;
@@ -228,6 +246,8 @@ export interface Services {
   customerExport: CustomerExportService;
   /** Contract-end deletion and its certificate (BKP-14). */
   contractEnd: ContractEndService;
+  /** Public API, webhooks and Teams (platform/integrations); absent without INTEGRATIONS config (tests). */
+  integrations?: Integrations;
 }
 
 export interface BuildServicesOptions {
@@ -266,6 +286,14 @@ export interface BuildServicesOptions {
   eventQueue?: EventQueue;
   /** Stands in for the Claude API in tests. */
   rcaModel?: RcaModel;
+  /** Staff-access grants for tests; otherwise in the BFF database, or memory. */
+  staffAccess?: StaffAccessStore;
+  /** The staff-access clock, for tests. */
+  staffAccessClock?: () => Date;
+  /** AI usage counts for tests; otherwise in the BFF database, or memory. */
+  aiUsage?: AiUsageStore;
+  /** The AI budget's clock, for tests. */
+  aiClock?: () => Date;
   /** Licence tables for tests; otherwise in the BFF database, or memory. */
   licenceStore?: LicenceStore;
   /** The platform's own records for the data-rights jobs, for tests. */
@@ -278,6 +306,12 @@ export interface BuildServicesOptions {
   licenceRegister?: RegisterStore;
   /** Stands in for Intertec's activation and revocation addresses in tests. */
   licenceFetch?: typeof fetch;
+  /** Stands in for the network (webhook receivers, Microsoft), DNS and the clock of the integrations, in tests. */
+  integrationFetch?: typeof fetch;
+  integrationLookup?: (host: string) => Promise<string[]>;
+  integrationClock?: () => number;
+  /** 0: webhook events wait for an explicit flush (tests). */
+  integrationEventDelayMs?: number;
   logger?: Logger;
 }
 
@@ -346,7 +380,8 @@ export function buildServices(config: Config, options: BuildServicesOptions = {}
     options.navigation ?? Navigation.fromFile(config.navigationPath, schema);
   // Every service talks to iTop through the tenant guard: the one place
   // tenancy is enforced (platform/tenancy/scoped-client.ts).
-  const client = new TenantScopedClient(options.client ?? new ItopClient(config, options.logger), schema).asClient();
+  const scoped = new TenantScopedClient(options.client ?? new ItopClient(config, options.logger), schema);
+  const client = scoped.asClient();
   const objects = new ObjectsService(client, schema, config.itop.defaultComment, config.itop.timezone);
   const currentContact = new CurrentContact(client, config.itop.user);
   const defaultOrganization = new DefaultOrganization(
@@ -368,7 +403,12 @@ export function buildServices(config: Config, options: BuildServicesOptions = {}
   const mfaStore = options.mfaStore ?? stores!.mfaStore;
   const signInAudit = options.signInAudit ?? stores!.signInAudit;
   const tenantStore = buildTenantStore(config, stores?.pool, options.tenants);
-  const tenancy = new TenantResolver(tenantStore, config.tenancy ?? { enabled: false, platformLogins: [] });
+  const staffAccess = new StaffAccessService(
+    config.tenancy?.staffAccess ?? { mode: "open", maxHours: 8 },
+    options.staffAccess ?? (stores?.pool ? new MySqlStaffAccessStore(stores.pool) : new MemoryStaffAccessStore()),
+    options.staffAccessClock,
+  );
+  const tenancy = new TenantResolver(tenantStore, config.tenancy ?? { enabled: false, platformLogins: [] }, staffAccess);
   const reset = config.auth.passwordReset;
   const mailer = options.mailer ?? (reset ? new SmtpMailer(reset) : undefined);
   const dashboards =
@@ -408,7 +448,16 @@ export function buildServices(config: Config, options: BuildServicesOptions = {}
   const rcaEvidence = new RcaEvidenceService(objects, relations, client, schema, config.itop.timezone, () =>
     rca ? rca.aiEnabled() : false,
   );
-  rca = new RcaService(rcaEvidence, objects, rcaConfig, rcaModel);
+  // Every AI call spends from the tenant's token budget (platform/ai-budget).
+  const aiBudget = new AiBudget(
+    config.aiBudget ?? DEFAULT_AI_BUDGET,
+    options.aiUsage ?? (stores?.pool ? new MySqlAiUsageStore(stores.pool) : new MemoryAiUsageStore()),
+    options.logger
+      ? { info: (obj, msg) => options.logger!.info?.(obj, msg), warn: (obj, msg) => options.logger!.warn(obj, msg) }
+      : SILENT_BUDGET_LOG,
+    options.aiClock,
+  );
+  rca = new RcaService(rcaEvidence, objects, rcaConfig, rcaModel ? new BudgetedModel(rcaModel, aiBudget, "rca_draft") : undefined);
   const incidents = new IncidentsService(objects, schema, defaultOrganization, ticketExtras, mailer);
   const dispatch = new DispatchService(
     client,
@@ -529,6 +578,7 @@ export function buildServices(config: Config, options: BuildServicesOptions = {}
     ticketExtras,
     problems: new ProblemsService(objects, client, config.itop.timezone),
     rca,
+    aiBudget,
     sla: new SlaService(objects, config.itop.timezone, businessHours),
     businessHours,
     serviceLevels: new ServiceLevelsService(client),
@@ -560,6 +610,7 @@ export function buildServices(config: Config, options: BuildServicesOptions = {}
     ),
     directory: new DirectoryService(objects),
     tenancy,
+    staffAccess,
     tenantStore,
     tenantAdmin: new TenantAdminService(client, tenantStore, tenancy),
     registration: new RegistrationService(client, tenancy, passwordReset, config.selfRegistration === true),
@@ -573,6 +624,29 @@ export function buildServices(config: Config, options: BuildServicesOptions = {}
     contractEnd: new ContractEndService(client, bffRecords),
   };
   wireUsage(services, options);
+  if (config.integrations) {
+    services.integrations = buildIntegrations({
+      config: config.integrations,
+      secret: config.auth.secret,
+      appBaseUrl: config.appBaseUrl ?? "",
+      productName: config.publicName ?? "Servicedesk",
+      documents,
+      schema,
+      objects,
+      scoped,
+      client,
+      tenancy,
+      tenantStore,
+      approvals: services.approvals,
+      portal,
+      audit: signInAudit,
+      ...(options.logger ? { logger: options.logger } : {}),
+      ...(options.integrationFetch ? { fetch: options.integrationFetch } : {}),
+      ...(options.integrationLookup ? { lookup: options.integrationLookup } : {}),
+      ...(options.integrationClock ? { now: options.integrationClock } : {}),
+      ...(options.integrationEventDelayMs !== undefined ? { eventDelayMs: options.integrationEventDelayMs } : {}),
+    });
+  }
   return services;
 }
 

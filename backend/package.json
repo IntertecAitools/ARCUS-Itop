@@ -19,6 +19,8 @@
     "perf:gate": "node scripts/load/ci-perf.mjs",
     "perf:stress": "node scripts/load/stress-test.mjs",
     "perf:events": "node scripts/load/events-load.mjs",
+    "api:openapi": "node --import tsx scripts/openapi.ts",
+    "eval:ai": "node --import tsx eval/run.ts",
     "idp:dev": "node scripts/dev-idp.mjs",
     "e2e:sso": "node --import tsx scripts/e2e-sso.mjs",
     "approvals:setup": "node --import tsx scripts/approvals-setup.ts",

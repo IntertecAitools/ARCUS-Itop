@@ -3,7 +3,7 @@ import { z } from "zod";
 
 import { AppError } from "../../core/errors.js";
 import { currentCaller, currentTenant, enterRequestContext, type Caller } from "../../core/request-context.js";
-import type { Resolution } from "../tenancy/resolve.js";
+import { PLATFORM_ROUTE_PREFIXES, type Resolution } from "../tenancy/resolve.js";
 import { parse } from "../../core/validate.js";
 import type { Services } from "../../services.js";
 import { publicUser } from "./auth.service.js";
@@ -34,7 +34,17 @@ const PUBLIC_PATHS = new Set([
   "/api/auth/register",
   "/api/branding",
   "/api/branding/logo/:tenant",
+  // The Teams bot's endpoint: the Bot Framework's signed token is its check (platform/integrations/teams).
+  "/api/integrations/teams/messages",
 ]);
+
+/**
+ * The public API (platform/integrations): bearer tokens from its own token
+ * endpoint, checked by its own guard. No session, no Origin check -- a
+ * bearer token is not sent by a browser on its own, so it cannot be ridden
+ * cross-site the way a cookie can.
+ */
+const PUBLIC_API_PREFIX = "/api/public/";
 
 /**
  * Sessions still waiting for an authenticator code, by request. They are not
@@ -102,6 +112,20 @@ export function registerAuth(app: FastifyInstance, services: Services): void {
           try {
             if (caller?.signIn?.method === "break-glass") breakGlassByRequest.set(request, caller);
             guard(request, caller, resolution);
+            if (resolution.staffGrant && caller && !resolution.refused) {
+              // DPP-11: every request a platform operator makes inside a customer's data.
+              request.log.info(
+                {
+                  event: "staff_access_use",
+                  grant: resolution.staffGrant,
+                  tenant: resolution.tenant?.id,
+                  login: caller.login,
+                  method: request.method,
+                  route: request.routeOptions.url,
+                },
+                "Staff access used",
+              );
+            }
             done();
           } catch (error) {
             done(error as Error);
@@ -116,8 +140,13 @@ export function registerAuth(app: FastifyInstance, services: Services): void {
     // (they can still sign out or see the sign-in page) and is refused on
     // every other one.
     const caller = resolution.refused ? undefined : signedIn;
-    enterRequestContext(caller, resolution.tenant);
     const path = request.routeOptions.url;
+    if (path?.startsWith(PUBLIC_API_PREFIX)) {
+      // Nobody is bound from a cookie here: the public API's guard binds the client.
+      enterRequestContext(undefined, undefined);
+      return;
+    }
+    enterRequestContext(caller, resolution.tenant);
     if (resolution.refused && signedIn && !(path !== undefined && PUBLIC_PATHS.has(path))) {
       throw resolution.refused;
     }
@@ -138,6 +167,13 @@ export function registerAuth(app: FastifyInstance, services: Services): void {
     if (!caller) throw new AppError("unauthorized", "Sign in to continue.");
     if (caller.kind === "portal" && !PORTAL_PREFIXES.some((p) => path.startsWith(p))) {
       throw new AppError("forbidden", "This is not available to end-user accounts.");
+    }
+    if (resolution.platformOnly && !PLATFORM_ROUTE_PREFIXES.some((p) => path.startsWith(p))) {
+      // DPP-11: unscoped, an operator would see every customer at once.
+      throw new AppError(
+        "forbidden",
+        "Customer data is reached through the customer's own site, on an approved staff-access grant.",
+      );
     }
     if (path.startsWith("/api/admin/") && !caller.isAdmin) {
       throw new AppError("forbidden", "Only administrators can do this.");
@@ -326,7 +362,7 @@ export function registerAuth(app: FastifyInstance, services: Services): void {
     return { language };
   });
 
-  app.post("/api/auth/password", async (request) => {
+  app.post("/api/auth/password", async (request, reply) => {
     const caller = currentCaller();
     if (!caller) throw new AppError("unauthorized", "Sign in to continue.");
     const body = parse(
@@ -335,11 +371,16 @@ export function registerAuth(app: FastifyInstance, services: Services): void {
       "request body",
     );
     await auth.changeOwnPassword(caller, body.current, body.next);
-    // The session keeps calling iTop as this user, so it needs the new password.
-    const id = readCookie(request, SESSION_COOKIE);
-    if (id && caller.credentials && "password" in caller.credentials) {
-      await sessions.update(id, { ...caller, credentials: { user: caller.login, password: body.next } });
-    }
+    // Every other session of this account ends (one taken by someone else
+    // must not outlive the change: SEC-11), and this one carries on under a
+    // new id, holding the new password it calls iTop with.
+    const next: Caller =
+      caller.credentials && "password" in caller.credentials
+        ? { ...caller, credentials: { user: caller.login, password: body.next } }
+        : caller;
+    await sessions.deleteForUser(caller.userId);
+    const id = await sessions.create(next);
+    reply.header("Set-Cookie", sessionCookie(services, id, Math.floor(config.auth.sessionMaxMs / 1000)));
     return { ok: true };
   });
 

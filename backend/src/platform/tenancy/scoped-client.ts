@@ -12,6 +12,19 @@ import { ScopeRefusal, ScopeRules, idList } from "./scope-rules.js";
 
 type Params = Record<string, unknown>;
 
+/** One write iTop accepted: what changed, for listeners such as webhooks. */
+export interface WriteEvent {
+  verb: "core/create" | "core/update" | "core/apply_stimulus";
+  /** The record's real class, as iTop answered. */
+  className: string;
+  id: number;
+  stimulus?: string;
+}
+
+export type WriteListener = (event: WriteEvent) => void;
+
+const OBSERVED: ReadonlySet<string> = new Set(["core/create", "core/update", "core/apply_stimulus"]);
+
 /** Link sets the published schema lists without their link class. */
 const LINK_SETS: Record<string, { linked: string; linkKey: string }> = {
   "User.allowed_org_list": { linked: "URP_UserOrg", linkKey: "userid" },
@@ -56,11 +69,47 @@ export class TenantScopedClient {
 
   async callRaw<T extends ItopResult = ItopResult>(verb: ItopVerb, params: Params, options: CallOptions = {}): Promise<T> {
     const tenant = currentTenant();
-    if (!tenant) return this.inner.callRaw<T>(verb, params, options);
-    try {
-      return await this.scopedCall<T>(verb, params, options, tenant);
-    } catch (error) {
-      throw refusalToError(error);
+    let result: T;
+    if (!tenant) {
+      result = await this.inner.callRaw<T>(verb, params, options);
+    } else {
+      try {
+        result = await this.scopedCall<T>(verb, params, options, tenant);
+      } catch (error) {
+        throw refusalToError(error);
+      }
+    }
+    if (result.code === 0 && OBSERVED.has(verb) && this.writeListeners.length > 0) this.announce(verb, params, result);
+    return result;
+  }
+
+  private readonly writeListeners: WriteListener[] = [];
+
+  /**
+   * Called after every create, update and lifecycle action iTop accepted,
+   * whichever service made it. A listener must not throw or wait: it gets
+   * the record's class and id, and reads what it needs later.
+   */
+  addWriteListener(listener: WriteListener): void {
+    this.writeListeners.push(listener);
+  }
+
+  private announce(verb: ItopVerb, params: Params, result: ItopResult): void {
+    const stimulus = typeof params["stimulus"] === "string" ? params["stimulus"] : undefined;
+    for (const object of normalizeObjects(result.objects)) {
+      const event: WriteEvent = {
+        verb: verb as WriteEvent["verb"],
+        className: object.class,
+        id: object.id,
+        ...(stimulus ? { stimulus } : {}),
+      };
+      for (const listener of this.writeListeners) {
+        try {
+          listener(event);
+        } catch {
+          // A listener's failure is its own; the write already happened.
+        }
+      }
     }
   }
 

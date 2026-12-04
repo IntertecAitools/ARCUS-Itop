@@ -23,6 +23,8 @@ import { registerUserAdminRoutes } from "./platform/admin/users.routes.js";
 import { registerTenantRoutes } from "./platform/tenancy/tenant.routes.js";
 import { registerNotificationRoutes } from "./platform/admin/notifications.routes.js";
 import { registerAuditRoutes } from "./platform/admin/audit.routes.js";
+import { registerAiBudgetRoutes } from "./platform/ai-budget/ai-budget.routes.js";
+import { registerStaffAccessRoutes } from "./platform/tenancy/staff-access.routes.js";
 import { registerDataRightsRoutes } from "./platform/data-rights/data-rights.routes.js";
 import { registerQueryRoutes } from "./platform/queries/queries.routes.js";
 import { registerInboxRoutes } from "./platform/inbox/inbox.routes.js";
@@ -30,6 +32,7 @@ import { registerPortalRoutes } from "./platform/portal/portal.routes.js";
 import { registerEventRoutes } from "./platform/events/index.js";
 import { registerApprovalRoutes } from "./platform/approvals/approvals.routes.js";
 import { registerLicensing } from "./platform/licensing/index.js";
+import { registerIntegrationGuard, registerIntegrations } from "./platform/integrations/index.js";
 import { buildServices, type BuildServicesOptions, type Services } from "./services.js";
 
 export interface BuildAppResult {
@@ -108,6 +111,9 @@ export function buildApp(config: Config, options: BuildServicesOptions = {}): Bu
     done();
   });
   app.addHook("onClose", async () => services.sessions.close());
+  // Then the public API's own guard (bearer tokens), which binds the API
+  // client and its tenant the way the sign-in guard binds a user.
+  registerIntegrationGuard(app, services);
   // Then the licence guard (LICENSING=warn|enforce; not loaded when off):
   // read-only mode needs the caller and tenant the sign-in guard bound.
   if (services.licensing) {
@@ -140,6 +146,8 @@ export function buildApp(config: Config, options: BuildServicesOptions = {}): Bu
   registerTenantRoutes(app, services);
   registerNotificationRoutes(app, services);
   registerAuditRoutes(app, services);
+  registerAiBudgetRoutes(app, services);
+  registerStaffAccessRoutes(app, services);
   registerDataRightsRoutes(app, services);
   registerQueryRoutes(app, services);
   registerInboxRoutes(app, services);
@@ -150,6 +158,7 @@ export function buildApp(config: Config, options: BuildServicesOptions = {}): Bu
   }
   registerLookupRoutes(app, services);
   registerAttachmentRoutes(app, services);
+  registerIntegrations(app, services);
 
   // Business modules come from the registry — this file never names one.
   // Adding a module is one entry in src/config/modules.ts and nothing here.
