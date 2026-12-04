@@ -1,5 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 
+import type { Lane } from "../itop/lanes.js";
+
 /** Who a request is for, resolved from the session cookie. */
 export interface Caller {
   /** iTop User id. */
@@ -74,6 +76,8 @@ interface RequestContext {
   tenant?: TenantScope;
   /** Set by runUnscoped: the tenant guard lets these calls through as they are. */
   unscoped?: boolean;
+  /** Which pool of engine calls this work uses (itop/lanes.ts); interactive when absent. */
+  lane?: Lane;
 }
 
 const storage = new AsyncLocalStorage<RequestContext>();
@@ -126,4 +130,18 @@ export function runAsServiceAccount<T>(fn: () => T): T {
 
 export function serviceAccountBound(): boolean {
   return storage.getStore()?.asService === true;
+}
+
+/** Puts the rest of the current request in a lane (itop/lanes.ts). Called from an onRequest hook. */
+export function enterLane(lane: Lane): void {
+  storage.enterWith({ ...storage.getStore(), lane });
+}
+
+/** Runs `fn` with its engine calls in `lane`; for jobs outside a request. */
+export function runInLane<T>(lane: Lane, fn: () => T): T {
+  return storage.run({ ...storage.getStore(), lane }, fn);
+}
+
+export function currentLane(): Lane {
+  return storage.getStore()?.lane ?? "interactive";
 }
