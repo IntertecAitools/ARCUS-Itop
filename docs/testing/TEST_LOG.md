@@ -11,7 +11,7 @@ Branch `claude/readiness-performance-bb6b91`. Docker Desktop was down on 2026-12
 | Check | Result |
 |---|---|
 | Backend typecheck | passed |
-| Backend unit tests (`npm test`) | passed, 1021/1021 (new: `test/call-gate.test.ts`, 5 tests: cap, order, a throwing job frees its slot, a queued caller's abort, the iTop client held to 3 calls in flight) |
+| Backend unit tests (`npm test`) | passed, 1021/1021; again 1030/1030 after merging main on 2026-12-04 (new: `test/call-gate.test.ts`, 5 tests: cap, order, a throwing job frees its slot, a queued caller's abort, the iTop client held to 3 calls in flight) |
 | `perf-history.mjs` on a 3-ticket / 2-CI schema (30 tickets, 6 CIs) | right ids, refs `R-H<id>`, dates moved back, old copies closed, CI links and history follow the new ids, no orphan rows; a second run with the same numbers added nothing |
 | `perf-history.mjs` scale run, 20,000 → 400,000 tickets, 2,000 → 20,000 CIs | 3 min 55 s (~1,700 tickets/s with links and history) |
 | Index experiment at 400,000 tickets | 7-day window 2.7–3.4 s → 5 ms with an index on `ticket.start_date`; 90-day 0.65 → 0.045 s; open queue 0.8 → 0.22 s with an index on `ticket_request.status` |
@@ -19,7 +19,7 @@ Branch `claude/readiness-performance-bb6b91`. Docker Desktop was down on 2026-12
 | Fan-out of every screen (BFF → engine calls, `docs/performance-data/2026-12-03-fanout.csv`) | home screen 23 (dashboard 19), other screens 1–4, sign-in 5 |
 | Load, Small tier, 15 min (`docs/performance-data/2026-12-04-load-small-model`) | 70 users, 10.2 calls/s, 6,746 calls, 0 errors except the CSV export (stand-in has no export script); p50 reads 375 ms; p95 reads 2.64 s, dashboard 4.28 s (targets missed); BFF 260–360 MB |
 | Load, Small tier, 6 min, engine never queueing (`…-unconstrained-engine`) | p95 still 1–4 s; `/health` p95 1.03 s while the machine was at 80–100 % CPU and the BFF at 25–75 % of a core: the tail on this laptop is CPU starvation, not the BFF |
-| Soak, 1 h (`…-soak-1h-model`) | SOAK_RESULT |
+| Soak, 1 h (`…-soak-1h-model`) | 33,229 calls at 10.45/s, 0 errors except the 81 CSV exports (stand-in gap); BFF memory 320 → 251 MB, flat after 30 min (no leak, PASS); 5-min p95 0.84–3.86 s with no upward drift (PASS on drift; absolute p95 fails the read target as in the Small run) |
 
 Bugs found and fixed in the test tools on the way (not in the product): the load mix sent incident statuses the API does not have (`assigned`; it takes `open, in_progress, pending`); the stand-in answered approval schemes with unparseable data (now none), and built every 2,000-row page anew, which made it the bottleneck (served 22–25 calls/s while showing 4/4 busy); answers are now cached. Two runs died when Windows ran out of commit memory (`0xC0000017` on fork), so the runner now writes its report every interval and stops cleanly on SIGTERM.
 

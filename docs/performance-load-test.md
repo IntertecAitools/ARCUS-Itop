@@ -238,7 +238,42 @@ What the runs do measure about the BFF:
 
 ### Soak, 1 hour (PRF-03)
 
-SOAK_PLACEHOLDER
+Small tier (50 agents + 20 portal users), 60 minutes against the real BFF
+and the stand-in engine (4 cores × 70 ms), 2026-12-04 04:00–05:00 UTC.
+Data: `docs/performance-data/2026-12-04-soak-1h-model/`.
+
+| Minute | Calls/s | p50 | p95 | p99 | Errors | BFF memory |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 5 | 8.88 | 1.10 s | 3.86 s | 5.28 s | 2 | 320 MB |
+| 10 | 10.12 | 322 ms | 2.13 s | 3.48 s | 6 | 322 MB |
+| 15 | 10.58 | 296 ms | 2.21 s | 3.42 s | 6 | 301 MB |
+| 20 | 10.71 | 175 ms | 843 ms | 1.48 s | 9 | 305 MB |
+| 25 | 10.47 | 187 ms | 1.68 s | 4.33 s | 8 | 270 MB |
+| 30 | 10.36 | 192 ms | 1.35 s | 2.40 s | 3 | 244 MB |
+| 35 | 9.99 | 480 ms | 2.64 s | 4.19 s | 12 | 242 MB |
+| 40 | 10.52 | 260 ms | 3.78 s | 7.84 s | 5 | 250 MB |
+| 45 | 10.33 | 175 ms | 1.08 s | 2.05 s | 9 | 249 MB |
+| 50 | 10.38 | 189 ms | 1.05 s | 2.05 s | 7 | 248 MB |
+| 55 | 10.76 | 180 ms | 1.45 s | 5.10 s | 9 | 250 MB |
+| 60 | 10.48 | 177 ms | 1.18 s | 2.07 s | 8 | 251 MB |
+
+- **33,229 calls** (10.45/s), 0 sign-in failures, 0 rate-limit refusals.
+- **Errors:** all 81 are the CSV export, which the stand-in cannot
+  serve (no export script). Without them: **0 errors** in 33,148 calls.
+- **Memory: no leak.** BFF RSS went from 320 MB to 242–251 MB after
+  the first half hour and stayed there; it ended 22 % below where it
+  started (target: within +15 %). **PASS.**
+- **Latency: no drift.** 5-minute p95 swings between 0.84 s and 3.78 s
+  with the laptop's other load, but the second half (p95 1.05–3.78 s,
+  median 1.3 s) is no worse than the first (0.84–3.86 s, median 2.1 s).
+  **PASS** on drift (target: last hour within +20 % of the first);
+  the absolute p95 fails the read targets for the reasons in the
+  Small-tier results above (engine bursts, a CPU-starved laptop).
+- Over the whole hour, p50 reads 193 ms, dashboard 7 d p50 894 ms and
+  p95 3.37 s; dashboard 90 d p95 2.55 s (PASS).
+- Left: the 24-hour soak on staging against the real engine, where
+  MySQL, the engine's PHP processes and the session store can show
+  growth the stand-in cannot.
 
 ### Large history (PRF-05)
 
