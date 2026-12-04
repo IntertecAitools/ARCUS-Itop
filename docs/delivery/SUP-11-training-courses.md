@@ -103,6 +103,8 @@ For **team leads and approvers** add 30 minutes: dashboards, SLA dashboard by te
 
 ## Materials
 
+The materials marked "To make" below now have drafts in [`training/`](training/README.md) (2026-12-04): slide outlines, trainer guide, exercise cards, training-tenant procedure, sample import files, knowledge checks with keys, assessment checklists, end-user quick start, attendance / feedback / certificate, and a [pilot course outline](training/pilot-course.md). Still open: slide and certificate layout, setting up the training tenant, and running the pilot.
+
 | Item | A | B | C | Status |
 |---|---|---|---|---|
 | Course outline (this document) | ✓ | ✓ | ✓ | Draft |

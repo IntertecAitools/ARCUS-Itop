@@ -1,0 +1,4 @@
+name,org_id->name,status,business_criticity,location_id->name,serialnumber
+gl-fs01,Gulf Logistics,production,high,Gulf Logistics HQ,SN-GLFS01
+gl-wms01,Gulf Logistics,production,high,Gulf Logistics HQ,SN-GLWMS01
+gl-print01,Gulf Logistics,production,low,Gulf Logistics Warehouse 2,SN-GLPR01

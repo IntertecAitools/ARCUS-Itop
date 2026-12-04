@@ -1,0 +1,182 @@
+/**
+ * LEG-04: writes the customer-facing service description per edition from
+ * the edition matrix (src/platform/licensing/editions.ts), so the document
+ * can never promise something the product does not enforce.
+ *
+ *   npm run docs:editions            writes docs/delivery/LEG-04-service-descriptions.md
+ *   npm run docs:editions -- --check exits 1 if that file is out of date (for CI)
+ *
+ * Customer-facing: never name the engine underneath. The words for each
+ * feature are below; a new feature in editions.ts without words here is a
+ * compile error (Record<Feature, …>).
+ */
+import fs from "node:fs";
+
+import {
+  EDITIONS,
+  EDITION_ADDONS,
+  EDITION_FEATURES,
+  EDITION_LIMITS,
+  EDITION_NAMES,
+  OVERAGE_PERCENT,
+  PACK_SIZES,
+  WARN_AT,
+  type AddonFlag,
+  type Edition,
+  type Feature,
+} from "../src/platform/licensing/editions.ts";
+
+const OUT = new URL("../../docs/delivery/LEG-04-service-descriptions.md", import.meta.url);
+
+const FEATURE_TEXT: Record<Feature, { name: string; what: string }> = {
+  service_desk: {
+    name: "Service desk",
+    what: "Incidents and service requests from logging to closure: priority from impact and urgency, possible-duplicate detection, drafts, assignment and team queues, assignment rules, on-hold with reasons and next-action dates, major incidents with stakeholder updates, time logging, email to ticket, auto-close with reminders, notifications, dashboards, the self-service portal in English and Arabic, and user and access administration.",
+  },
+  service_levels: {
+    name: "Service levels",
+    what: "SLA targets for time to own and time to resolve per priority, SLAs per customer contract, business hours and holidays, deadlines on every ticket, at-risk and breach warnings, and the SLA dashboard.",
+  },
+  knowledge: {
+    name: "Knowledge base",
+    what: "FAQ and known-error articles with drafting, peer review, publication to the portal, periodic re-review and reader feedback.",
+  },
+  cmdb: {
+    name: "Configuration management (CMDB)",
+    what: "Servers, PCs, network devices, applications, software and their relationships, with an impact view per configuration item.",
+  },
+  import_export: {
+    name: "Import and export",
+    what: "Import wizard for people, organisations, teams, locations and configuration items from CSV or Excel with column mapping, dry run and kept reports; export of any list to CSV, Excel or PDF.",
+  },
+  problem: {
+    name: "Problem management",
+    what: "Problem trends over recurring incidents, problems linked to incidents, root-cause analysis and known errors.",
+  },
+  change: {
+    name: "Change management",
+    what: "Routine, normal and emergency changes with supervisor, implementor and approver roles, required plans per change type, a weighted risk questionnaire, Change Advisory Board decisions, post-implementation reviews, the change calendar with clash detection and blackout windows.",
+  },
+  approvals_forms: {
+    name: "Approvals and request forms",
+    what: "Approval rules per service or subcategory (named approvers, the requester's manager, teams, stand-ins), approval by staff app, portal or email link; extra questions per service in the portal.",
+  },
+  analytics: {
+    name: "Analytics",
+    what: "Saved queries over any record type with chosen conditions and columns, shared and exported.",
+  },
+  ai: {
+    name: "AI assistance",
+    what: "AI-drafted root-cause analyses on problem records, reviewed by a person before anything is saved; personal data removed before sending; monthly AI actions included per agent (below).",
+  },
+  sso: {
+    name: "Single sign-on",
+    what: "Sign-in through your identity provider with OpenID Connect (for example Microsoft Entra ID), in addition to password and authenticator-app sign-in.",
+  },
+  multi_org: {
+    name: "Multiple organisations",
+    what: "Serving several client organisations from one service desk, each with its own people, teams, email domains and branding, kept separate.",
+  },
+  audit_sync: {
+    name: "Data audit and synchronisation",
+    what: "Data-quality audit rules over the CMDB with failing records listed, and scheduled sync sources that keep records in step with other systems.",
+  },
+};
+
+const ADDON_TEXT: Record<AddonFlag, string> = {
+  byok: "Bring your own key: encryption keys held in your key management service (dedicated and deployed installations).",
+  dedicated_instance: "Dedicated instance: a separate installation for your organisation, hosted by Intertec in an agreed region.",
+  premium_support: "Premium support: extended support hours and faster response targets, per the support policy.",
+};
+
+const n = (v: number) => v.toLocaleString("en-US");
+const yes = (e: Edition, f: Feature) => (EDITION_FEATURES[e].includes(f) ? "✓" : "—");
+
+export function render(): string {
+  const lines: string[] = [];
+  const out = (s = "") => lines.push(s);
+  out("# Arcus Service Desk — Service description per edition");
+  out();
+  out("<!-- GENERATED by backend/scripts/service-descriptions.ts from backend/src/platform/licensing/editions.ts.");
+  out("     Do not edit by hand: change the script's wording or editions.ts, then run `npm run docs:editions` in backend/. -->");
+  out();
+  out("**Readiness item:** LEG-04 · **Status: DRAFT — needs approval by Product, Commercial and Legal before it is attached to an order form.** Prices, service levels and support hours are not part of this document: see the price list, the SLA schedule and the support policy.");
+  out();
+  out("*Customer-facing.* What each edition of Arcus Service Desk includes. The same software runs in every edition; the licence switches features on. All editions are available as SaaS hosted by Intertec or as a deployed installation on your own infrastructure.");
+  out();
+  out("## 1. Editions at a glance");
+  out();
+  out(`| Capability | ${EDITIONS.map((e) => EDITION_NAMES[e]).join(" | ")} |`);
+  out(`|---|${EDITIONS.map(() => ":---:").join("|")}|`);
+  for (const f of Object.keys(FEATURE_TEXT) as Feature[]) {
+    out(`| ${FEATURE_TEXT[f].name} | ${EDITIONS.map((e) => yes(e, f)).join(" | ")} |`);
+  }
+  out(`| Configuration items included | ${EDITIONS.map((e) => n(EDITION_LIMITS[e].cis)).join(" | ")} |`);
+  out(`| AI actions a month, per named agent | ${EDITIONS.map((e) => (EDITION_LIMITS[e].aiActionsPerAgent ? n(EDITION_LIMITS[e].aiActionsPerAgent) : "—")).join(" | ")} |`);
+  out(`| Storage per customer (SaaS) | ${EDITIONS.map((e) => `${n(EDITION_LIMITS[e].storageGb)} GB`).join(" | ")} |`);
+  out(`| Included add-ons | ${EDITIONS.map((e) => (EDITION_ADDONS[e].length ? EDITION_ADDONS[e].map((a) => ADDON_TEXT[a].split(":")[0]).join(", ") : "—")).join(" | ")} |`);
+  out();
+  for (const e of EDITIONS) {
+    const idx = EDITIONS.indexOf(e);
+    const prev = idx > 0 ? EDITIONS[idx - 1]! : undefined;
+    out(`## ${idx + 2}. ${EDITION_NAMES[e]}`);
+    out();
+    if (prev) out(`Everything in ${EDITION_NAMES[prev]}, plus the capabilities marked **new**.`);
+    else out("The core service desk for IT and other service teams.");
+    out();
+    out("**Included capabilities**");
+    out();
+    for (const f of EDITION_FEATURES[e]) {
+      const isNew = prev && !EDITION_FEATURES[prev].includes(f);
+      out(`- **${FEATURE_TEXT[f].name}**${isNew ? " (new)" : ""} — ${FEATURE_TEXT[f].what}`);
+    }
+    out();
+    out("**Limits**");
+    out();
+    const lim = EDITION_LIMITS[e];
+    out(`- Named agents: as ordered. Staff accounts with an agent profile count; portal users and requesters never count.`);
+    out(`- Configuration items: ${n(lim.cis)} included; more in packs of ${n(PACK_SIZES.ci)}.`);
+    out(
+      lim.aiActionsPerAgent
+        ? `- AI actions: ${n(lim.aiActionsPerAgent)} a month per named agent, pooled across the organisation; more in packs of ${n(PACK_SIZES.ai)} a month.`
+        : "- AI actions: not included (AI packs need an edition with AI assistance).",
+    );
+    out(`- Storage (SaaS): ${n(lim.storageGb)} GB per customer; more in packs of ${n(PACK_SIZES.storageGb)} GB. Deployed installations: limited only by your infrastructure.`);
+    if (EDITION_ADDONS[e].length) {
+      out();
+      out("**Included add-ons**");
+      out();
+      for (const a of EDITION_ADDONS[e]) out(`- ${ADDON_TEXT[a]}`);
+    }
+    out();
+  }
+  out(`## ${EDITIONS.length + 2}. Add-ons available with any edition`);
+  out();
+  for (const a of Object.keys(ADDON_TEXT) as AddonFlag[]) out(`- ${ADDON_TEXT[a]}`);
+  out();
+  out(`## ${EDITIONS.length + 3}. How limits are applied`);
+  out();
+  out(`- Administrators see usage against every limit on the Licence page. Warnings are shown at ${WARN_AT.join(" % and ")} %.`);
+  out(`- Use may exceed a limit by up to ${OVERAGE_PERCENT} %; beyond that, new use of that resource pauses (for example, adding another named agent) until seats are freed or the licence is extended. Existing records and work are never removed or blocked.`);
+  out("- When a subscription ends without renewal, the service becomes read-only for a grace period so you can export your data.");
+  out("- Changing edition takes effect when the new licence is installed (SaaS: by Intertec); no data migration is needed.");
+  out();
+  out("## Not included in any edition");
+  out();
+  out("Implementation services, data migration, training, custom development and integrations beyond the standard connectors are quoted separately (implementation packages, integration catalogue).");
+  out();
+  return lines.join("\n");
+}
+
+const text = render();
+if (process.argv.includes("--check")) {
+  const current = fs.existsSync(OUT) ? fs.readFileSync(OUT, "utf8").replace(/\r\n/g, "\n") : "";
+  if (current !== text) {
+    console.error("docs/delivery/LEG-04-service-descriptions.md is out of date: run `npm run docs:editions` in backend/.");
+    process.exit(1);
+  }
+  console.log("LEG-04 service descriptions are up to date.");
+} else {
+  fs.writeFileSync(OUT, text);
+  console.log(`wrote ${OUT.pathname}`);
+}

@@ -1,0 +1,2 @@
+name,org_id->name,networkdevicetype_id->name,status,business_criticity,location_id->name,serialnumber,managementip
+example-core-sw01,Example Trading LLC,Switch,production,high,Example HQ Dubai,SN-SW01,10.0.0.2

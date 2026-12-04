@@ -1,0 +1,2 @@
+name,system_id->name,org_id->name,status,business_criticity,software_id->name
+example-erp-db,example-erp01,Example Trading LLC,active,high,Example SQL Engine
