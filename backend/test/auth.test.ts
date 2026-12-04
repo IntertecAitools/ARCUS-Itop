@@ -254,4 +254,29 @@ describe("changing one's own password", () => {
     for (let i = 0; i < 5; i += 1) assert.equal((await change()).statusCode, 400);
     assert.equal((await change()).statusCode, 429);
   });
+
+  it("ends the account's other sessions and gives this one a new id (SEC-11)", async () => {
+    const { app, fake } = setup([]);
+    const [user, profiles, empty] = account("jane", ["Service Desk Agent", "REST Services User"]);
+    fake
+      .on("core/get", (params) =>
+        params["class"] === "URP_UserProfile" ? profiles! : String(params["class"]).startsWith("User") ? user! : empty!,
+      )
+      .on("core/update", user!);
+    const { cookie } = await signIn(app);
+    const { cookie: other } = await signIn(app);
+    const res = await app.inject({
+      method: "POST",
+      url: "/api/auth/password",
+      headers: { cookie },
+      payload: { current: "s3cret-pass", next: "new-password-1" },
+    });
+    assert.equal(res.statusCode, 200);
+    const fresh = String(res.headers["set-cookie"] ?? "").split(";")[0] ?? "";
+    assert.ok(fresh && fresh !== cookie, "a new session id");
+    const me = (c: string) => app.inject({ method: "GET", url: "/api/auth/me", headers: { cookie: c } });
+    assert.equal((await me(fresh)).json().user?.login, "jane");
+    assert.equal((await me(other)).json().user ?? null, null, "the other session is gone");
+    assert.equal((await me(cookie)).json().user ?? null, null, "the old id is gone");
+  });
 });
