@@ -711,6 +711,9 @@ deployed installation runs a 30-day evaluation from its first start.
 
 ### Network and host
 
+The full port, DNS and certificate matrix for a customer installation is in
+`docs/delivery/deployed/DEP-01-02-infrastructure-readiness.md` (section C).
+
 - [ ] Only the TLS proxy is reachable from users; `web` binds to `127.0.0.1`
       by default (`WEB_BIND`). The BFF, iTop and MySQL are never published.
 - [ ] The server can reach the SMTP server (iTop and the BFF both send).

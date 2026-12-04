@@ -17,11 +17,27 @@ Branch `claude/readiness-product-leftovers-170e94`. All against fakes (`FakeItop
 | Frontend `help` tests (topics, en/ar text for every topic and step, panel in Arabic, tours step by step, skipped steps, Esc, first-use tour) | 7/7 passed |
 | Frontend typecheck, build | passed (build: the usual chunk-size warning only) |
 | PR #103 CI "Security scans" (semgrep `gcm-no-tag-length`, 2 blocking, `field-crypto.ts`) | fixed: tag length fixed at 16 bytes in cipher and decipher, short ciphertext refused; new test (truncated tag refused), `field-encryption` 9/9; merged main again (#100, #101; TEST_LOG kept both sides): backend typecheck and `npm test` 1187/1187 passed |
+| Merged main again (#104; TEST_LOG kept both sides) | backend typecheck and `npm test` 1188/1188 passed |
 | Frontend full vitest | 351/355; the 4 failures (`ChangeExtras` 2, `ProblemAnalysisPanel` 2) are slow tests timing out under full-suite load on this laptop (typed text came out scrambled); both files pass alone (8/8, 6/6) and neither is touched by this branch |
 
 Bugs found and fixed on the way (before commit, in this branch's own code): `AppError` details passed without the `{ details }` wrapper; schema lookups used a method that does not exist (`getClass` for `get`); a phone field offered for encryption though its type is not text; decryption changed the caller's object in place; the usage comment of `src/cli/data.ts` had a Windows path turned into control characters (fixed in 038ffee9). Merge with main: conflicts in `app.ts`, `config/env.ts`, `services.ts` (integrations from #98 beside the product features; the encrypting client now wraps main's `scoped` client) and the policies index; both sides kept.
 
 Not covered: any run against the real engine (field encryption on real records and their history, a config package import into a real tenant, order and evaluation tenant creation, migration loads); a restore from a real backup on a scratch stack, and binlog replay (binlogs are not enabled); a real KMS key (not created); real mail for reminders and notices; licence issue with a real signer; the help tours in a real browser (jsdom only), and the Arabic layout by eye.
+### 2026-12-04 — Verification of every Done readiness task (`docs/readiness/verification-2026-12.md`)
+
+Checked the 130 tracker rows marked Done against `main` (`90ec4d36`): 18 Verified, 24 Needs owner, 88 Partly, 0 Not found. Nothing run against AWS, Azure, production or Docker.
+
+| What ran | Result |
+|---|---|
+| Backend `npm run typecheck` + `npm test` | Pass, 1,120 / 1,120 |
+| Frontend `npm run typecheck` + `npm test` | 346 / 348; both failures in `ProblemAnalysisPanel.test.tsx` under a loaded machine (649 s run). Re-run alone: 6 / 6 pass, so a timing flake, no code change |
+| `backend/test/licence-format.test.ts` with the new 1/3/5-year subscription test (LIC-05) | Pass, 33 / 33; typecheck clean |
+| Evidence paths cited by the tracker exist in `main` | All exist except `frontend/e2e` (PAT-06; the journeys are in `frontend/tests/journeys`) |
+| Relative links in all repository Markdown (133 files) | No broken links |
+
+Bugs found and fixed: documentation mismatches only (incident report deadline, maintenance window in LEG-05, stale HSTS and buffer-pool notes, alarm runbook links); listed in the verification report, same PR.
+Not covered: live, cloud, browser-journey (`npm run e2e`) and Docker checks; the background test runs were not recorded by the hook, so they are logged here by hand.
+
 ### 2026-12-04 (late) — Performance leftovers (PRF-04, 06, 08, 09, 10, ARC-17): stress, reporting lane, event queue, gate
 
 Branch `claude/readiness-perf-leftovers-a920ea`. Docker Desktop still did not answer (`docker info` hung), so **every load number is from the stand-in engine** (`fake-itop.mjs`), with the real BFF, on the shared laptop at **100 % CPU** from other sessions. Details: `docs/performance-stress.md`, `performance-reporting.md`, `performance-events.md`, `performance-autoscaling.md`, `performance-regression-gate.md`.

@@ -84,7 +84,8 @@ the exact images production will get.
 - Its own backup bucket (or none: staging and demo data is disposable).
 - Mail from staging/demo goes to a test mailbox only (`SMTP_HOST` set to a
   sink), so no customer is ever emailed from them.
-- **Written rule** (added to the security policy): production data is never
+- **Written rule** (to be copied into the security policy when it is
+  approved; until then this section is the rule): production data is never
   restored, exported or copied into any non-production environment,
   including developer PCs. When a production problem needs real data to
   reproduce, it is investigated on production with the incident process, or
