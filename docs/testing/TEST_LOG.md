@@ -16,6 +16,8 @@ Branch `claude/gaps-docs-ac6392` from `main@0e494ffe`. The hook did not record t
 | `npx docusaurus build --locale ar --out-dir build-ar` (the combined build hit a 600 s timeout during the Arabic locale, so Arabic was rebuilt on its own) | ✅ built; Arabic agent and portal guides render `dir="rtl"` with the native-review banner; images resolve from `docs/delivery/guides/img` |
 | DOC-05 restore walk-through: `docker compose -p arcus-docsdr-src … up -d --build` to make a source stack for `deploy/dr/restore-clean.sh` | ❌ **not completed**: the image build failed (`failed to fetch metadata: exit status 0xc0000142`, fork failures) on an overloaded workstation, and C: then filled (Docker's disk image at 60 GB). No restore ran; nothing left behind (no containers, volumes or images of these projects) |
 
+CI on PR #105 then failed the backend typecheck: `scripts/service-descriptions.ts` imported `editions.ts` with a `.ts` extension (TS5097, `allowImportingTsExtensions` is off). Fixed by importing `editions.js` like the other scripts; re-checked by CI on the follow-up push.
+
 Bugs found and fixed: three migration template errors found by the trial: `07-NetworkDevice.csv` lacked the required `networkdevicetype_id->name`; `08-ApplicationSolution.csv` and `10-DBServer.csv` used status `production` (allowed: `active`/`inactive`). Fixed in the templates and the mapping sheet (this branch).
 
 Environment notes: the local iTop's host port 8080 gave "Empty reply from server" while iTop answered inside the container; the trial used a throwaway TCP proxy container to it (removed afterwards). The shared `itop-local` container was not restarted.

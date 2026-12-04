@@ -24,7 +24,7 @@ import {
   type AddonFlag,
   type Edition,
   type Feature,
-} from "../src/platform/licensing/editions.ts";
+} from "../src/platform/licensing/editions.js";
 
 const OUT = new URL("../../docs/delivery/LEG-04-service-descriptions.md", import.meta.url);
 
