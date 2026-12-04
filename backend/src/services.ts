@@ -60,6 +60,7 @@ import {
   RequestFormsService,
   type RequestFormStore,
 } from "./modules/request-forms/index.js";
+import { CsatService, ReportBuilder, ReportSchedulesService } from "./modules/reports/index.js";
 import {
   DataImportService,
   MemoryImportReportStore,
@@ -79,6 +80,8 @@ import {
 } from "./modules/ticket-handling/index.js";
 import { type DocStore, MemoryDocStore, MySqlDocStore } from "./shared/doc-store.js";
 import { KnowledgeService } from "./modules/knowledge/index.js";
+import { TranslationsService } from "./platform/translations/translations.service.js";
+import { BaselineService } from "./platform/baseline/baseline.service.js";
 import { LookupsService } from "./platform/lookups/lookups.service.js";
 import { Navigation } from "./platform/navigation/navigation.service.js";
 import { Dashboards } from "./platform/dashboards/dashboards.service.js";
@@ -104,7 +107,7 @@ import {
 import { currentTenant } from "./core/request-context.js";
 import { MySqlSessionStore } from "./platform/auth/session.mysql.js";
 import { MemorySessionStore, type SessionStore } from "./platform/auth/session.store.js";
-import { type Mailer, SmtpMailer } from "./platform/auth/mailer.js";
+import { createMailer, type Mailer } from "./platform/auth/mailer.js";
 import { PasswordResetService } from "./platform/auth/password-reset.service.js";
 import {
   MemoryResetTokenStore,
@@ -204,6 +207,10 @@ export interface Services {
   changeImpact: ChangeImpactService;
   /** Article workflow and feedback on FAQs and known errors. */
   knowledge: KnowledgeService;
+  /** Second-language (Arabic) fields of catalogue and knowledge content (FUN-06). */
+  translations: TranslationsService;
+  /** The out-of-the-box configuration a fresh installation starts with (FUN-04). */
+  baseline: BaselineService;
   /** Team dispatch: the team queue, "Take it", the assignment rules. */
   dispatch: DispatchService;
   /** Present when MAIL_INTAKE_SOURCE is set. */
@@ -213,6 +220,10 @@ export interface Services {
   /** Resolved tickets that close by themselves, and the reminder before. */
   autoClose: AutoCloseService;
   requestForms: RequestFormsService;
+  /** Customer satisfaction from the portal's ratings (modules/reports). */
+  csat: CsatService;
+  /** Report schedules and their background sender (modules/reports). */
+  reportSchedules: ReportSchedulesService;
   /** The admin import wizard (REST, previewed) and its kept reports. */
   dataImport: DataImportService;
   /** Recurring feeds: iTop's Data Synchro sources. */
@@ -287,7 +298,7 @@ export interface BuildServicesOptions {
   ticketHandling?: TicketHandlingStore;
   /** Drafts for tests; otherwise in the BFF database, or memory. */
   drafts?: DraftStore;
-  /** Stands in for SMTP in tests; otherwise built from PASSWORD_RESET settings. */
+  /** Stands in for SMTP/Graph in tests; otherwise built from the outbound mail settings. */
   mailer?: Mailer;
   /** Stands in for the support mailbox in tests. */
   mailSource?: MailSource;
@@ -422,7 +433,7 @@ export function buildServices(config: Config, options: BuildServicesOptions = {}
   );
   const tenancy = new TenantResolver(tenantStore, config.tenancy ?? { enabled: false, platformLogins: [] }, staffAccess);
   const reset = config.auth.passwordReset;
-  const mailer = options.mailer ?? (reset ? new SmtpMailer(reset) : undefined);
+  const mailer = options.mailer ?? (reset ? createMailer(reset) : undefined);
   const dashboards =
     options.dashboards ?? Dashboards.fromFile(config.dashboardsPath, objects, schema);
   const transfer = new TransferService(client, schema);
@@ -441,6 +452,14 @@ export function buildServices(config: Config, options: BuildServicesOptions = {}
   );
   const changeCalendar = new ChangeCalendarService(client, documents, config.itop.timezone, (ids) => changeRisk.levels(ids));
   const knowledge = new KnowledgeService(client, documents, config.itop.timezone);
+  const translations = new TranslationsService(documents);
+  const notifications = new NotificationsService(
+    client,
+    schema,
+    config.appBaseUrl,
+    config.notificationSender,
+    config.itop.timezone,
+  );
   // A FAQ or known error made on any screen starts as a draft.
   objects.addCreateListener((className, object) => knowledge.onCreate(className, object));
   const portal = new PortalService(client, schema, objects);
@@ -546,6 +565,27 @@ export function buildServices(config: Config, options: BuildServicesOptions = {}
     options.logger,
   );
   const passwordReset = new PasswordResetService(client, auth, resetTokens, sessions, mailer, reset);
+  // Customer satisfaction, and report schedules sent in the background per
+  // tenant (REPORT_SCHEDULES; never without a mail server).
+  const csat = new CsatService(client, config.itop.timezone, documents);
+  portal.useRatingRecorder((id, score) => csat.markRated(id, score));
+  const reportsConfig = config.reportSchedules ?? { enabled: false, checkIntervalMs: 0, timeZone: config.itop.timezone };
+  const reportSchedules = new ReportSchedulesService(
+    documents,
+    new ReportBuilder(client, csat, reportsConfig.timeZone),
+    async () => {
+      if (!tenancy.enabled) return [{ key: "" }];
+      const tenants = await tenantStore.list();
+      return [...tenants.filter((t) => t.status === "active").map((t) => ({ key: t.id, tenant: scopeOf(t) })), { key: "" }];
+    },
+    {
+      defaultTimeZone: reportsConfig.timeZone,
+      intervalMs: reportsConfig.enabled ? reportsConfig.checkIntervalMs : 0,
+      productName: config.publicName ?? "Servicedesk",
+      ...(mailer ? { mailer } : {}),
+      ...(options.logger ? { logger: options.logger } : {}),
+    },
+  );
 
   const bffRecords = options.bffRecords ?? (stores?.pool ? new SqlBffRecords(stores.pool) : new NoBffRecords());
   const services: Services = {
@@ -570,13 +610,9 @@ export function buildServices(config: Config, options: BuildServicesOptions = {}
     slo: new SloRecorder(),
     status: new StatusService(config.statusFile, Date.now, options.logger),
     passwordReset,
-    notifications: new NotificationsService(
-      client,
-      schema,
-      config.appBaseUrl,
-      config.notificationSender,
-      config.itop.timezone,
-    ),
+    notifications,
+    translations,
+    baseline: new BaselineService(client, translations, notifications),
     inbox: new InboxService(client, config.itop.timezone),
     audit: new AuditService(client, schema),
     users: new UsersService(client, objects, auth, sessions, tenancy),
@@ -603,6 +639,8 @@ export function buildServices(config: Config, options: BuildServicesOptions = {}
     changeRisk,
     changePir: new ChangePirService(client, documents, config.itop.timezone),
     dispatch,
+    csat,
+    reportSchedules,
     requestForms: new RequestFormsService(
       client,
       options.requestForms ?? (stores?.pool ? new MySqlRequestFormStore(stores.pool) : new MemoryRequestFormStore()),

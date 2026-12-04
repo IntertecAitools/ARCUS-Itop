@@ -112,7 +112,7 @@ describe("applying a regional preset and calendar", () => {
           objects[`Holiday::${k + 1}`] = { code: 0, message: "", class: "Holiday", key: k + 1, fields: { date } };
         });
       }
-      return { code: 0, message: "", objects };
+      return { code: 0, message: "", objects } as ItopResult;
     });
     client.on("core/create", (params): ItopResult => {
       const id = nextId++;
