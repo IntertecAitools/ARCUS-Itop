@@ -68,7 +68,7 @@ At least, before the first start:
 | File | Setting | Value |
 | --- | --- | --- |
 | `prod.env` | `ITOP_PASSWORD` | the service account's password (`itop-setup` creates the account) |
-| `prod.env` | `ITOP_TIMEZONE` | the organisation's zone, e.g. `Asia/Kolkata`. iTop is set to it at install and the BFF reads iTop's times in it; decide it once |
+| `prod.env` | `ITOP_TIMEZONE` | `UTC` (the default for new installs, ARC-16; users still see their own zone). iTop is set to it at install and the BFF reads iTop's times in it; decide it once. **Existing installs: pin your current zone before upgrading** (`docs/operations/timezone-utc.md`) |
 | `prod.env` | `SESSION_SECRET`, `SESSION_DB_PASSWORD` | generated |
 | `prod.env` | `CORS_ORIGINS`, `APP_BASE_URL` | `https://helpdesk.example.com` |
 | `prod.env` | `SMTP_*`, `MAIL_FROM`, `NOTIFICATION_FROM` | the mail account (password resets) |
@@ -167,6 +167,20 @@ docker compose -f docker/docker-compose.prod.yml --env-file docker/prod.env logs
 ```
 
 `web` turns healthy within a minute (or `docker compose … restart web`).
+Then run the smoke test, the last step of every install and update
+(INS-07); it must end with `0 failed`:
+
+```bash
+bash deploy/smoke/post-deploy-smoke.sh --url http://127.0.0.1:8088 \
+  --bff-container "$(docker compose -f docker/docker-compose.prod.yml --env-file docker/prod.env ps -q bff)" \
+  --log backups/smoke.log
+```
+
+It checks, read-only: nginx (`/healthz`), the app page and `/config.js`, the
+API through nginx (no 5xx), and inside the BFF `/health` and
+`/health/upstream` (the BFF signs in to iTop). Exit 1 on any failure; each
+line is also appended to the log file. The AWS deploy runs it after every
+release and fails (rolls back) when it fails.
 
 ### 5. The TLS proxy
 
@@ -374,7 +388,11 @@ docker compose -f docker/docker-compose.prod.yml --env-file docker/prod.env rest
 The `backup` service writes one folder per day, at `BACKUP_TIME` (container
 clock, UTC unless `TZ` is set in `itop.env`), into `BACKUP_DIR` (`prod.env`,
 default `backups/` at the repository root), and deletes folders older than
-`BACKUP_KEEP_DAYS` (14):
+`BACKUP_RETENTION_DAYS` (35; `BACKUP_KEEP_DAYS` is the older name, still
+read). The first backup of each month is also copied to
+`BACKUP_ARCHIVE_DIR/monthly/` (`prod.env`, default `backups-archive/`) and
+kept `BACKUP_MONTHLY_RETENTION_MONTHS` (12; 0 = none). Copy both folders off
+the server. Retention design: `docs/operations/backup-immutable.md`, section 3.
 
 ```
 backups/20261021T020000Z/
@@ -393,7 +411,20 @@ docker compose -f docker/docker-compose.prod.yml --env-file docker/prod.env run 
 ```
 
 The dumps are consistent (`--single-transaction`) and taken while everything
-runs.
+runs. Check a backup (gzip, tar and a complete dump; the AWS deploy does this
+after its pre-deploy backup and stops if it fails):
+
+```bash
+bash deploy/verify-backup.sh backups/20261021T020000Z    # or: --newest backups
+```
+
+**Point-in-time restore (to a minute).** With `BINLOG_SHIPPING=on` in
+`itop.env` the backup job also copies MySQL's binary logs every 5 minutes
+into `BACKUP_ARCHIVE_DIR/binlog/` and the dumps record their binlog position;
+`deploy/dr/pitr-restore.sh --target "YYYY-MM-DD HH:MM"` (UTC) then restores
+any minute of the last 7 days. Turning it on (one `GRANT` on an existing
+install) and the procedure: `docs/operations/disaster-recovery.md`, section 8.
+Bundled MySQL only.
 
 ### Restore
 
@@ -432,8 +463,15 @@ server and run `docker compose … exec web wget -qO- http://bff:4000/health/ups
 ```bash
 git pull
 docker compose -f docker/docker-compose.prod.yml --env-file docker/prod.env run --rm backup backup
+bash deploy/verify-backup.sh --newest backups      # stop here if it fails
 docker compose -f docker/docker-compose.prod.yml --env-file docker/prod.env up -d --build
+bash deploy/smoke/post-deploy-smoke.sh --url http://127.0.0.1:8088 \
+  --bff-container "$(docker compose -f docker/docker-compose.prod.yml --env-file docker/prod.env ps -q bff)"
 ```
+
+Before the first update after the time-zone default changed to UTC, set
+`ITOP_TIMEZONE` explicitly to the zone your install already uses
+(`docs/operations/timezone-utc.md`).
 
 Sessions live in MySQL, so a restart signs nobody out (unless
 `SESSION_SECRET` changed). A new frontend is picked up on the next page load
@@ -466,6 +504,37 @@ docker build -f backend/Dockerfile -t arcus-bff .
 docker build -f docker/itop-prod/Dockerfile -t arcus-itop .
 docker build -t arcus-web frontend
 ```
+
+## Uninstalling
+
+Data and backups are **kept** unless you explicitly ask for them to go
+(INS-10). `deploy/uninstall.sh` (run from the repository folder):
+
+```bash
+bash deploy/uninstall.sh --env-file docker/prod.env                 # containers and networks only
+bash deploy/uninstall.sh --env-file docker/prod.env --remove-data   # + the volumes: every record
+bash deploy/uninstall.sh --env-file docker/prod.env --remove-data --remove-backups   # + BACKUP_DIR, BACKUP_ARCHIVE_DIR
+```
+
+- **Default:** `docker compose down`. The named volumes (`db-data`,
+  `itop-conf`, `itop-data`, `itop-env`, `itop-log`) and the backup folders
+  stay. Reinstalling with the same `prod.env` / `itop.env` and `up -d`
+  brings back everything as it was (no `itop-setup` install run: iTop is
+  already installed in its volumes).
+- **`--remove-data`** deletes the volumes (`down -v`) after you type the
+  install name (the compose project, `arcus` unless `--project`/
+  `COMPOSE_PROJECT_NAME` says otherwise). Any other answer removes nothing.
+  Backups stay: a later install can restore them.
+- **`--remove-backups`** is accepted only together with `--remove-data` and
+  then also deletes `BACKUP_DIR` and `BACKUP_ARCHIVE_DIR` (read from the
+  env file). Copies outside the server (S3, the customer's backup system)
+  are never touched; contract-end deletion is `docs/operations/contract-end.md`.
+- The env files (`docker/prod.env`, `docker/itop.env`) are not deleted;
+  keep them with the backups, a restore needs them.
+
+Tested by `deploy/test-uninstall-reinstall.sh` (throwaway compose project:
+marker row survives the default uninstall and reinstall; `--remove-data`
+leaves an empty database and the backups; wrong name refused).
 
 ### Security checks before a release
 
@@ -554,10 +623,13 @@ defaults are in `backend/.env.example`. In production, set these in
       Do not use `*` in production.
 - [ ] **`ITOP_BASE_URL`**: `http://itop`, the iTop service on the internal
       network (no trailing slash; the BFF adds `/webservices/rest.php`).
-- [ ] **`ITOP_TIMEZONE`**: the organisation's time zone. `itop-setup` writes
-      it into iTop's `config-itop.php`; iTop stores datetimes as local text in
-      that zone, and the BFF converts them with the same value. Choose it
-      before the first install; changing it later shifts every stored time.
+- [ ] **`ITOP_TIMEZONE`**: `UTC` for a new install (the templates' default
+      since ARC-16). `itop-setup` writes it into iTop's `config-itop.php`;
+      iTop stores datetimes as local text in that zone, and the BFF converts
+      them with the same value. Choose it before the first install; changing
+      it later shifts every stored time. An install made before this default
+      changed must set its current zone (e.g. `Europe/Paris`) explicitly
+      before upgrading: `docs/operations/timezone-utc.md`.
 
 ### Sign-in: MFA, single sign-on, break-glass
 
@@ -640,7 +712,10 @@ Two different senders; configure both.
 | `HOST`, `PORT` | `0.0.0.0`, `4000` | Fixed by the image and compose file. |
 | `CMDB_SCHEMA_PATH`, `CMDB_NAVIGATION_PATH`, `CMDB_DASHBOARDS_PATH` | `/app/cmdb-schema/…` | Set by the image. Override only to mount a newer schema without rebuilding. |
 | `BACKUP_DIR` (prod.env) | `../backups` | Host folder for backups, relative to `docker/`. |
-| `BACKUP_TIME`, `BACKUP_KEEP_DAYS` (itop.env) | `02:00`, `14` | Daily backup time (container clock) and retention. |
+| `BACKUP_TIME`, `BACKUP_RETENTION_DAYS` (itop.env; older name `BACKUP_KEEP_DAYS`) | `02:00`, `35` | Daily backup time (container clock) and retention. |
+| `BACKUP_MONTHLY_RETENTION_MONTHS` (itop.env), `BACKUP_ARCHIVE_DIR` (prod.env) | `12`, `../backups-archive` | Monthly copies (first backup of each month) and where they, and shipped binlogs, are kept. |
+| `BINLOG_SHIPPING`, `BINLOG_SHIP_INTERVAL_MINUTES`, `BINLOG_RETENTION_DAYS` (itop.env) | `off`, `5`, `7` | Point-in-time restore (`docs/operations/disaster-recovery.md`, section 8). |
+| `MYSQL_SERVER_ID`, `MYSQL_BINLOG_EXPIRE_SECONDS` (prod.env) | `1`, `691200` (8 days) | Bundled MySQL's binary log. |
 | `ITOP_APP_ROOT_URL` (itop.env) | `http://localhost:8089/` | iTop's own address; only the emergency console uses it. |
 | `MYSQL_IMAGE` (prod.env) | `mysql:8.4.13` | The bundled MySQL and the backup job. |
 

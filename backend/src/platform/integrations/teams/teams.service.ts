@@ -55,7 +55,7 @@ interface PendingCode extends LinkTarget {
  * after checking the account is still enabled.
  */
 export class TeamsService {
-  private readonly codeAttempts = new RateLimiter(5, 10 * 60_000);
+  private readonly codeAttempts = new RateLimiter(5, 10 * 60_000, Date.now, "teams-link-code");
 
   constructor(
     readonly appId: string,
@@ -208,7 +208,7 @@ export class TeamsService {
 
   private async completeLink(aadTenantId: string, aadObjectId: string, teamsName: string, raw: string): Promise<string> {
     const who = `${aadTenantId}:${aadObjectId}`;
-    if (!this.codeAttempts.allow(who)) return "Too many attempts. Wait a few minutes, then get a new code.";
+    if (!(await this.codeAttempts.allow(who))) return "Too many attempts. Wait a few minutes, then get a new code.";
     const code = raw.trim().toUpperCase();
     if (!/^[A-Z0-9]{8}$/.test(code)) return "Send **link** followed by the 8-character code from your profile in the service desk.";
     const pending = (await this.store.get<PendingCode>(CLIENT_PARTITION, CODE, code))?.body;
@@ -217,7 +217,7 @@ export class TeamsService {
     const { expires: _expires, ...target } = pending;
     const link: TeamsLink = { ...target, aadTenantId, aadObjectId, teamsName: teamsName.slice(0, 200), linkedAt: new Date(this.now()).toISOString() };
     await this.store.put(CLIENT_PARTITION, LINK, who, link, pending.login);
-    this.codeAttempts.clear(who);
+    await this.codeAttempts.clear(who);
     await this.deps.audit.record({
       event: "teams_linked",
       login: pending.login,

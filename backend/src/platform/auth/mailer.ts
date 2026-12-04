@@ -9,6 +9,11 @@ export interface Mail {
   html: string;
   /** Extra headers, e.g. Auto-Submitted on automatic answers. */
   headers?: Record<string, string>;
+  /**
+   * Same key, same email: the outbox (mail-outbox.ts) queues it once, so a
+   * job that runs again after a crash does not send it twice. Not sent.
+   */
+  dedupeKey?: string;
 }
 
 /** Sends email. An interface so tests can capture what would be sent. */

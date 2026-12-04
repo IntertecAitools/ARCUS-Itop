@@ -171,7 +171,7 @@ sequenceDiagram
 | `MAIL_INTAKE_ORG_ID` | default organisation | Organisation for unknown senders (with tenancy: the tenant that claims the sender's domain first) |
 | `MAIL_INTAKE_ACK` | `on` | Reply with the ticket reference so replies thread back |
 
-**Failure behaviour.** If the mailbox or token cannot be reached, the run is logged and retried at the next interval; nothing is lost because unread mail stays unread. A message that fails to file stays unread and is retried; after 3 failed attempts it is set aside (marked processed) and reported in the run's outcomes. The body is cut at 9,000 characters; quoted replies are stripped. Attachments in emails are not imported. Administrators see the last run and totals at `GET /api/admin/mail-intake` and can start a run with `POST /api/admin/mail-intake/run`. There is one mailbox per installation. Details: [backend/README.md, "Email to ticket"](../../backend/README.md#email-to-ticket) and "What IT must give us for the Microsoft 365 mailbox".
+**Failure behaviour.** If the mailbox or token cannot be reached, the run is logged and retried at the next interval; nothing is lost because unread mail stays unread. A message that fails to file stays unread and is retried; after 3 failed attempts it is set aside (marked processed) and reported in the run's outcomes. Every Message-ID handled is kept in the platform database (90 days), so a restart, a second server or a mailbox that delivers a message twice never files it twice; if the service stops while filing a message, the next run first checks whether the ticket was already written before writing anything (HA-08). The body is cut at 9,000 characters; quoted replies are stripped. Attachments in emails are not imported. Administrators see the last run and totals at `GET /api/admin/mail-intake` and can start a run with `POST /api/admin/mail-intake/run`. There is one mailbox per installation. Details: [backend/README.md, "Email to ticket"](../../backend/README.md#email-to-ticket) and "What IT must give us for the Microsoft 365 mailbox".
 
 ### 3.2 Outbound from the BFF (✅ Built)
 
@@ -198,6 +198,8 @@ sequenceDiagram
 | `PASSWORD_RESET_MINUTES` | `30` | Reset-link lifetime |
 
 **Failure behaviour.** Without `SMTP_HOST`, mail features switch off visibly: forgot-password and registration answer 404, screens show `mailConfigured: false`, stakeholder updates return `notifyError`. A send failure is logged and never undoes the ticket action.
+
+**Outbox and retries (HA-08, HA-09).** Every email the platform sends goes through an outbox in the platform database: it is tried at once and, if the mail server does not take it, retried after 1, 5, 15 and 60 minutes and then every 4 hours, up to 10 attempts, before it is set aside and logged as an error. While the mail server is down, tickets, assignments, reminders and resets carry on; only the email waits. Reminders, acknowledgements and team notices carry a key, so a job that is stopped and runs again never queues the same email twice. The stored copy is encrypted (it can hold a reset link). `MAIL_OUTBOX=off` sends directly, as before.
 
 ### 3.3 iTop's notification mail (✅ Built)
 
@@ -309,7 +311,7 @@ flowchart LR
 - What was sent is logged for audit, without the key. The browser never sees the credentials.
 - With licensing on, each draft counts as one AI action against the licence's monthly allowance (`LICENCE_LIMIT` when used up); the Essentials edition has no AI feature.
 
-**Failure behaviour.** Credentials refused → 502 with a hint naming the setting; provider busy → 429 "try again in a minute"; slow → 504; declined or cut off → 502 with "write it by hand" or "try again". The rest of the problem screen, including the non-AI evidence and scoring, keeps working.
+**Failure behaviour.** Credentials refused → 502 with a hint naming the setting; provider busy → 429 "try again in a minute"; slow → 504; provider unreachable → 503 "try again later"; declined or cut off → 502 with "write it by hand" or "try again". The rest of the problem screen, including the non-AI evidence and scoring, keeps working (tested with the provider down, HA-09).
 
 ## 6. Import feeds and sync sources
 

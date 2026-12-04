@@ -7,7 +7,10 @@ import { after, before, describe, it } from "node:test";
 import Fastify from "fastify";
 
 import { buildApp } from "../src/app.js";
-import type { IntegrationsConfig } from "../src/config/env.js";
+import type { BuildServicesOptions } from "../src/services.js";
+import type { Mail } from "../src/platform/auth/mailer.js";
+import { MemoryOutboxStore } from "../src/platform/auth/mail-outbox.js";
+import type { Config, IntegrationsConfig } from "../src/config/env.js";
 import type { Caller } from "../src/core/request-context.js";
 import type { ItopResult } from "../src/itop/types.js";
 import { MemorySessionStore } from "../src/platform/auth/session.store.js";
@@ -126,9 +129,12 @@ class FakeNet {
   sent: Sent[] = [];
   /** Status codes the webhook receiver answers with, in turn; 200 when empty. */
   receiver: number[] = [];
+  /** URL prefixes that are unreachable (connection refused). */
+  down: string[] = [];
 
   readonly fetch: typeof fetch = async (input, init) => {
     const url = String(input);
+    if (this.down.some((prefix) => url.startsWith(prefix))) throw new TypeError("fetch failed: ECONNREFUSED");
     const headers = Object.fromEntries(Object.entries((init?.headers ?? {}) as Record<string, string>).map(([k, v]) => [k.toLowerCase(), v]));
     this.sent.push({ url, headers, body: String(init?.body ?? "") });
     const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status, headers: { "content-type": "application/json" } });
@@ -169,7 +175,11 @@ function staff(login: string, orgId: number, extra: Partial<Caller> = {}): Calle
   };
 }
 
-async function setup(overrides: Partial<IntegrationsConfig> = {}) {
+async function setup(
+  overrides: Partial<IntegrationsConfig> = {},
+  extra: Partial<BuildServicesOptions> = {},
+  configExtra: Partial<Config> = {},
+) {
   const itop = new MiniItop();
   const net = new FakeNet();
   const clock = { now: Date.parse("2026-12-04T09:00:00Z") };
@@ -181,7 +191,7 @@ async function setup(overrides: Partial<IntegrationsConfig> = {}) {
     auth: { required: true, sessionIdleMs: 3_600_000, sessionMaxMs: 3_600_000, cookieSecure: false, sessionStore: { kind: "memory" }, secret: "test-secret" },
   });
   const { app, services } = buildApp(
-    { ...config, appBaseUrl: "https://desk.example", tenancy: { enabled: true, platformLogins: ["root"] }, integrations: { ...INTEGRATIONS, ...overrides } },
+    { ...config, appBaseUrl: "https://desk.example", tenancy: { enabled: true, platformLogins: ["root"] }, integrations: { ...INTEGRATIONS, ...overrides }, ...configExtra },
     {
       client: itop.asClient(),
       schema,
@@ -192,6 +202,7 @@ async function setup(overrides: Partial<IntegrationsConfig> = {}) {
       integrationLookup: async (host) => (host.endsWith(".internal") ? ["10.0.0.5"] : ["203.0.113.10"]),
       integrationClock: () => clock.now,
       integrationEventDelayMs: 0,
+      ...extra,
     },
   );
   await app.ready();
@@ -785,5 +796,123 @@ describe("Microsoft Teams bot", () => {
     assert.equal(res.statusCode, 204);
     await send(activity("approvals"));
     assert.match(lastReply().text, /not connected/);
+  });
+});
+
+// ── HA-09: each outside dependency down in turn ──────────────────────────────
+
+describe("graceful degradation (HA-09)", () => {
+  let env: Env;
+  let smtpUp = false;
+  const delivered: Mail[] = [];
+  before(async () => {
+    env = await setup(
+      {},
+      {
+        // SMTP: refuses connections until smtpUp; every email goes through the outbox.
+        mailer: {
+          send: async (m) => {
+            if (!smtpUp) throw new Error("connect ECONNREFUSED smtp.example:587");
+            delivered.push(m);
+          },
+        },
+        mailOutbox: new MemoryOutboxStore(),
+      },
+    );
+  });
+  after(async () => env.app.close());
+
+  const admin = (cookie: string, method: "GET" | "POST" | "PATCH", url: string, payload?: unknown) =>
+    env.app.inject({ method, url, headers: { cookie, host: "app.example" }, ...(payload !== undefined ? { payload: payload as object } : {}) });
+
+  /** The core of the desk: log a ticket by API, read it, change it on the staff screens. */
+  async function coreFlowsWork(title: string): Promise<number> {
+    const c = await env.makeClient(env.ann, { name: `Core ${title}`, scopes: ["tickets:write", "tickets:read"] });
+    const t = await env.bearer(c.data.id, c.clientSecret);
+    const created = await env.api("POST", "/api/public/v1/incidents", t, { fields: { title, description: "x", org_id: 10, caller_id: 501 } });
+    assert.equal(created.statusCode, 201, created.body);
+    const id = created.json().data.id as number;
+    const read = await env.api("GET", `/api/public/v1/incidents/${id}`, t);
+    assert.equal(read.statusCode, 200, read.body);
+    const edit = await admin(env.ann, "PATCH", `/api/objects/Incident/${id}`, { fields: { title: `${title} (edited)` } });
+    assert.equal(edit.statusCode, 200, edit.body);
+    return id;
+  }
+
+  it("webhook receivers unreachable: tickets are logged and changed; deliveries wait to retry", async () => {
+    const hook = await admin(env.ann, "POST", "/api/admin/integrations/webhooks", { url: "https://hooks.example.com/down", events: ["*"] });
+    assert.equal(hook.statusCode, 201, hook.body);
+    env.net.down = ["https://hooks.example.com/"];
+    try {
+      await coreFlowsWork("Webhooks down");
+      await env.services.integrations!.events.flush();
+      await env.services.integrations!.webhooks.idle();
+      const log = (await admin(env.ann, "GET", `/api/admin/integrations/webhooks/${hook.json().data.id}/deliveries`)).json().data;
+      assert.ok(log.length >= 1);
+      assert.ok(log.every((d: { status: string }) => d.status === "pending"), JSON.stringify(log.map((d: { status: string }) => d.status)));
+    } finally {
+      env.net.down = [];
+    }
+  });
+
+  it("SMTP down: tickets are logged and changed; email is queued, not lost, and goes out when SMTP is back", async () => {
+    const outbox = env.services.mailOutbox!;
+    assert.ok(outbox, "the outbox is in front of the mailer");
+    await coreFlowsWork("SMTP down");
+    // An email asked for while SMTP is down: accepted, queued.
+    await outbox.send({ to: "ana@acme.test", subject: "Your ticket", text: "t", html: "<p>t</p>", dedupeKey: "ha09-1" });
+    const during = await outbox.stats();
+    assert.equal(during.pending, 1);
+    assert.equal(delivered.length, 0);
+    // Back up: the next pass delivers it once.
+    smtpUp = true;
+    (env.services.mailOutbox as unknown as { store: MemoryOutboxStore }).store.rows.forEach((row) => (row.nextAt = 0));
+    assert.equal(await outbox.drain(), 1);
+    assert.equal(delivered.length, 1);
+    assert.equal((await outbox.stats()).pending, 0);
+    // The same key again (a job run twice): nothing new.
+    await outbox.send({ to: "ana@acme.test", subject: "Your ticket", text: "t", html: "<p>t</p>", dedupeKey: "ha09-1" });
+    assert.equal(delivered.length, 1);
+  });
+});
+
+// ── PRF-07: one tenant floods the platform ───────────────────────────────────
+
+describe("per-tenant request budget (PRF-07)", () => {
+  let env: Env;
+  before(async () => {
+    env = await setup({}, {}, { tenantLimits: { requestsPerMinute: 1000, storageMb: 0, overrides: { acme: { requestsPerMinute: 20 } } } });
+  });
+  after(async () => env.app.close());
+
+  const get = (cookie: string, url = "/api/objects/Incident") => env.app.inject({ method: "GET", url, headers: { cookie, host: "app.example" } });
+
+  it("a flood from one tenant is cut off at its budget while the other tenant is served normally", async () => {
+    // Acme floods: 60 requests at once from two of its users.
+    const flood = await Promise.all(Array.from({ length: 60 }, (_, i) => get(i % 2 ? env.ann : env.agent)));
+    const codes = flood.map((r) => r.statusCode);
+    assert.equal(codes.filter((c) => c === 200).length, 20, JSON.stringify(codes));
+    assert.equal(codes.filter((c) => c === 429).length, 40);
+    const refused = flood.find((r) => r.statusCode === 429)!;
+    assert.equal(refused.json().error.code, "rate_limited");
+    assert.ok(Number(refused.headers["retry-after"]) >= 1);
+    assert.equal(refused.headers["ratelimit-limit"], "20");
+
+    // Globex, on the same platform at the same moment, is not affected.
+    const globex = await Promise.all(Array.from({ length: 30 }, () => get(env.gus)));
+    assert.ok(globex.every((r) => r.statusCode === 200), JSON.stringify(globex.map((r) => r.statusCode)));
+
+    // Health checks and sign-in stay open to the flooding tenant.
+    assert.notEqual((await get(env.ann, "/api/health")).statusCode, 429);
+
+    // A minute later Acme is served again.
+    env.clock.now += 61_000;
+    const realNow = Date.now;
+    Date.now = () => realNow() + 61_000;
+    try {
+      assert.equal((await get(env.ann)).statusCode, 200);
+    } finally {
+      Date.now = realNow;
+    }
   });
 });

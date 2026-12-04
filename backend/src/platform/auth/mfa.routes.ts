@@ -35,7 +35,7 @@ export function registerMfaRoutes(app: FastifyInstance, services: Services, flow
 
   /** Counts a wrong code; past the limit the sign-in starts over. */
   async function wrongCode(request: FastifyRequest, reply: FastifyReply, id: string, caller: Caller): Promise<never> {
-    auth.recordWrongCode(caller.login, request.ip);
+    await auth.recordWrongCode(caller.login, request.ip);
     await flow.audit(request, caller, { event: "mfa_failed" });
     const state = caller.signIn!.pending!;
     state.attempts += 1;
@@ -52,7 +52,7 @@ export function registerMfaRoutes(app: FastifyInstance, services: Services, flow
 
   app.post("/api/auth/mfa/verify", async (request, reply) => {
     const { id, caller } = pending(request, "verify");
-    auth.assertCodeNotThrottled(caller.login, request.ip);
+    await auth.assertCodeNotThrottled(caller.login, request.ip);
     const body = parse(
       z.object({ code: code.optional(), recoveryCode: code.optional() }),
       request.body,
@@ -85,7 +85,7 @@ export function registerMfaRoutes(app: FastifyInstance, services: Services, flow
 
   app.post("/api/auth/mfa/enrol", async (request, reply) => {
     const { id, caller } = pending(request, "enrol");
-    auth.assertCodeNotThrottled(caller.login, request.ip);
+    await auth.assertCodeNotThrottled(caller.login, request.ip);
     const body = parse(z.object({ code }), request.body, "request body");
     const secret = caller.signIn!.pending!.secret;
     if (!secret) throw new AppError("conflict", "Open the set-up step first.");
@@ -111,11 +111,11 @@ export function registerMfaRoutes(app: FastifyInstance, services: Services, flow
   app.post("/api/auth/mfa/recovery-codes", async (request) => {
     const caller = currentCaller();
     if (!caller) throw new AppError("unauthorized", "Sign in to continue.");
-    auth.assertCodeNotThrottled(caller.login, request.ip);
+    await auth.assertCodeNotThrottled(caller.login, request.ip);
     const body = parse(z.object({ code }), request.body, "request body");
     const recoveryCodes = await mfa.renewRecoveryCodes(caller, body.code);
     if (!recoveryCodes) {
-      auth.recordWrongCode(caller.login, request.ip);
+      await auth.recordWrongCode(caller.login, request.ip);
       throw new AppError("bad_request", "That code is not right. Check your authenticator app and try again.");
     }
     await flow.audit(request, caller, { event: "recovery_codes_renewed" });

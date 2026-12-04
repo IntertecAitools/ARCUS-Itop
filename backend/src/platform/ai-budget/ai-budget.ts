@@ -223,7 +223,7 @@ export class AiBudget {
     private readonly log: BudgetLog,
     private readonly now: () => Date = () => new Date(),
   ) {
-    this.perUser = new RateLimiter(Math.max(1, config.userRequestsPerHour), 3_600_000, () => this.now().getTime());
+    this.perUser = new RateLimiter(Math.max(1, config.userRequestsPerHour), 3_600_000, () => this.now().getTime(), "ai-user");
   }
 
   monthlyBudget(tenantId: string): number {
@@ -272,8 +272,8 @@ export class AiBudget {
     }
     if (this.config.userRequestsPerHour > 0) {
       const key = `${tenantId}\u0000${login}`;
-      if (!this.perUser.allow(key)) {
-        const minutes = Math.max(1, Math.ceil(this.perUser.retryAfterMs(key) / 60_000));
+      if (!(await this.perUser.allow(key))) {
+        const minutes = Math.max(1, Math.ceil((await this.perUser.retryAfterMs(key)) / 60_000));
         this.log.warn({ event: "ai_budget_refused", reason: "user_hourly", tenant: tenantId, login, feature }, "AI request refused");
         throw new AppError(
           "rate_limited",
