@@ -16,6 +16,7 @@ import {
 } from '@/features/portal';
 import { modules } from '@/config/modules';
 import { EditionGate } from '@/features/licensing';
+import { PrivacyPage } from '@/features/legal';
 import { NotFoundPage } from './NotFoundPage';
 
 /**
@@ -47,6 +48,8 @@ export const router = createBrowserRouter([
   { path: '/forgot-password', element: <ForgotPasswordPage /> },
   { path: '/register', element: <RegisterPage /> },
   { path: '/reset-password', element: <ResetPasswordPage /> },
+  // The privacy and cookie notice: readable before signing in.
+  { path: '/privacy', element: <PrivacyPage /> },
   // The self-service portal, for end users (staff may open it too).
   {
     path: '/portal',
