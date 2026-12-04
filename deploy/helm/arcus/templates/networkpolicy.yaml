@@ -1,0 +1,84 @@
+{{- if .Values.networkPolicy.enabled }}
+# web: the only component that takes traffic from outside the release.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "arcus.component" (dict "root" . "name" "web") }}
+  labels:
+    {{- include "arcus.labels" (dict "root" . "name" "web") | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "arcus.selectorLabels" (dict "root" . "name" "web") | nindent 6 }}
+  policyTypes: [Ingress]
+  ingress:
+    - ports:
+        - port: 80
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "arcus.component" (dict "root" . "name" "bff") }}
+  labels:
+    {{- include "arcus.labels" (dict "root" . "name" "bff") | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "arcus.selectorLabels" (dict "root" . "name" "bff") | nindent 6 }}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        {{- include "arcus.fromComponents" (dict "root" . "names" (list "web")) | nindent 8 }}
+      ports:
+        - port: {{ .Values.bff.service.port }}
+---
+# worker: answers nobody (its port is for its own health checks).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "arcus.component" (dict "root" . "name" "worker") }}
+  labels:
+    {{- include "arcus.labels" (dict "root" . "name" "worker") | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "arcus.selectorLabels" (dict "root" . "name" "worker") | nindent 6 }}
+  policyTypes: [Ingress]
+---
+# engine: only the BFF and the worker call its web services.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "arcus.component" (dict "root" . "name" "engine") }}
+  labels:
+    {{- include "arcus.labels" (dict "root" . "name" "engine") | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "arcus.selectorLabels" (dict "root" . "name" "engine") | nindent 6 }}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        {{- include "arcus.fromComponents" (dict "root" . "names" (list "bff" "worker")) | nindent 8 }}
+      ports:
+        - port: 80
+{{- if .Values.database.bundled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "arcus.component" (dict "root" . "name" "database") }}
+  labels:
+    {{- include "arcus.labels" (dict "root" . "name" "database") | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "arcus.selectorLabels" (dict "root" . "name" "database") | nindent 6 }}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        {{- include "arcus.fromComponents" (dict "root" . "names" (list "bff" "worker" "engine" "backup")) | nindent 8 }}
+      ports:
+        - port: 3306
+{{- end }}
+{{- end }}

@@ -1,0 +1,17 @@
+apiVersion: v2
+name: arcus
+description: Arcus Service Desk - the whole product (web, BFF, worker, engine, database, backups) in one chart.
+type: application
+# The chart's own version. Bump on every change to deploy/helm/arcus.
+version: 0.1.0
+# The product release the images are tagged with (image.tag defaults to it).
+appVersion: "latest"
+# Supported: the current and previous Kubernetes minor (docs/deployment/platform-matrix.md).
+# The floor below is what the templates need (autoscaling/v2, policy/v1); older is not tested.
+kubeVersion: ">=1.30.0-0"
+home: https://github.com/IntertecAitools
+keywords:
+  - service-desk
+  - itsm
+maintainers:
+  - name: Arcus Operations

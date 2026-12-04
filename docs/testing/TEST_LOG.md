@@ -4,6 +4,26 @@ Every test run, newest last. Entries are appended automatically by `.claude/hook
 
 ## Sessions
 
+### 2026-12-04 — Kubernetes deployment (ARC-01, ARC-03, ARC-11, INS-03, INS-11, INS-12, INS-13, INS-15, INS-16)
+
+Branch `claude/readiness-k8s-helm-b31d97`. Docker Desktop did not answer (`docker info` hung, as in the performance session), and no kind/k3d/kubeconform is installed, so **no cluster ran**: the chart was checked with Helm 4.2.2 locally, and kubeconform runs in the new CI job "Kubernetes chart".
+
+| Check | Result |
+|---|---|
+| `helm lint --strict deploy/helm/arcus -f ci/ci-values.yaml` | passed (0 failed; one INFO: no icon) |
+| `helm template` for defaults, `values-ha.yaml`, `values-openshift.yaml`, `values-external-db.yaml`, each at `--kube-version` 1.36.0 and 1.37.0 | all 8 render (26–29 objects) |
+| Guard rails: no secrets, `publicUrl` over http, worker max > 1, engine replicas 2 on ReadWriteOnce, external database without a host | all 5 refused with the intended message |
+| `--kube-version 1.29.0` | refused (chart floor `>=1.30`) |
+| Every container and init container in the rendered output has requests and limits (Python walk of the rendered YAML) | passed |
+| `bash deploy/preflight/test.sh` (stubbed kubectl: supported cluster, HA cluster with small nodes, old cluster with no storage/metrics/ingress, no kubectl, bad usage) | 21/21 passed |
+| `node --test deploy/operator/controller/reconcile.test.mjs` | 12/12 passed |
+| kubeconform (strict) on rendered chart, GitOps examples, operator CRD/RBAC | not run locally (tool not installed); runs in CI |
+| shellcheck on the new scripts | not run locally (not installed); runs in CI |
+
+Bugs found and fixed while testing: a `define` inside an `if` block broke the chart parse (moved to `_helpers.tpl`); the pre-flight node parser shifted fields when a node had no zone label and so skipped such nodes (now `|`-separated); the `helm test` hook called `/api/health`, which the BFF does not serve (removed; it checks `/healthz` and `/health/upstream`); empty pod annotation blocks rendered trailing whitespace.
+
+Not covered: any install on a live cluster (AKS, OpenShift, RKE2, upstream), so the engine setup init container, the setup lock on ReadWriteMany, backups from the CronJob, NetworkPolicies, HPAs scaling and the root-start containers under each platform's admission are all **to verify** (docs/deployment/hypervisor-test-plan.md K-1…K-8); the operator's `main.mjs`; the GitOps examples against Argo CD / Flux.
+
 ### 2026-12-03/04 — Performance readiness (PRF-01, 02, 03, 05, 12): load, soak, large history, database tuning
 
 Branch `claude/readiness-performance-bb6b91`. Docker Desktop was down on 2026-12-03 (C: had ~200 MB free; Docker's disk image is on C:) and not running on 2026-12-04, and the laptop had 1–3 GB of free memory and 80–100 % CPU from other sessions. So **nothing ran against the real engine**: load and soak ran against the real BFF with a stand-in engine (`backend/scripts/load/fake-itop.mjs`, a queue model of 4 cores × 70 ms), and the large-history generator ran on a scratch MySQL 8.0.46 instance (data on D:, port 3399) with tables shaped like the engine's. Details and numbers: `docs/performance-load-test.md`, `docs/performance-db-tuning.md`.
