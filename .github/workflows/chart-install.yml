@@ -114,6 +114,9 @@ jobs:
           kubectl -n db rollout status deploy/mysql --timeout=5m
           # One node: a hostPath volume offered as ReadWriteMany stands in for
           # EFS / Azure Files / CephFS, so both engine pods share it.
+          # Its root belongs to the engine's uid/gid 33, as the HA runbook asks of
+          # a real RWX volume (hostPath ignores fsGroup, like NFS and EFS).
+          docker exec arcus-control-plane sh -c 'mkdir -p /var/arcus-engine-shared && chown 33:33 /var/arcus-engine-shared'
           kubectl apply -f - <<EOF
           apiVersion: v1
           kind: PersistentVolume
@@ -122,7 +125,7 @@ jobs:
             capacity: { storage: 20Gi }
             accessModes: [ReadWriteMany]
             storageClassName: ci-shared
-            hostPath: { path: /var/arcus-engine-shared, type: DirectoryOrCreate }
+            hostPath: { path: /var/arcus-engine-shared, type: Directory }
           ---
           apiVersion: v1
           kind: PersistentVolumeClaim
@@ -197,8 +200,15 @@ jobs:
           mkdir -p logs
           kubectl get events -A --sort-by=.lastTimestamp > logs/events.txt 2>&1 || true
           kubectl -n "$NS" describe pods > logs/describe.txt 2>&1 || true
+          kubectl -n db logs deploy/mysql > logs/db-mysql.log 2>&1 || true
+          # Every container, init containers included, and the run before the
+          # last restart: a crash on first start is only in the previous log.
           for p in $(kubectl -n "$NS" get pods -o name 2>/dev/null); do
-            kubectl -n "$NS" logs "$p" --all-containers --prefix > "logs/$(basename "$p").log" 2>&1 || true
+            name=$(basename "$p")
+            for c in $(kubectl -n "$NS" get "$p" -o jsonpath='{.spec.initContainers[*].name} {.spec.containers[*].name}'); do
+              kubectl -n "$NS" logs "$p" -c "$c" > "logs/$name.$c.log" 2>&1 || true
+              kubectl -n "$NS" logs "$p" -c "$c" --previous > "logs/$name.$c.previous.log" 2>/dev/null || rm -f "logs/$name.$c.previous.log"
+            done
           done
       - uses: actions/upload-artifact@v4
         if: always()
