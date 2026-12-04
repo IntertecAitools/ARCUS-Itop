@@ -29,6 +29,18 @@ resource "aws_security_group" "server" {
     prefix_list_ids = [data.aws_ec2_managed_prefix_list.cloudfront.id]
   }
 
+  # DPP-06, origin TLS (edge-security.tf, origin_tls_domain): HTTPS from CloudFront only.
+  dynamic "ingress" {
+    for_each = var.origin_tls_domain != "" ? [443] : []
+    content {
+      description     = "HTTPS (origin TLS) from CloudFront"
+      from_port       = ingress.value
+      to_port         = ingress.value
+      protocol        = "tcp"
+      prefix_list_ids = [data.aws_ec2_managed_prefix_list.cloudfront.id]
+    }
+  }
+
   egress {
     description = "Updates, ECR, S3, SSM, Bedrock, Microsoft 365 mail"
     from_port   = 0

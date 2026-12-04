@@ -1,0 +1,9 @@
+# Pipeline smoke test (PAT-05, release-stages.tf): checks a deployed release
+# through its public address. SMOKE_URL comes from the stage (staging, a
+# canary wave) or the project (production).
+version: 0.2
+
+phases:
+  build:
+    commands:
+      - bash deploy/aws/pipeline/run-smoke.sh
