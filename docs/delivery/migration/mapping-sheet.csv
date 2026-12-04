@@ -1,0 +1,37 @@
+Template,Arcus column,Required,Key,Source system,Source table or export,Source field,Transformation rule,Example source value,Example Arcus value,Owner,Status,Notes
+01-Organization,name,Yes,Yes,,,,Trim; unique across the installation,,Example Trading LLC,,,Load parent organisations before children
+01-Organization,code,No,No,,,,Upper case; max 20 characters,,EXT,,,
+01-Organization,parent_id->name,No,No,,,,Must match a name loaded earlier in this file or already in Arcus,,Example Group,,,
+02-Location,name,Yes,Yes,,,,Trim,,Example HQ Dubai,,,
+02-Location,org_id->name,Yes,Yes,,,,Must match an organisation name,,Example Trading LLC,,,
+02-Location,address / city / postal_code / country,No,No,,,,Country in English full name,,United Arab Emirates,,,
+03-Team,name,Yes,Yes,,,,Trim,,Example Service Desk,,,Assignment groups / queues in the old tool
+03-Team,org_id->name,Yes,Yes,,,,Must match an organisation name,,Example Trading LLC,,,
+03-Team,email / phone / function,No,No,,,,,,servicedesk@example.com,,,
+04-Person,first_name,No,No,,,,,,Layla,,,
+04-Person,name,Yes,No,,,,Last name (family name),,Haddad,,,
+04-Person,email,Yes,Yes,,,,Lower case; unique; the key people are matched on,,layla.haddad@example.com,,,Also the sign-in identity for single sign-on
+04-Person,org_id->name,Yes,No,,,,Must match an organisation name,,Example Trading LLC,,,
+04-Person,location_id->name,No,No,,,,Must match a location name,,Example HQ Dubai,,,
+04-Person,function / employee_number / phone / mobile_phone,No,No,,,,Phone in international format,,+971 4 000 1001,,,
+04-Person,manager_id->email,No,No,,,,Must match a person's email; load the file twice if managers are in the same file,,layla.haddad@example.com,,,
+05-Server,name,Yes,Yes,,,,Lower-case host name,,example-erp01,,,
+05-Server,org_id->name,Yes,Yes,,,,,,Example Trading LLC,,,
+05-Server,status,No,No,,,,One of: production / implementation / stock / obsolete,,production,,,
+05-Server,business_criticity,No,No,,,,One of: high / medium / low,,high,,,
+05-Server,location_id->name,No,No,,,,,,Example HQ Dubai,,,
+05-Server,serialnumber / asset_number / cpu / ram / managementip,No,No,,,,ram in MB,,65536,,,
+05-Server,move2production,No,No,,,,Date YYYY-MM-DD,,2024-05-15,,,
+06-PC,name,Yes,Yes,,,,,,example-lt-1001,,,
+06-PC,type,No,No,,,,One of: laptop / desktop,,laptop,,,
+07-NetworkDevice,name,Yes,Yes,,,,,,example-core-sw01,,,
+07-NetworkDevice,networkdevicetype_id->name,Yes,No,,,,Must match a network device type already in Arcus (reference data; set up before the load),,Switch,,,Required field
+08-ApplicationSolution,name,Yes,Yes,,,,,,Example ERP,,,Business applications / services
+08-ApplicationSolution,status,No,No,,,,One of: active / inactive,,active,,,
+09-Software,name,Yes,Yes,,,,,,Example SQL Engine,,,Software catalogue entries (no organisation)
+09-Software,version,Yes,Yes,,,,,,2022,,,
+09-Software,type,No,No,,,,One of: DBServer / Middleware / OtherSoftware / PCSoftware / WebServer,,DBServer,,,
+10-DBServer,name,Yes,Yes,,,,,,example-erp-db,,,Software instance on a server
+10-DBServer,system_id->name,Yes,Yes,,,,Must match a server or PC name loaded earlier,,example-erp01,,,
+10-DBServer,status,No,No,,,,One of: active / inactive,,active,,,
+10-DBServer,software_id->name,No,No,,,,Must match a software name,,Example SQL Engine,,,
