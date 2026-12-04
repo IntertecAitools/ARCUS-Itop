@@ -1,5 +1,6 @@
 import { AppError } from "../../core/errors.js";
 import type { Caller, TenantScope } from "../../core/request-context.js";
+import type { StaffAccessConfig, StaffAccessService } from "./staff-access.js";
 import { normalizeDomain, type Tenant, type TenantStore } from "./tenant.store.js";
 
 export interface TenancyConfig {
@@ -13,6 +14,8 @@ export interface TenancyConfig {
   platformLogins: string[];
   /** TENANTS_FILE: tenants from a JSON file instead of the BFF database. */
   tenantsFile?: string;
+  /** STAFF_ACCESS / STAFF_ACCESS_MAX_HOURS: just-in-time grants for platform operators (DPP-11). */
+  staffAccess?: StaffAccessConfig;
 }
 
 /**
@@ -44,7 +47,30 @@ export interface Resolution {
   tenant?: TenantScope;
   /** Set when the signed-in user may not use this site; the request is refused. */
   refused?: AppError;
+  /** A platform operator inside a tenant on a just-in-time grant: its id, for the access log. */
+  staffGrant?: string;
+  /**
+   * STAFF_ACCESS=jit, a platform operator on the platform's own address: no
+   * tenant is bound, so the guard allows only the platform's own routes
+   * (PLATFORM_ROUTE_PREFIXES), never customer data unscoped.
+   */
+  platformOnly?: boolean;
 }
+
+/** What a platform operator may use on the platform address with STAFF_ACCESS=jit. */
+export const PLATFORM_ROUTE_PREFIXES = [
+  "/api/auth/",
+  "/api/me/",
+  "/api/meta/",
+  "/api/branding",
+  "/api/platform/",
+  "/api/licence",
+  "/api/admin/tenants",
+  "/api/admin/staff-access",
+  // Retention of the platform's own tables: rules and counts, no record content;
+  // the run needs the unscoped operator (data-rights.routes.ts).
+  "/api/admin/retention",
+];
 
 /** Decides each request's tenant from its host name and its signed-in user. */
 export class TenantResolver {
@@ -53,8 +79,15 @@ export class TenantResolver {
   constructor(
     private readonly store: TenantStore,
     private readonly config: TenancyConfig,
+    /** Just-in-time grants for platform operators (DPP-11); absent: open access. */
+    private readonly staffAccess?: StaffAccessService,
   ) {
     this.platformLogins = new Set(config.platformLogins.map((l) => l.toLowerCase()));
+  }
+
+  /** Whether the login runs the platform (PLATFORM_LOGINS). */
+  isPlatformLogin(login: string): boolean {
+    return this.platformLogins.has(login.toLowerCase());
   }
 
   get enabled(): boolean {
@@ -87,7 +120,20 @@ export class TenantResolver {
     const siteScope = site ? scopeOf(site) : undefined;
     if (!user) return { ...(siteScope ? { tenant: siteScope } : {}) };
 
-    if (this.platformLogins.has(user.login.toLowerCase())) return { ...(siteScope ? { tenant: siteScope } : {}) };
+    if (this.platformLogins.has(user.login.toLowerCase())) {
+      if (!this.staffAccess?.required) return { ...(siteScope ? { tenant: siteScope } : {}) };
+      if (!siteScope) return { platformOnly: true };
+      // STAFF_ACCESS=jit: inside a customer's site only on an approved, unexpired grant.
+      const grant = await this.staffAccess.activeGrant(siteScope.id, user.login);
+      if (grant) return { tenant: siteScope, staffGrant: grant.id };
+      return {
+        tenant: siteScope,
+        refused: new AppError(
+          "forbidden",
+          "Staff access to this customer needs an approved, time-limited grant. Request one on the platform's own address.",
+        ),
+      };
+    }
 
     const own = tenantOfUser(user, tenants);
     const refuse = (message: string): Resolution => ({
