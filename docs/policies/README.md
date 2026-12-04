@@ -28,6 +28,8 @@ checked again.
 | LEG-05 | [Service commitments schedule](LEG-05-service-commitments-schedule.md) | Customer | Legal, Support lead, Cloud Operations lead |
 | SUP-01 | [Support policy](SUP-01-support-policy.md) | Customer | Support lead, Product |
 | SUP-07 | [Hypercare and handover](SUP-07-hypercare-handover.md) | Customer / internal | Support lead, Delivery lead |
+| DPP-08 | [Field-level encryption](DPP-08-field-encryption.md) | Customer / internal | Security lead, Data Protection Officer |
+| AI-13 | [AI model change notices](AI-13-ai-model-change-notices.md) | Customer | Product, Security lead |
 
 ## Findings that need a decision before launch
 

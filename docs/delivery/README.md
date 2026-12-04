@@ -13,6 +13,8 @@ What we use to sell, implement, train and support an Arcus Service Desk customer
 | GTM-06 | [Quick quote tool](GTM-06-quick-quote.md) · [workbook](GTM-06-quick-quote.xlsx) | Working; **prices are DRAFT placeholders** until Finance approves |
 | FUN-02 | [Claims register](FUN-02-claims-register.md) | Landing page corrected; comparison workbook changes proposed |
 | FUN-13 | [IT asset management options](FUN-13-asset-management-options.md) | For Product decision |
+| FUN-12 | [Migration mapping specification](FUN-12-migration-mapping.md) (five tools) | Importers built; mapping checked against each tool's documented export, not against real customer files |
+| FUN-14 | [Release management, on-call, improvement register: options](FUN-14-options-paper.md) | For Product decision |
 
 ## Generated files
 

@@ -1964,6 +1964,28 @@ The licences it installs stay in the BFF database: on a shared development
 database, drop the `bff_licence*`, `bff_installation` and `bff_usage_daily`
 tables afterwards, so licensing starts from its trial again.
 
+## Platform features: flags, packages, restore, encryption, orders, evaluations
+
+Readiness items PAT-07, BKP-15/FUN-19, BKP-08/09, DPP-08, SAS-03, SAS-05,
+FUN-12 and AI-13, all in `src/platform/` and registered by
+`platform/product-routes.ts`. Each one is behind a feature flag
+(`feature-flags/`); the risky ones are off by default. Full description:
+[docs/product/15-product-features.md](../docs/product/15-product-features.md).
+
+| Setting | What |
+|---|---|
+| `FEATURE_FLAGS` | environment defaults, e.g. `config_packages=on,help_tours=off` |
+| `FIELD_ENCRYPTION_KEY` (+ `_KEY_ID`) or `FIELD_ENCRYPTION_KMS_KEY_ID` (+ `_KMS_REGION`) | the key that wraps each tenant's data key (DPP-08) |
+| `ORDERS_NOTIFY_EMAIL`, `ORDERS_CHECK_HOURS` (24) | renewal reminder copies and frequency (SAS-03) |
+| `EVALUATION_DAYS` (30), `EVALUATION_CHECK_HOURS` (6) | evaluation tenants (SAS-05) |
+| `AI_MODEL_NOTICE_DAYS` (30) | least notice for an AI model change (AI-13) |
+
+Every iTop call goes through `encryptingClient` (`field-encryption/encrypting-client.ts`)
+wrapped round the tenant-scoped client: with no field chosen it passes
+calls through unchanged. Tenant restore is command-line only
+(`npm run data -- restore-plan | restore | restore-copy`,
+[docs/operations/tenant-restore.md](../docs/operations/tenant-restore.md)).
+
 ## What this layer is actually for
 
 Five upstream behaviours make a direct browser-to-iTop integration painful.
