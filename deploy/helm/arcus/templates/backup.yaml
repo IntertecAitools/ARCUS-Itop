@@ -1,0 +1,117 @@
+{{- if .Values.backup.enabled }}
+{{- $ctx := dict "root" . "name" "backup" "c" .Values.backup }}
+{{- $b := .Values.backup }}
+{{- $claim := default (include "arcus.component" $ctx) $b.persistence.existingClaim }}
+{{- $engineClaim := default (include "arcus.component" (dict "root" . "name" "engine")) .Values.engine.persistence.existingClaim }}
+{{- if not $b.persistence.existingClaim }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ $claim }}
+  labels:
+    {{- include "arcus.labels" $ctx | nindent 4 }}
+  annotations:
+    helm.sh/resource-policy: keep
+spec:
+  accessModes: [ReadWriteOnce]
+  {{- with (default .Values.global.storageClass $b.persistence.storageClass) }}
+  storageClassName: {{ . }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ $b.persistence.size }}
+---
+{{- end }}
+# Daily: both databases and the engine's files into the backup volume
+# (docker/backup/backup.sh). Copy that volume off the cluster (snapshots, object
+# storage with object lock: docs/operations/backup-immutable.md).
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ include "arcus.component" $ctx }}
+  labels:
+    {{- include "arcus.labels" $ctx | nindent 4 }}
+spec:
+  schedule: {{ $b.schedule | quote }}
+  {{- with $b.timeZone }}
+  timeZone: {{ . | quote }}
+  {{- end }}
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: {{ $b.successfulJobsHistoryLimit }}
+  failedJobsHistoryLimit: {{ $b.failedJobsHistoryLimit }}
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      template:
+        metadata:
+          labels:
+            {{- include "arcus.selectorLabels" $ctx | nindent 12 }}
+        spec:
+          restartPolicy: Never
+          serviceAccountName: {{ include "arcus.serviceAccountName" . }}
+          automountServiceAccountToken: false
+          {{- with .Values.global.imagePullSecrets }}
+          imagePullSecrets:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- if ne .Values.engine.persistence.accessMode "ReadWriteMany" }}
+          # The engine's volume is ReadWriteOnce: run on the node that has it mounted.
+          affinity:
+            podAffinity:
+              requiredDuringSchedulingIgnoredDuringExecution:
+                - topologyKey: kubernetes.io/hostname
+                  labelSelector:
+                    matchLabels:
+                      {{- include "arcus.selectorLabels" (dict "root" . "name" "engine") | nindent 22 }}
+          {{- end }}
+          # www-data, like the engine: reads its files without changing their ownership.
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 33
+            runAsGroup: 33
+            fsGroup: 33
+            fsGroupChangePolicy: OnRootMismatch
+            seccompProfile: { type: RuntimeDefault }
+          containers:
+            - name: backup
+              image: {{ include "arcus.image" (dict "root" . "image" $b.image) }}
+              command: ["bash", "/scripts/loop.sh", "backup"]
+              securityContext:
+                {{- include "arcus.restrictedContainer" . | nindent 16 }}
+              env:
+                - { name: HOME, value: /tmp }
+                - { name: BACKUP_KEEP_DAYS, value: {{ $b.keepDays | quote }} }
+                - { name: ITOP_DB_HOST, value: {{ include "arcus.dbHost" . | quote }} }
+                - { name: ITOP_DB_PORT, value: {{ include "arcus.dbPort" . | quote }} }
+                - { name: ITOP_DB_NAME, value: {{ .Values.database.engineDatabase | quote }} }
+                - { name: ITOP_DB_USER, value: {{ .Values.database.engineUser | quote }} }
+                - { name: SESSION_DB_HOST, value: {{ include "arcus.dbHost" . | quote }} }
+                - { name: SESSION_DB_PORT, value: {{ include "arcus.dbPort" . | quote }} }
+                - { name: SESSION_DB_NAME, value: {{ .Values.database.sessionDatabase | quote }} }
+                - { name: SESSION_DB_USER, value: {{ .Values.database.sessionUser | quote }} }
+                {{- include "arcus.secretEnv" (dict "root" . "env" "ITOP_DB_PASSWORD" "key" "engine-db-password") | nindent 16 }}
+                {{- include "arcus.secretEnv" (dict "root" . "env" "SESSION_DB_PASSWORD" "key" "session-db-password") | nindent 16 }}
+              resources:
+                {{- toYaml $b.resources | nindent 16 }}
+              volumeMounts:
+                - { name: scripts, mountPath: /scripts, readOnly: true }
+                - { name: backups, mountPath: /backups }
+                - { name: engine-data, mountPath: /itop/conf, subPath: conf, readOnly: true }
+                - { name: engine-data, mountPath: /itop/data, subPath: data, readOnly: true }
+                - { name: engine-data, mountPath: /itop/env-production, subPath: env-production, readOnly: true }
+                - { name: tmp, mountPath: /tmp }
+          volumes:
+            - name: scripts
+              configMap:
+                name: {{ include "arcus.component" (dict "root" . "name" "scripts") }}
+                defaultMode: 0755
+            - name: backups
+              persistentVolumeClaim:
+                claimName: {{ $claim }}
+            - name: engine-data
+              persistentVolumeClaim:
+                claimName: {{ $engineClaim }}
+                readOnly: true
+            - name: tmp
+              emptyDir: {}
+{{- end }}

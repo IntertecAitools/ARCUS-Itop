@@ -1,0 +1,32 @@
+# `helm test`: the web answers, the BFF is up, and the BFF reaches the engine as its
+# service account (/health/upstream). Runs on the BFF image (wget is in it).
+apiVersion: v1
+kind: Pod
+metadata:
+  name: {{ include "arcus.component" (dict "root" . "name" "test") }}
+  labels:
+    {{- include "arcus.labels" (dict "root" . "name" "web") | nindent 4 }}
+  annotations:
+    helm.sh/hook: test
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  restartPolicy: Never
+  automountServiceAccountToken: false
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 1000
+    seccompProfile: { type: RuntimeDefault }
+  containers:
+    - name: chain
+      image: {{ include "arcus.image" (dict "root" . "image" .Values.bff.image) }}
+      securityContext:
+        allowPrivilegeEscalation: false
+        capabilities: { drop: ["ALL"] }
+      command: ["sh", "-c"]
+      args:
+        - >-
+          wget -qO- http://{{ include "arcus.component" (dict "root" . "name" "web") }}:{{ .Values.web.service.port }}/healthz &&
+          wget -qO- http://{{ include "arcus.component" (dict "root" . "name" "bff") }}:{{ .Values.bff.service.port }}/health/upstream
+      resources:
+        requests: { cpu: 10m, memory: 32Mi }
+        limits: { cpu: 100m, memory: 64Mi }

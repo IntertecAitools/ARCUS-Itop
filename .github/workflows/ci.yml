@@ -257,3 +257,77 @@ jobs:
           terraform fmt -check
           terraform init -backend=false -input=false
           terraform validate
+
+  # The Kubernetes deployment (docs/deployment/): the Helm chart renders for every
+  # example values file and validates against the Kubernetes schemas; its guard rails
+  # refuse bad values; the pre-flight checker and the operator's rules pass their tests.
+  # No cluster here: nothing is installed.
+  chart:
+    name: Kubernetes chart
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      KUBECONFORM_VERSION: v0.6.7
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+        with:
+          version: v3.18.4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install kubeconform
+        run: |
+          curl -sSfL "https://github.com/yannh/kubeconform/releases/download/${KUBECONFORM_VERSION}/kubeconform-linux-amd64.tar.gz" | tar -xz -C /usr/local/bin kubeconform
+          kubeconform -v
+      - name: Chart copies match docker/
+        run: |
+          cmp docker/mysql-init/01-databases.sh deploy/helm/arcus/files/01-databases.sh
+          for f in backup.sh loop.sh restore.sh; do cmp "docker/backup/$f" "deploy/helm/arcus/files/$f"; done
+      - name: helm lint
+        run: helm lint --strict deploy/helm/arcus -f deploy/helm/arcus/ci/ci-values.yaml
+      - name: helm template + kubeconform (every example values file, 1.36 and 1.37)
+        run: |
+          set -euo pipefail
+          CHART=deploy/helm/arcus
+          for k in 1.36.0 1.37.0; do
+            for extra in "" values-ha.yaml values-openshift.yaml values-external-db.yaml; do
+              echo "::group::Kubernetes $k ${extra:-defaults}"
+              helm template arcus "$CHART" -n arcus --kube-version "$k" -f "$CHART/ci/ci-values.yaml" ${extra:+-f "$CHART/$extra"} > rendered.yaml
+              grep '^kind:' rendered.yaml | sort | uniq -c
+              # Route: no public schema for OpenShift's route.openshift.io/v1.
+              kubeconform -strict -summary -skip Route \
+                -schema-location default \
+                -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' \
+                rendered.yaml
+              echo "::endgroup::"
+            done
+          done
+      - name: Guard rails refuse bad values
+        run: |
+          CHART=deploy/helm/arcus
+          expect_fail() { # message, helm args...
+            msg=$1; shift
+            if out=$(helm template arcus "$CHART" "$@" 2>&1); then echo "::error::accepted: $*"; exit 1; fi
+            grep -q "$msg" <<< "$out" || { echo "::error::wrong message for $*: $out"; exit 1; }
+            echo "refused as expected: $msg"
+          }
+          expect_fail "secrets.serviceAccountPassword is required"
+          expect_fail "publicUrl must start with https" -f $CHART/ci/ci-values.yaml --set publicUrl=http://x
+          expect_fail "run every scheduled job twice" -f $CHART/ci/ci-values.yaml --set worker.autoscaling.maxReplicas=2
+          expect_fail "needs engine.persistence.accessMode ReadWriteMany" -f $CHART/ci/ci-values.yaml --set engine.replicaCount=2
+          expect_fail "database.external.host is required" -f $CHART/ci/ci-values.yaml --set database.bundled=false
+      - name: GitOps examples and operator manifests
+        run: |
+          kubeconform -strict -summary \
+            -schema-location default \
+            -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' \
+            -ignore-missing-schemas \
+            deploy/gitops/argocd deploy/gitops/flux deploy/operator/config
+      - name: Shell scripts
+        run: |
+          shellcheck -S warning deploy/preflight/*.sh deploy/helm/arcus/files/engine-setup.sh
+      - name: Pre-flight checker (stubbed kubectl)
+        run: bash deploy/preflight/test.sh
+      - name: Operator rules
+        run: node --test deploy/operator/controller/reconcile.test.mjs
