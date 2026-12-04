@@ -24,6 +24,8 @@ Bugs found and fixed while testing: a `define` inside an `if` block broke the ch
 
 CI on PR #96, first run: two failures, both fixed. (1) "Kubernetes chart": kubeconform has no schema for OpenShift's `Route`, so the `values-openshift.yaml` render errored; that step now skips the `Route` kind only (the later steps never ran in that run). (2) "Security scans", IaC: Trivy KSV-0056 (HIGH) on `deploy/operator/config/rbac.yaml`, because the operator Role could change Services, Ingresses and NetworkPolicies. Not accepted as a risk: the Role is now read-only on those three, and whether the operator may ever change them is an open decision in `docs/deployment/operator-design.md`.
 
+After merging main (#89–#93) into PR #96 (only conflict: this file, both sides kept; main changed nothing under .github, docker or deploy, and the chart's script copies still match docker/): `helm lint --strict` passed, all 8 renders, all 5 guard rails refuse, operator tests 12/12, pre-flight tests 21/21.
+
 Not covered: any install on a live cluster (AKS, OpenShift, RKE2, upstream), so the engine setup init container, the setup lock on ReadWriteMany, backups from the CronJob, NetworkPolicies, HPAs scaling and the root-start containers under each platform's admission are all **to verify** (docs/deployment/hypervisor-test-plan.md K-1…K-8); the operator's `main.mjs`; the GitOps examples against Argo CD / Flux.
 
 ### 2026-12-04 — Support, implementation and sales documents (IMP-02/03/08, SUP-04/08/12, DOC-08, GTM-02/04)
