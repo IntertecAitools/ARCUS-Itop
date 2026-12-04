@@ -22,6 +22,8 @@ Branch `claude/readiness-k8s-helm-b31d97`. Docker Desktop did not answer (`docke
 
 Bugs found and fixed while testing: a `define` inside an `if` block broke the chart parse (moved to `_helpers.tpl`); the pre-flight node parser shifted fields when a node had no zone label and so skipped such nodes (now `|`-separated); the `helm test` hook called `/api/health`, which the BFF does not serve (removed; it checks `/healthz` and `/health/upstream`); empty pod annotation blocks rendered trailing whitespace.
 
+CI on PR #96, first run: two failures, both fixed. (1) "Kubernetes chart": kubeconform has no schema for OpenShift's `Route`, so the `values-openshift.yaml` render errored; that step now skips the `Route` kind only (the later steps never ran in that run). (2) "Security scans", IaC: Trivy KSV-0056 (HIGH) on `deploy/operator/config/rbac.yaml`, because the operator Role could change Services, Ingresses and NetworkPolicies. Not accepted as a risk: the Role is now read-only on those three, and whether the operator may ever change them is an open decision in `docs/deployment/operator-design.md`.
+
 Not covered: any install on a live cluster (AKS, OpenShift, RKE2, upstream), so the engine setup init container, the setup lock on ReadWriteMany, backups from the CronJob, NetworkPolicies, HPAs scaling and the root-start containers under each platform's admission are all **to verify** (docs/deployment/hypervisor-test-plan.md K-1…K-8); the operator's `main.mjs`; the GitOps examples against Argo CD / Flux.
 
 ### 2026-12-03/04 — Performance readiness (PRF-01, 02, 03, 05, 12): load, soak, large history, database tuning

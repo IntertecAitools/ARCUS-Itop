@@ -1,6 +1,12 @@
 # What the operator may touch: its own resources, and the Arcus release objects
 # in the namespaces it watches. Namespaced on purpose (no cluster-wide rights
 # beyond reading its CRD).
+#
+# Network exposure (Services, Ingresses, NetworkPolicies) is read-only here: the
+# right to change them would let the operator redirect traffic or lift isolation
+# (Trivy KSV-0056). They are created by the first install (Helm or GitOps run by a
+# person). Whether the operator may change them is an open decision:
+# docs/deployment/operator-design.md, "What is missing".
 apiVersion: v1
 kind: ServiceAccount
 metadata:
@@ -16,9 +22,12 @@ rules:
   - apiGroups: [arcus.intertec.io]
     resources: [arcusinstallations, arcusinstallations/status]
     verbs: [get, list, watch, update, patch]
-  - apiGroups: ["", apps, batch, autoscaling, policy, networking.k8s.io]
-    resources: [pods, pods/log, services, secrets, configmaps, persistentvolumeclaims, deployments, deployments/scale, statefulsets, jobs, cronjobs, horizontalpodautoscalers, poddisruptionbudgets, networkpolicies, ingresses, serviceaccounts, events]
+  - apiGroups: ["", apps, batch, autoscaling, policy]
+    resources: [pods, pods/log, secrets, configmaps, persistentvolumeclaims, deployments, deployments/scale, statefulsets, jobs, cronjobs, horizontalpodautoscalers, poddisruptionbudgets, serviceaccounts, events]
     verbs: [get, list, watch, create, update, patch, delete]
+  - apiGroups: ["", networking.k8s.io]
+    resources: [services, networkpolicies, ingresses]
+    verbs: [get, list, watch]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding

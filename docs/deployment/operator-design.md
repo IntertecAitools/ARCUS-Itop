@@ -55,7 +55,7 @@ Each pass computes a plan from three inputs — the spec, the status and what it
 | File | What | Tested |
 |---|---|---|
 | `config/crd.yaml` | The CRD with an OpenAPI schema and printer columns | Schema-validated in CI |
-| `config/rbac.yaml` | ServiceAccount, namespaced Role and RoleBinding | Schema-validated in CI |
+| `config/rbac.yaml` | ServiceAccount, namespaced Role and RoleBinding; Services, Ingresses and NetworkPolicies read-only | Schema-validated and security-scanned in CI |
 | `config/example.yaml` | An example installation | — |
 | `controller/reconcile.mjs` | `plan()` and `buildValues()`: the rules above as a pure function | 12 unit tests (`node --test deploy/operator/controller/reconcile.test.mjs`), in CI |
 | `controller/main.mjs` | Poll loop: observe with `kubectl`/`helm`, act, patch status | **Never run** |
@@ -72,6 +72,7 @@ Each pass computes a plan from three inputs — the spec, the status and what it
 | Packaging | An operator image (node + helm + kubectl), a Deployment manifest, an OLM bundle for OpenShift OperatorHub |
 | Off-cluster backups | Sync each backup to object storage with object lock (S3 / Azure Blob immutability) |
 | Events and metrics | Kubernetes Events for every action; Prometheus metrics for backup age and phase |
+| Network rights | The skeleton's Role cannot change Services, Ingresses or NetworkPolicies (that right allows traffic interception and lifting isolation; the security scan flags it as KSV-0056). So `helm upgrade` from the operator fails when a release changes one of them. Decide: (a) grant the right and record a security acceptance approved by the product owner, or (b) keep the operator out of network objects: a person (or GitOps) applies releases that change them, the operator does the rest. Recommendation: (b) |
 | Language decision | Keep Node (team skills, shares code with the BFF) or move to Go + controller-runtime (ecosystem standard, OLM tooling). Recommendation: Go for the product, keep `reconcile.mjs`'s rules and tests as the specification |
 
 Estimate to a supported v1: 6–8 weeks for one engineer, plus the hypervisor test plan's K-7 and K-8 run through the operator.
