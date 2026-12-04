@@ -1137,13 +1137,13 @@ and Mailpit over its API, behind one interface.
 
 | Setting | |
 | --- | --- |
-| `MAIL_INTAKE_SOURCE` | `imap` (the real mailbox), `mailpit` (local tests only), or unset/`off` |
+| `MAIL_INTAKE_SOURCE` | `imap` or `graph` (the real mailbox; Graph: see "Microsoft Graph" below), `mailpit` (local tests only), or unset/`off` |
 | `MAIL_INTAKE_ADDRESS` | the support address; locally anything Mailpit receives, e.g. `support@arcus.test` |
 | `MAIL_INTAKE_INTERVAL_SECONDS` | default 60 |
 | `MAIL_INTAKE_BATCH` | most messages per run, default 25 |
 | `MAIL_INTAKE_UNKNOWN_SENDERS` | `create` (default) or `ignore` |
 | `MAIL_INTAKE_ORG_ID` | organisation for unknown senders |
-| `MAIL_INTAKE_ACK` | `on` (default) or `off`; needs `SMTP_HOST` |
+| `MAIL_INTAKE_ACK` | `on` (default) or `off`; needs `SMTP_HOST` or `MAIL_OUTBOUND=graph` |
 | `MAIL_INTAKE_MAILPIT_URL` | default `http://127.0.0.1:8025` |
 | `MAIL_INTAKE_IMAP_HOST` / `_PORT` / `_SECURE` | default `outlook.office365.com`, 993, TLS |
 | `MAIL_INTAKE_IMAP_USER` | default the address |
@@ -1185,6 +1185,65 @@ three `MAIL_INTAKE_OAUTH_*` values, and optionally
 Microsoft's documented flow but has not been run against a real Microsoft
 365 mailbox yet; the first run's status (`GET /api/admin/mail-intake`) shows
 a sign-in error plainly if a step is missing.
+
+### Microsoft Graph (instead of IMAP and SMTP)
+
+Where IT prefers Microsoft Graph to IMAP/SMTP (or has turned IMAP off), the
+BFF reads and sends through Graph with the same app-only sign-in (OAuth 2.0
+client credentials against
+`https://login.microsoftonline.com/<tenant>/oauth2/v2.0/token`, scope
+`https://graph.microsoft.com/.default`; the token is cached until five
+minutes before it expires). Code: `platform/auth/graph-mail.ts` (client and
+`GraphMailer`) and `GraphSource` in `modules/mail-intake/sources.ts`.
+
+- **Inbound** (`MAIL_INTAKE_SOURCE=graph`): unread messages in the mailbox's
+  Inbox, oldest first, at most `MAIL_INTAKE_BATCH`; each message's MIME
+  (`/messages/{id}/$value`) is parsed exactly as over IMAP, so the
+  Message-ID, In-Reply-To/References and the ref in the subject thread
+  replies the same way. Processed mail is marked read (`PATCH isRead`);
+  `MAIL_INTAKE_IMAP_PROCESSED_FOLDER` does not apply.
+- **Outbound** (`MAIL_OUTBOUND=graph`): every email the BFF sends (password
+  reset, registration, acknowledgements, stakeholder updates, auto-close)
+  goes to `POST /users/{sender}/sendMail` as MIME, so `Auto-Submitted` and
+  `In-Reply-To` are kept (Graph's JSON form only allows `X-` headers). No
+  `SMTP_*` settings are needed; `MAIL_FROM` and `APP_BASE_URL` still are,
+  and `MAIL_FROM` should be the sender mailbox (or one it may send as).
+  iTop's own notification emails are unaffected (its own mail settings).
+- 429 and 503/504 answers are retried up to three times after `Retry-After`
+  (capped at 30 s, else a short backoff); a 401 renews the token once.
+  Errors name Graph's error message, never the client secret.
+
+| Setting | |
+| --- | --- |
+| `MAIL_GRAPH_TENANT_ID` | tenant id (GUID) or `contoso.onmicrosoft.com` |
+| `MAIL_GRAPH_CLIENT_ID` / `MAIL_GRAPH_CLIENT_SECRET` | the app registration and its secret |
+| `MAIL_GRAPH_MAILBOX` | mailbox read by intake; default `MAIL_INTAKE_ADDRESS` |
+| `MAIL_GRAPH_SENDER` | mailbox sending outbound mail; default `MAIL_GRAPH_MAILBOX`, else `MAIL_FROM`'s address |
+| `MAIL_OUTBOUND` | `smtp` (default; on when `SMTP_HOST` is set) or `graph` |
+
+From IT, instead of steps 1, 3 and 4 above:
+
+1. The mailbox (a shared mailbox is fine; IMAP need not be enabled).
+2. The app registration, client secret and its expiry, as above.
+3. API permissions: Microsoft Graph → **Application** → `Mail.ReadWrite`
+   (inbound) and `Mail.Send` (outbound), with admin consent.
+4. **Limit the app to the support mailbox**: without this, application
+   permissions reach every mailbox in the tenant. In Exchange Online
+   PowerShell, a mail-enabled security group holding only the mailbox, then
+   `New-ApplicationAccessPolicy -AppId <client id> -PolicyScopeGroupId <group> -AccessRight RestrictAccess -Description "Service desk mailbox only"`,
+   checked with `Test-ApplicationAccessPolicy -Identity servicedesk@… -AppId <client id>`
+   (and denied for any other mailbox). Microsoft's newer RBAC for
+   Applications (`New-ManagementRoleAssignment` with a management scope) does
+   the same.
+
+Then: `MAIL_INTAKE_SOURCE=graph`, `MAIL_INTAKE_ADDRESS=servicedesk@…`,
+`MAIL_OUTBOUND=graph`, the three `MAIL_GRAPH_*` credentials and `MAIL_FROM`.
+`node --import tsx --test test/mail-graph.test.ts` covers it against a
+mocked Graph. **Open:** it has not been run against a real Microsoft 365
+tenant; that first run (send a mail in, see the incident and the
+acknowledgement, reply and see it thread, test a 429 under load) needs a
+tenant owner.
+
 ## Changes
 
 Change management on top of the generic record screens (`modules/changes/`;

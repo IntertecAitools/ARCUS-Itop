@@ -5,8 +5,8 @@
 ## At a glance
 
 - **iTop is the engine underneath.** Arcus ITSM stores and processes every record in iTop through iTop's own web services. Users never see iTop.
-- **Email works both ways today.** Mail sent to the support mailbox becomes a ticket, and replies land on the right ticket (Microsoft 365 over IMAP with secure app-only sign-in). The product sends password-reset, team and stakeholder emails over SMTP, and iTop sends its notification emails.
-- **Microsoft Graph is next.** Intertec IT requires mail to move to Microsoft Graph (read and send permissions). This is 🗺 Planned and not built yet.
+- **Email works both ways today.** Mail sent to the support mailbox becomes a ticket, and replies land on the right ticket (Microsoft 365 over Microsoft Graph or IMAP, both with secure app-only sign-in). The product sends password-reset, team and stakeholder emails over Microsoft Graph or SMTP, and iTop sends its notification emails.
+- **Microsoft Graph mail is built** (Mail.ReadWrite, Mail.Send, OAuth 2.0 client credentials) and tested against a mocked Graph; the first run on a real Microsoft 365 tenant is still open.
 - **Single sign-on with Microsoft Entra ID** (or any OpenID Connect provider), with multi-factor authentication either from the identity provider or from an authenticator app.
 - **AI help on problems.** "Draft with AI" sends a redacted summary of a problem's evidence to Claude, through the Anthropic API or Amazon Bedrock, and returns a draft that a person reviews. It is optional and can be turned off per customer.
 - **Data in and out.** CSV and Excel imports with a preview, recurring feeds through iTop's Data Synchro, and CSV, Excel and PDF exports. Automatic discovery from cloud or on-premise sources and scheduled imports are ❌ Not built.
@@ -58,7 +58,7 @@ flowchart LR
 | Microsoft 365 inbound mail | Email to ticket | Mailbox → BFF (polled) | IMAP over TLS; OAuth 2.0 client credentials (XOAUTH2) or password | ✅ Built |
 | SMTP from the BFF | Resets, registration, team, stakeholder, auto-close and acknowledgement mails | BFF → SMTP | SMTP with STARTTLS or TLS, required | ✅ Built |
 | SMTP from iTop | Notification rules, approvals | iTop → SMTP | SMTP (iTop's own transport) | ✅ Built |
-| Microsoft Graph mail | Replace IMAP/SMTP with Graph (Mail.ReadWrite, Mail.Send) | both | HTTPS, OAuth 2.0 | 🗺 Planned |
+| Microsoft Graph mail | Instead of IMAP/SMTP: inbound (`MAIL_INTAKE_SOURCE=graph`, Mail.ReadWrite) and outbound (`MAIL_OUTBOUND=graph`, Mail.Send) | both | HTTPS, OAuth 2.0 client credentials | ✅ Built (mocked Graph; real tenant open) |
 | OpenID Connect SSO | Staff and end-user sign-in | Browser ↔ IdP ↔ BFF | OIDC Authorization Code + PKCE | ✅ Built |
 | Authenticator-app MFA | Second factor | inside the BFF | TOTP (RFC 6238) | ✅ Built |
 | LDAP accounts | Directory passwords | iTop → LDAP | iTop's `authent-ldap` module | 🟡 Partly built |
@@ -158,7 +158,8 @@ sequenceDiagram
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `MAIL_INTAKE_SOURCE` | off | `imap` (real mailbox) or `mailpit` (local test mailbox only) |
+| `MAIL_INTAKE_SOURCE` | off | `imap` or `graph` (real mailbox) or `mailpit` (local test mailbox only) |
+| `MAIL_GRAPH_TENANT_ID`, `_CLIENT_ID`, `_CLIENT_SECRET`, `_MAILBOX` | —, —, —, the address | Microsoft Graph app-only OAuth (`Mail.ReadWrite`, limited to the mailbox by an application access policy). The client secret is a secret: SSM / Key Vault |
 | `MAIL_INTAKE_ADDRESS` | — | The support address; mail from it is never turned into a ticket |
 | `MAIL_INTAKE_IMAP_HOST`, `_PORT`, `_SECURE` | `outlook.office365.com`, `993`, TLS on 993 | IMAP server |
 | `MAIL_INTAKE_IMAP_USER` | the address | Mailbox login |
@@ -175,7 +176,7 @@ sequenceDiagram
 
 ### 3.2 Outbound from the BFF (✅ Built)
 
-`backend/src/platform/auth/mailer.ts` (nodemailer). Enabled when `SMTP_HOST` is set.
+`backend/src/platform/auth/mailer.ts` (nodemailer) and `graph-mail.ts`. Enabled when `SMTP_HOST` is set, or with `MAIL_OUTBOUND=graph` (Microsoft Graph `sendMail` as `MAIL_GRAPH_SENDER`, default `MAIL_GRAPH_MAILBOX`; `Mail.Send` permission; the same `MAIL_GRAPH_*` credentials).
 
 | Mail | Sent by | When |
 |---|---|---|
