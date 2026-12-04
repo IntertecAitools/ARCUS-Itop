@@ -1,0 +1,192 @@
+{{- $ctx := dict "root" . "name" "engine" "c" .Values.engine }}
+{{- $p := .Values.engine.persistence }}
+{{- $claim := default (include "arcus.component" $ctx) $p.existingClaim }}
+{{- define "arcus.engineMounts" }}
+- { name: engine-data, mountPath: /var/www/html/conf, subPath: conf }
+- { name: engine-data, mountPath: /var/www/html/data, subPath: data }
+- { name: engine-data, mountPath: /var/www/html/env-production, subPath: env-production }
+- { name: engine-data, mountPath: /var/www/html/log, subPath: log }
+{{- end }}
+{{- define "arcus.engineEnv" }}
+{{- include "arcus.secretEnv" (dict "root" .root "env" "ITOP_SERVICE_PASSWORD" "key" "service-account-password") }}
+{{ include "arcus.secretEnv" (dict "root" .root "env" "ITOP_CRON_PASSWORD" "key" "service-account-password") }}
+{{ include "arcus.secretEnv" (dict "root" .root "env" "ITOP_DB_PASSWORD" "key" "engine-db-password") }}
+{{ include "arcus.secretEnv" (dict "root" .root "env" "ITOP_ADMIN_PASSWORD" "key" "engine-admin-password") }}
+{{ include "arcus.secretEnv" (dict "root" .root "env" "ITOP_SMTP_PASSWORD" "key" "engine-smtp-password" "optional" true) }}
+{{- with .root.Values.engine.extraEnv }}
+{{ toYaml . }}
+{{- end }}
+{{- end }}
+{{- if not $p.existingClaim }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ $claim }}
+  labels:
+    {{- include "arcus.labels" $ctx | nindent 4 }}
+  annotations:
+    # Uninstalling the release keeps the engine's configuration and keys.
+    helm.sh/resource-policy: keep
+spec:
+  accessModes: [{{ $p.accessMode }}]
+  {{- with (default .Values.global.storageClass $p.storageClass) }}
+  storageClassName: {{ . }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ $p.size }}
+---
+{{- end }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "arcus.component" $ctx }}
+  labels:
+    {{- include "arcus.labels" $ctx | nindent 4 }}
+spec:
+  {{- include "arcus.replicas" $ctx | nindent 2 }}
+  selector:
+    matchLabels:
+      {{- include "arcus.selectorLabels" $ctx | nindent 6 }}
+  strategy:
+    {{- if eq $p.accessMode "ReadWriteMany" }}
+    type: RollingUpdate
+    rollingUpdate: { maxUnavailable: 0, maxSurge: 1 }
+    {{- else }}
+    # One volume on one node, and an upgrade migrates the database: the old pod
+    # stops before the new one runs the setup.
+    type: Recreate
+    {{- end }}
+  template:
+    metadata:
+      labels:
+        {{- include "arcus.selectorLabels" $ctx | nindent 8 }}
+        {{- with .Values.podLabels }}{{ toYaml . | nindent 8 }}{{ end }}
+      annotations:
+        kubectl.kubernetes.io/default-container: engine
+        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+        {{- with include "arcus.podAnnotations" $ctx }}{{ . | nindent 8 }}{{ end }}
+    spec:
+      serviceAccountName: {{ include "arcus.serviceAccountName" . }}
+      automountServiceAccountToken: false
+      {{- include "arcus.podScheduling" $ctx | nindent 6 }}
+      # A first install takes several minutes; Apache stops cleanly in seconds.
+      terminationGracePeriodSeconds: 60
+      securityContext:
+        # www-data: the volume is group-writable for it.
+        fsGroup: 33
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile: { type: RuntimeDefault }
+      initContainers:
+        - name: volume-layout
+          image: {{ include "arcus.image" (dict "root" . "image" .Values.engine.image) }}
+          imagePullPolicy: {{ .Values.engine.image.pullPolicy }}
+          command: ["sh", "-c", "mkdir -p /engine/conf /engine/data /engine/env-production /engine/log"]
+          securityContext:
+            {{- include "arcus.restrictedContainer" . | nindent 12 }}
+            runAsNonRoot: true
+            runAsUser: 33
+            runAsGroup: 33
+          resources:
+            requests: { cpu: 10m, memory: 16Mi }
+            limits: { cpu: 100m, memory: 64Mi }
+          volumeMounts:
+            - { name: engine-data, mountPath: /engine }
+        {{- if .Values.engine.setup.enabled }}
+        - name: setup
+          image: {{ include "arcus.image" (dict "root" . "image" .Values.engine.image) }}
+          imagePullPolicy: {{ .Values.engine.image.pullPolicy }}
+          command: ["sh", "/opt/arcus-k8s/engine-setup.sh"]
+          securityContext:
+            {{- include "arcus.restrictedContainer" . | nindent 12 }}
+            runAsNonRoot: true
+            runAsUser: 33
+            runAsGroup: 33
+          envFrom:
+            - configMapRef:
+                name: {{ include "arcus.component" $ctx }}
+          env:
+            {{- include "arcus.engineEnv" (dict "root" .) | nindent 12 }}
+          resources:
+            {{- toYaml .Values.engine.setup.resources | nindent 12 }}
+          volumeMounts:
+            {{- include "arcus.engineMounts" . | nindent 12 }}
+            - { name: scripts, mountPath: /opt/arcus-k8s, readOnly: true }
+        {{- end }}
+      containers:
+        - name: engine
+          image: {{ include "arcus.image" (dict "root" . "image" .Values.engine.image) }}
+          imagePullPolicy: {{ .Values.engine.image.pullPolicy }}
+          # Apache starts as root to bind port 80 and serves as www-data.
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+              add: ["CHOWN", "SETUID", "SETGID", "NET_BIND_SERVICE", "DAC_OVERRIDE", "KILL"]
+          envFrom:
+            - configMapRef:
+                name: {{ include "arcus.component" $ctx }}
+          env:
+            {{- include "arcus.engineEnv" (dict "root" .) | nindent 12 }}
+          ports:
+            - name: http
+              containerPort: 80
+          # Any HTTP answer from the web services counts (an unconfigured engine says 500).
+          readinessProbe:
+            exec:
+              command: ["curl", "-sS", "-o", "/dev/null", "--max-time", "4", "http://127.0.0.1/webservices/rest.php"]
+            periodSeconds: 10
+            timeoutSeconds: 5
+          livenessProbe:
+            tcpSocket: { port: http }
+            periodSeconds: 30
+            failureThreshold: 3
+          resources:
+            {{- toYaml .Values.engine.resources | nindent 12 }}
+          volumeMounts:
+            {{- include "arcus.engineMounts" . | nindent 12 }}
+        {{- if .Values.engine.cron.enabled }}
+        # The engine's background jobs. In every engine pod; the engine's own lock
+        # lets one run at a time when there are several.
+        - name: cron
+          image: {{ include "arcus.image" (dict "root" . "image" .Values.engine.image) }}
+          imagePullPolicy: {{ .Values.engine.image.pullPolicy }}
+          args: ["itop-cron"]
+          securityContext:
+            {{- include "arcus.restrictedContainer" . | nindent 12 }}
+            runAsNonRoot: true
+            runAsUser: 33
+            runAsGroup: 33
+          envFrom:
+            - configMapRef:
+                name: {{ include "arcus.component" $ctx }}
+          env:
+            {{- include "arcus.engineEnv" (dict "root" .) | nindent 12 }}
+          resources:
+            {{- toYaml .Values.engine.cron.resources | nindent 12 }}
+          volumeMounts:
+            {{- include "arcus.engineMounts" . | nindent 12 }}
+        {{- end }}
+      volumes:
+        - name: engine-data
+          persistentVolumeClaim:
+            claimName: {{ $claim }}
+        - name: scripts
+          configMap:
+            name: {{ include "arcus.component" (dict "root" . "name" "scripts") }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "arcus.component" $ctx }}
+  labels:
+    {{- include "arcus.labels" $ctx | nindent 4 }}
+spec:
+  selector:
+    {{- include "arcus.selectorLabels" $ctx | nindent 4 }}
+  ports:
+    - name: http
+      port: {{ .Values.engine.service.port }}
+      targetPort: http
+{{- include "arcus.hpa" $ctx }}
+{{- include "arcus.pdb" $ctx }}

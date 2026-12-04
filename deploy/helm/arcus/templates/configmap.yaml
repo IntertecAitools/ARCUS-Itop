@@ -1,0 +1,82 @@
+{{- include "arcus.validate" . }}
+{{- $public := trimSuffix "/" .Values.publicUrl }}
+# BFF settings (non-secret). The worker reads the same, plus its job settings.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "arcus.component" (dict "root" . "name" "bff") }}
+  labels:
+    {{- include "arcus.labels" (dict "root" . "name" "bff") | nindent 4 }}
+data:
+  NODE_ENV: production
+  HOST: 0.0.0.0
+  PORT: {{ .Values.bff.service.port | quote }}
+  TRUST_PROXY: {{ .Values.bff.trustProxy | quote }}
+  ITOP_BASE_URL: http://{{ include "arcus.component" (dict "root" . "name" "engine") }}:{{ .Values.engine.service.port }}
+  ITOP_USER: {{ .Values.bff.serviceUser | quote }}
+  ITOP_TIMEZONE: {{ .Values.engine.config.timezone | quote }}
+  ITOP_EXTERNAL_AUTH_HEADER: {{ .Values.engine.config.externalAuthHeader | quote }}
+  APP_BASE_URL: {{ $public | quote }}
+  CORS_ORIGINS: {{ $public | quote }}
+  OIDC_REDIRECT_URI: {{ printf "%s/api/auth/sso/callback" $public | quote }}
+  AUTH_REQUIRED: "true"
+  COOKIE_SECURE: "true"
+  SESSION_STORE: mysql
+  SESSION_DB_HOST: {{ include "arcus.dbHost" . | quote }}
+  SESSION_DB_PORT: {{ include "arcus.dbPort" . | quote }}
+  SESSION_DB_NAME: {{ .Values.database.sessionDatabase | quote }}
+  SESSION_DB_USER: {{ .Values.database.sessionUser | quote }}
+  {{- range $k, $v := .Values.bff.env }}
+  {{ $k }}: {{ $v | toString | quote }}
+  {{- end }}
+---
+# Engine settings (non-secret), read by the setup and the cron.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "arcus.component" (dict "root" . "name" "engine") }}
+  labels:
+    {{- include "arcus.labels" (dict "root" . "name" "engine") | nindent 4 }}
+data:
+  ITOP_DB_HOST: {{ include "arcus.dbHost" . | quote }}
+  ITOP_DB_PORT: {{ include "arcus.dbPort" . | quote }}
+  ITOP_DB_NAME: {{ .Values.database.engineDatabase | quote }}
+  ITOP_DB_USER: {{ .Values.database.engineUser | quote }}
+  ITOP_DB_TLS: {{ .Values.database.external.tls | quote }}
+  ITOP_DB_TLS_CA: {{ .Values.database.external.tlsCa | quote }}
+  ITOP_ADMIN_USER: {{ .Values.engine.config.adminUser | quote }}
+  ITOP_LANGUAGE: {{ .Values.engine.config.language | quote }}
+  ITOP_APP_ROOT_URL: {{ .Values.engine.config.appRootUrl | quote }}
+  ITOP_TIMEZONE: {{ .Values.engine.config.timezone | quote }}
+  ITOP_EXTERNAL_AUTH_HEADER: {{ .Values.engine.config.externalAuthHeader | quote }}
+  ITOP_SERVICE_USER: {{ .Values.bff.serviceUser | quote }}
+  ITOP_CRON_USER: {{ .Values.bff.serviceUser | quote }}
+  ITOP_SMTP_HOST: {{ .Values.engine.config.smtp.host | quote }}
+  ITOP_SMTP_PORT: {{ .Values.engine.config.smtp.port | toString | quote }}
+  ITOP_SMTP_ENCRYPTION: {{ .Values.engine.config.smtp.encryption | quote }}
+  ITOP_SMTP_USER: {{ .Values.engine.config.smtp.user | quote }}
+  ITOP_MAIL_FROM_ADDRESS: {{ .Values.engine.config.smtp.fromAddress | quote }}
+  ITOP_MAIL_FROM_LABEL: {{ .Values.engine.config.smtp.fromLabel | quote }}
+  ITOP_CRON_AFTER_SETUP: "true"
+  ARCUS_AUTO_UPGRADE: {{ .Values.engine.setup.autoUpgrade | toString | quote }}
+  ARCUS_IMAGE_VERSION: {{ include "arcus.imageTag" (dict "root" . "image" .Values.engine.image) | quote }}
+---
+# Scripts: copies of docker/mysql-init and docker/backup (CI checks they match),
+# and the engine's setup step.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "arcus.component" (dict "root" . "name" "scripts") }}
+  labels:
+    {{- include "arcus.labels" (dict "root" . "name" "scripts") | nindent 4 }}
+data:
+  01-databases.sh: |
+    {{- .Files.Get "files/01-databases.sh" | nindent 4 }}
+  backup.sh: |
+    {{- .Files.Get "files/backup.sh" | nindent 4 }}
+  loop.sh: |
+    {{- .Files.Get "files/loop.sh" | nindent 4 }}
+  restore.sh: |
+    {{- .Files.Get "files/restore.sh" | nindent 4 }}
+  engine-setup.sh: |
+    {{- .Files.Get "files/engine-setup.sh" | nindent 4 }}

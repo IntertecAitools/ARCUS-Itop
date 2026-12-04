@@ -37,6 +37,9 @@ FROM ${NGINX_IMAGE}
 RUN apk upgrade --no-cache
 # The image renders /etc/nginx/templates/*.template with envsubst at start.
 ENV BFF_UPSTREAM=http://bff:4000     APP_NAME=Intertec     PLATFORM_NAME=Servicedesk     COMPANY_NAME=Intertec     BRAND_MARK=intertec
+# security.txt (SEC-21). The mailbox must exist and be watched; renew the
+# expiry before it passes (docs/security/vulnerability-disclosure.md).
+ENV SECURITY_CONTACT=mailto:security@intertecsys.com     SECURITY_POLICY_URL=https://intertecsys.com/security/disclosure-policy     SECURITY_TXT_EXPIRES=2027-11-30T00:00:00.000Z
 COPY nginx/default.conf.template /etc/nginx/templates/default.conf.template
 COPY --from=build /app/dist /usr/share/nginx/html
 EXPOSE 80

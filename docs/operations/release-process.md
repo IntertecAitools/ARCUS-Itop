@@ -1,8 +1,10 @@
 # Release process: sandboxes first, production two weeks later (PAT-12)
 
 > Readiness item PAT-12. The gate: `deploy/release/release-gate.mjs`,
-> its register `deploy/release/register.json`, tests run in CI
-> (`.github/workflows/ci.yml`, "Release gate").
+> its register `deploy/release/register.json`, tested in CI
+> (`.github/workflows/ci.yml`, "Release gate"). It adds the sandbox step
+> to the release policy ([PAT-01](../policies/PAT-01-release-policy.md));
+> release notes follow [PAT-08](../policies/PAT-08-release-and-upgrade-notes.md).
 
 **The rule.** Every release runs on the customer sandboxes for **at least
 14 days** before it reaches production. Customers see and test what is

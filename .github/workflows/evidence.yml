@@ -1,0 +1,55 @@
+# CMP-10: the monthly control evidence pack (docs/compliance/CMP-10-continuous-evidence.md).
+# Runs the source security scans afresh, then collects what needs no access to
+# production: policy register, patch status, scan results, CI history, test
+# history. The access review and the backup report need production access and
+# are run by an operator (see the document).
+name: Evidence
+
+on:
+  schedule:
+    # 1st of each month, 04:00 UTC (08:00 GST).
+    - cron: "0 4 1 * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read # gh run list: CI history on main
+
+concurrency:
+  group: evidence
+  cancel-in-progress: false
+
+jobs:
+  evidence:
+    name: Collect the evidence pack
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the secret scan reads the whole history
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      # A failing scan is evidence too: record it and carry on.
+      - name: Security scans
+        id: scan
+        continue-on-error: true
+        run: bash security/scan-source.sh
+      - name: Collect
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          node security/evidence/collect-evidence.mjs --out evidence --reports security-reports --ci
+          echo "Scan step outcome: ${{ steps.scan.outcome }}" >> "evidence/$(date -u +%F)/INDEX.md"
+      - name: Date
+        id: date
+        run: echo "day=$(date -u +%F)" >> "$GITHUB_OUTPUT"
+      - name: Upload the pack
+        uses: actions/upload-artifact@v4
+        with:
+          name: evidence-${{ steps.date.outputs.day }}
+          path: evidence/
+          # GitHub keeps artifacts at most 90 days on this plan's default; the
+          # pack is copied to the evidence archive each month (see CMP-10).
+          retention-days: 90

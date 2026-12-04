@@ -2,8 +2,8 @@
 
 > **Status: DRAFT**, owner Product, approvers Product and Security lead.
 > Audience: customers. Code: `backend/src/platform/ai-notices/`. Linked
-> to the AI evaluation method (AI-09, `docs/ai/evaluation.md`, PR #93,
-> not merged yet) and the AI data statement (AI-08).
+> to the AI evaluation method (AI-09, [docs/ai/evaluation.md](../ai/evaluation.md))
+> and the AI data statement (AI-08).
 
 ## The commitment
 
