@@ -283,6 +283,8 @@ export class PortalService {
   async createRequest(
     caller: Caller,
     input: { title: string; description: string; serviceId?: number; subcategoryId?: number; urgency?: string },
+    /** Where it was raised, for the history: "the self-service portal" unless said. */
+    via = "the self-service portal",
   ): Promise<PortalTicketDetail> {
     if (caller.contactId <= 0 || caller.orgId <= 0) {
       throw new AppError("forbidden", "Your account is not linked to a person in an organisation, so it cannot raise requests.");
@@ -317,7 +319,7 @@ export class PortalService {
 
     const { object } = await this.objects.create("UserRequest", fields, {
       fields: "id",
-      comment: `Raised by ${caller.name} (${caller.login}) in the self-service portal`,
+      comment: `Raised by ${caller.name} (${caller.login}) in ${via}`,
       asService: true,
     });
     return this.getTicket(caller, object.id);
