@@ -16,6 +16,11 @@ Every test run, newest last. Entries are appended automatically by `.claude/hook
 Only documents came in from `main` (#89), so no local test run; CI re-runs on
 each push.
 
+Then #90 merged and #91, #92 and #93 conflicted again, on TEST_LOG only:
+merged `main` again, kept both sides (#91 8cc85e3f, #92 490b6fc1, #93
+320df7ac). Every open readiness PR adds its entry at the top of `## Sessions`,
+so each merge makes the others conflict there; resolved the same way each time.
+
 ### 2026-12-04 — CI on PRs #89 to #93
 
 | PR | Failure | Fix |
