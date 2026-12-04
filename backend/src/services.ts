@@ -126,6 +126,7 @@ import { FieldEncryptionService } from "./platform/field-encryption/field-encryp
 import { OrdersService } from "./platform/orders/orders.service.js";
 import { deskIssuer } from "./platform/orders/licence-issuer.js";
 import { EvaluationsService } from "./platform/evaluations/evaluations.service.js";
+import { AiNoticesService } from "./platform/ai-notices/ai-notices.service.js";
 
 /** No MFA, no single sign-on: what a Config without a sign-in policy (tests) means. */
 const PASSWORD_ONLY: SignInPolicy = {
@@ -238,6 +239,8 @@ export interface Services {
   orders: OrdersService;
   /** Thirty-day evaluation tenants with demo data (SAS-05). */
   evaluations: EvaluationsService;
+  /** AI model change notices and the evaluation behind each (AI-13). */
+  aiNotices: AiNoticesService;
 }
 
 export interface BuildServicesOptions {
@@ -577,6 +580,13 @@ export function buildServices(config: Config, options: BuildServicesOptions = {}
     // Replaced below, once the licence module (and its desk) is known.
     orders: undefined as unknown as OrdersService,
     evaluations: undefined as unknown as EvaluationsService,
+    aiNotices: new AiNoticesService({
+      store: documents,
+      minNoticeDays: product.aiNotices.minNoticeDays,
+      ...(rcaConfig.ai?.model ? { runningModel: rcaConfig.ai.model } : {}),
+      ...(mailer ? { mailer } : {}),
+      productName: config.publicName ?? "Servicedesk",
+    }),
   };
   wireUsage(services, options);
   const issuer = deskIssuer(services.licensing, services.licenceDesk);
