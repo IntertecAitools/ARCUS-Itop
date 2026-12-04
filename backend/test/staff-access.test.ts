@@ -141,6 +141,9 @@ describe("staff access routes", async () => {
     assert.equal((await call("GET", "/api/admin/ai-usage", root)).statusCode, 403);
     assert.equal((await call("GET", "/api/admin/staff-access", root)).statusCode, 200);
     assert.equal((await call("GET", "/api/admin/tenants", root)).statusCode, 200);
+    // Retention is the platform's own job; people's data still needs a grant.
+    assert.notEqual((await call("GET", "/api/admin/retention", root)).statusCode, 403);
+    assert.equal((await call("GET", "/api/admin/data-subjects?email=ann%40acme.test", root)).statusCode, 403);
   });
 
   it("is closed to customers' administrators", async () => {

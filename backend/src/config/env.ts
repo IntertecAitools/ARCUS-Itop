@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { DEFAULT_ITOP_TIMEZONE } from "../shared/itop-time.js";
 import type { TenancyConfig } from "../platform/tenancy/resolve.js";
 import { DEFAULT_AI_BUDGET, type AiBudgetConfig } from "../platform/ai-budget/ai-budget.js";
+import { retentionPolicyFromEnv, type RetentionPolicy } from "../platform/data-rights/retention.js";
 
 /**
  * Relative paths in .env resolve against the package root (the directory
@@ -146,6 +147,8 @@ export interface Config {
   rca?: RcaConfig;
   /** Token budgets and cost alerts for the AI features (platform/ai-budget). Defaults apply when absent. */
   aiBudget?: AiBudgetConfig;
+  /** Retention per record type (RETENTION_*); defaults when absent. docs/operations/data-retention.md */
+  retention?: RetentionPolicy;
   /** The licence module (platform/licensing). Absent: LICENSING=off, not loaded. */
   licensing?: LicensingConfig;
   auth: {
@@ -875,6 +878,7 @@ export function loadConfig(envFile = resolve(PACKAGE_ROOT, ".env")): Config {
     autoCloseIntervalMs: integer("AUTO_CLOSE_CHECK_MINUTES", 60, 0, 1_440) * 60_000,
     rca: rcaConfig(),
     aiBudget: aiBudgetConfig(),
+    retention: retentionPolicyFromEnv(),
     ...(licensingConfig() ? { licensing: licensingConfig()! } : {}),
     auth: {
       required: optional("AUTH_REQUIRED", "true").toLowerCase() !== "false",

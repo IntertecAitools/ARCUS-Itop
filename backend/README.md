@@ -429,7 +429,12 @@ Every step is logged (`staff_access_requested`, `_approved`, `_denied`,
 grant** (`staff_access_use`: grant id, tenant, login, method, route). Grants
 stay in `bff_staff_access_grants` and are never deleted. Only
 `PLATFORM_LOGINS` on the platform address (no tenant bound) can use these
-routes. Customers' own administrators are not affected.
+routes. Customers' own administrators are not affected. On the platform
+address itself an operator gets only the platform's routes
+(`PLATFORM_ROUTE_PREFIXES` in `platform/tenancy/resolve.ts`: sign-in, tenants,
+licence, staff access, the retention of the platform's own tables), never a
+customer's records unscoped; data-subject requests need a grant like any
+other customer data.
 
 `STAFF_ACCESS=open` (the default) keeps the earlier behaviour. Production
 should run `jit` once two operators are named; the AWS-side access

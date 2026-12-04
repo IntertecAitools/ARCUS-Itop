@@ -67,6 +67,9 @@ export const PLATFORM_ROUTE_PREFIXES = [
   "/api/licence",
   "/api/admin/tenants",
   "/api/admin/staff-access",
+  // Retention of the platform's own tables: rules and counts, no record content;
+  // the run needs the unscoped operator (data-rights.routes.ts).
+  "/api/admin/retention",
 ];
 
 /** Decides each request's tenant from its host name and its signed-in user. */

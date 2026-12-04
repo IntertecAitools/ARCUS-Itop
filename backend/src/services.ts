@@ -127,6 +127,11 @@ import { MfaService } from "./platform/auth/mfa.service.js";
 import { Sealer } from "./platform/auth/seal.js";
 import { MemorySignInAudit, MySqlSignInAudit, type SignInAudit } from "./platform/auth/sign-in-audit.js";
 import { SsoService } from "./platform/auth/sso.service.js";
+import { NoBffRecords, SqlBffRecords, type BffRecords } from "./platform/data-rights/bff-records.js";
+import { DEFAULT_RETENTION, RetentionService } from "./platform/data-rights/retention.js";
+import { SubjectRequestService } from "./platform/data-rights/subject-requests.js";
+import { CustomerExportService } from "./platform/data-rights/customer-export.js";
+import { ContractEndService } from "./platform/data-rights/contract-end.js";
 import type { SignInPolicy } from "./config/env.js";
 
 /** No MFA, no single sign-on: what a Config without a sign-in policy (tests) means. */
@@ -220,6 +225,16 @@ export interface Services {
   licenceUsage?: UsageService;
   /** The licence desk's register and signer, with the licence module. */
   licenceDesk?: LicenceDeskParts;
+  /** What the platform's own database holds about people and customers. */
+  bffRecords: BffRecords;
+  /** Retention per record type (BKP-12). */
+  retention: RetentionService;
+  /** Data subject requests: export, correct, anonymise (DPP-10). */
+  subjectRequests: SubjectRequestService;
+  /** A customer's full export in open formats (BKP-13). */
+  customerExport: CustomerExportService;
+  /** Contract-end deletion and its certificate (BKP-14). */
+  contractEnd: ContractEndService;
 }
 
 export interface BuildServicesOptions {
@@ -266,6 +281,8 @@ export interface BuildServicesOptions {
   aiClock?: () => Date;
   /** Licence tables for tests; otherwise in the BFF database, or memory. */
   licenceStore?: LicenceStore;
+  /** The platform's own records for the data-rights jobs, for tests. */
+  bffRecords?: BffRecords;
   /** The licence module's clock, for tests. */
   licenceClock?: () => Date;
   /** Agent and CI counts for the licence limits, for tests. */
@@ -467,6 +484,7 @@ export function buildServices(config: Config, options: BuildServicesOptions = {}
   );
   const passwordReset = new PasswordResetService(client, auth, resetTokens, sessions, mailer, reset);
 
+  const bffRecords = options.bffRecords ?? (stores?.pool ? new SqlBffRecords(stores.pool) : new NoBffRecords());
   const services: Services = {
     config,
     schema,
@@ -547,6 +565,11 @@ export function buildServices(config: Config, options: BuildServicesOptions = {}
     preferences:
       options.preferences ?? (stores?.pool ? new MySqlPreferencesStore(stores.pool) : new MemoryPreferencesStore()),
     ...licensingService(config, stores?.pool, options),
+    bffRecords,
+    retention: new RetentionService(client, bffRecords, config.retention ?? DEFAULT_RETENTION, () => new Date(), options.logger),
+    subjectRequests: new SubjectRequestService(client, bffRecords, sessions, mfaStore),
+    customerExport: new CustomerExportService(client, bffRecords),
+    contractEnd: new ContractEndService(client, bffRecords),
   };
   wireUsage(services, options);
   return services;
