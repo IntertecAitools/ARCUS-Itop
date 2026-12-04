@@ -29,6 +29,19 @@ branding:
   companyName: Intertec
   brandMark: intertec
 
+# --- Licence and agreement (INS-06) ----------------------------------------------
+# The install refuses to go ahead until the customer's authorised person has accepted the
+# End User Licence Agreement (the text is in the product, Settings > Licence, and in the
+# delivery pack). The acceptance is recorded with the installation (ConfigMap <release>-eula)
+# and again in the product when the licence key is installed.
+licence:
+  acceptEula: false               # REQUIRED: true
+  acceptedBy: ""                  # REQUIRED: name and e-mail of the person who accepted
+  # The licence module: enforce (a deployed installation's normal mode) or warn (records only).
+  mode: enforce
+  # Online activation address from your order; empty: activation by request and response file.
+  activationUrl: ""
+
 # --- Secrets -----------------------------------------------------------------------
 # Either name a Secret you manage (External Secrets, Sealed Secrets, Vault...) with the
 # keys below, or fill `secrets` and the chart makes one. Never commit real values.

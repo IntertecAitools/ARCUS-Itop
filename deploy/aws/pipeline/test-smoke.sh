@@ -44,4 +44,7 @@ if bash "$HERE/run-smoke.sh" >/dev/null; then fail "a major outage passed"; fi
 
 good; sed -i 's|^/ 200 text/html|/ 200 application/json|' "$T/answers"
 if bash "$HERE/run-smoke.sh" >/dev/null; then fail "a non-HTML front page passed"; fi
+# One component down but the service as a whole up: the release goes on.
+good; sed -i 's|{"overall":"operational"}|{"overall":"degraded","components":[{"status":"major_outage"}]}|' "$T/answers"
+bash "$HERE/run-smoke.sh" >/dev/null || fail "one component's outage stopped the release"
 echo "run-smoke: all tests passed"

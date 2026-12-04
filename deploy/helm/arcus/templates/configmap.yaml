@@ -26,6 +26,11 @@ data:
   SESSION_DB_PORT: {{ include "arcus.dbPort" . | quote }}
   SESSION_DB_NAME: {{ .Values.database.sessionDatabase | quote }}
   SESSION_DB_USER: {{ .Values.database.sessionUser | quote }}
+  # INS-06: the licence module (a deployed installation is licensed).
+  LICENSING: {{ .Values.licence.mode | quote }}
+  {{- with .Values.licence.activationUrl }}
+  LICENCE_ACTIVATION_URL: {{ . | quote }}
+  {{- end }}
   {{- range $k, $v := .Values.bff.env }}
   {{ $k }}: {{ $v | toString | quote }}
   {{- end }}
@@ -80,3 +85,16 @@ data:
     {{- .Files.Get "files/restore.sh" | nindent 4 }}
   engine-setup.sh: |
     {{- .Files.Get "files/engine-setup.sh" | nindent 4 }}
+---
+# INS-06: who accepted the End User Licence Agreement for this installation, and which version.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "arcus.component" (dict "root" . "name" "eula") }}
+  labels:
+    {{- include "arcus.labels" (dict "root" . "name" "eula") | nindent 4 }}
+data:
+  acceptedBy: {{ .Values.licence.acceptedBy | quote }}
+  agreementVersion: "eula-2026-11-19"
+  chartVersion: {{ .Chart.Version | quote }}
+  appVersion: {{ .Chart.AppVersion | quote }}

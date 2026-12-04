@@ -41,7 +41,7 @@ run_once() {
     check "web app" / text/html || bad=1
     check "sign-in options" /api/auth/options application/json || bad=1
     check "status" /api/status application/json || bad=1
-    if [ "$bad" = 0 ] && grep -qiE '"(overall|status)" *: *"major' "$TMP/body"; then
+    if [ "$bad" = 0 ] && grep -qE '"overall" *: *"major_outage"' "$TMP/body"; then
         echo "FAIL status: the status page reports a major outage"
         bad=1
     fi

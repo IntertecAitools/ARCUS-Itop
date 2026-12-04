@@ -3,17 +3,23 @@
 #
 # Today staff reach the server through Session Manager with their own IAM
 # rights. With this on:
-#   - a role, <project>-server-jit, is the only way in for people: it can be
-#     assumed only with MFA, for at most server_jit_max_minutes, by the
-#     principals in server_jit_principals, and only while it carries an
-#     approval (the session tag ApprovedTicket, set by the approver's
-#     script deploy/aws/scripts/grant-server-access.ps1);
+#   - a role, <project>-server-jit, opens recorded sessions. Only the people
+#     in server_jit_principals are eligible, only with MFA, and only while a
+#     SECOND person has approved: the approver runs
+#     deploy/aws/scripts/server-access.ps1 -Grant, which gives the requester
+#     a policy allowing this role for one ticket until a set time (at most
+#     8 hours). The role trusts the account (not the people directly), so
+#     without that grant nobody can assume it. The requester then connects
+#     with server-access.ps1 -Connect (the session is named after the ticket);
 #   - it may start sessions on the production server only, and only with our
 #     own session document, which records every session (input and output) to
 #     CloudWatch Logs, encrypted with our KMS key, kept server_jit_log_days;
 #   - an alarm emails the notify list whenever a session starts.
 # The account-wide Session Manager preferences are not touched (shared
-# account): the document is ours, and the role must use it.
+# account): the document is ours, and the role must use it. Staff who still
+# hold ssm:StartSession through their own IAM rights bypass this: the account
+# administrator removes that right for this server when SEC-20 goes live
+# (docs/policies/SEC-20-server-access.md, "Going live").
 # Procedure and quarterly review: docs/policies/SEC-20-server-access.md.
 
 variable "server_jit_access_enabled" {
@@ -21,7 +27,8 @@ variable "server_jit_access_enabled" {
   default = false
 }
 
-# IAM principal ARNs (users or SSO permission-set roles) who may request access.
+# IAM user or role ARNs (not SSO: the approver cannot add a policy to an
+# Identity Center role) who may be granted access. Empty: nobody.
 variable "server_jit_principals" {
   type    = list(string)
   default = []
@@ -98,7 +105,7 @@ resource "aws_ssm_document" "session" {
       idleSessionTimeout          = "20"
       maxSessionDuration          = tostring(var.server_jit_max_minutes)
       runAsEnabled                = false
-      shellProfile                = { linux = "cd ~ && echo \"Recorded session (SEC-20). Ticket: $${ARCUS_TICKET:-see the approval}\"" }
+      shellProfile                = { linux = "cd ~ && echo 'Recorded session (SEC-20): everything typed and shown here is kept.'" }
     }
   })
 }
@@ -111,14 +118,17 @@ resource "aws_iam_role" "server_jit" {
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
     Statement = [{
-      Effect    = "Allow"
-      Principal = { AWS = length(var.server_jit_principals) > 0 ? var.server_jit_principals : ["arn:aws:iam::${local.account}:root"] }
+      Effect = "Allow"
+      # The account, so the caller also needs an identity policy allowing
+      # this role: the approver's time-limited grant is that policy.
+      Principal = { AWS = "arn:aws:iam::${local.account}:root" }
       Action    = ["sts:AssumeRole", "sts:TagSession"]
       Condition = {
-        Bool                        = { "aws:MultiFactorAuthPresent" = "true" }
-        NumericLessThan             = { "aws:MultiFactorAuthAge" = "3600" }
-        StringLike                  = { "aws:RequestTag/ApprovedTicket" = "?*" }
-        "ForAllValues:StringEquals" = { "sts:TransitiveTagKeys" = ["ApprovedTicket"] }
+        Bool            = { "aws:MultiFactorAuthPresent" = "true" }
+        NumericLessThan = { "aws:MultiFactorAuthAge" = "3600" }
+        # Only the eligible people (an impossible ARN when the list is empty).
+        ArnLike    = { "aws:PrincipalArn" = length(var.server_jit_principals) > 0 ? var.server_jit_principals : ["arn:aws:iam::${local.account}:user/nobody-is-eligible"] }
+        StringLike = { "aws:RequestTag/ApprovedTicket" = "?*" }
       }
     }]
   })
@@ -142,10 +152,11 @@ resource "aws_iam_role_policy" "server_jit" {
         Condition = { BoolIfExists = { "ssm:SessionDocumentAccessCheck" = "true" } }
       },
       {
-        Sid      = "OwnSessions"
-        Effect   = "Allow"
-        Action   = ["ssm:TerminateSession", "ssm:ResumeSession"]
-        Resource = "arn:aws:ssm:*:*:session/$${aws:userid}-*"
+        Sid       = "OwnSessions"
+        Effect    = "Allow"
+        Action    = ["ssm:TerminateSession", "ssm:ResumeSession"]
+        Resource  = "arn:aws:ssm:*:*:session/*"
+        Condition = { StringLike = { "ssm:resourceTag/aws:ssmmessages:session-id" = ["$${aws:userid}"] } }
       },
       {
         Sid      = "SeeTheServer"
@@ -210,8 +221,9 @@ resource "aws_cloudwatch_event_target" "session_started" {
   rule  = aws_cloudwatch_event_rule.session_started[0].name
   arn   = aws_sns_topic.notify.arn
   input_transformer {
-    input_paths    = { who = "$.detail.userIdentity.arn", at = "$.time", tag = "$.detail.userIdentity.sessionContext.sessionIssuer.userName" }
-    input_template = "\"Server session started at <at> by <who> (<tag>). Check the ticket and the recording in /${var.project}/server-sessions.\""
+    # who = .../assumed-role/<project>-server-jit/<requester>-<ticket>
+    input_paths    = { who = "$.detail.userIdentity.arn", at = "$.time" }
+    input_template = "\"Server session started at <at> by <who>. Check it against the ticket and review the recording in /${var.project}/server-sessions.\""
   }
 }
 
@@ -221,4 +233,8 @@ output "server_jit_role_arn" {
 
 output "server_session_document" {
   value = var.server_jit_access_enabled ? aws_ssm_document.session[0].name : null
+}
+
+output "server_jit_principals" {
+  value = var.server_jit_access_enabled ? var.server_jit_principals : null
 }

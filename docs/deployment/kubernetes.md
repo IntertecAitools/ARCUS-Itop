@@ -51,6 +51,9 @@ Every container has requests and limits. Only `web` accepts traffic from outside
    ```yaml
    publicUrl: https://helpdesk.example.com
    existingSecret: arcus-secrets
+   licence:
+     acceptEula: true                                   # see "Licence" below
+     acceptedBy: "Name Surname <name@example.com>"
    global:
      imageRegistry: registry.example.com/arcus/
    web:
@@ -89,6 +92,17 @@ Every container has requests and limits. Only `web` accepts traffic from outside
    ```
 
 5. Sign in at the public address as the administrator (`engine.config.adminUser`, password `engine-admin-password`) and change that password.
+
+## Licence
+
+The chart refuses to install until the End User Licence Agreement has been accepted. The customer's authorised person reads it (it is in the delivery pack and in the product under Settings > Licence), then you set:
+
+- `licence.acceptEula: true`
+- `licence.acceptedBy`: that person's name and e-mail.
+
+The acceptance is kept with the installation in the ConfigMap `<release>-eula` (who, which agreement version, which chart and app version). The product asks again, in its own screen, when the licence key is installed. `licence.mode` is `enforce` (default) or `warn`; `licence.activationUrl` is the online activation address from your order (empty: activate with a request and response file).
+
+The chart also checks your values against `values.schema.json`: an unknown or misspelt key (for example `bff.replicas` instead of `bff.replicaCount`) stops the install with a message naming it, instead of being silently ignored.
 
 ## Example values files
 

@@ -32,13 +32,13 @@ resource "aws_cloudfront_distribution" "app" {
 
   origin {
     origin_id = "server"
-    # DPP-06: with origin_tls_domain, HTTPS to the server's own name (its certificate); else HTTP to 8088.
-    domain_name = local.origin_tls ? var.origin_tls_domain : aws_instance.server.public_dns
+    # DPP-06: with origin_tls_active, HTTPS to the server's own name (its certificate); else HTTP to 8088.
+    domain_name = local.origin_https ? var.origin_tls_domain : aws_instance.server.public_dns
 
     custom_origin_config {
       http_port                = 8088
       https_port               = 443
-      origin_protocol_policy   = local.origin_tls ? "https-only" : "http-only"
+      origin_protocol_policy   = local.origin_https ? "https-only" : "http-only"
       origin_ssl_protocols     = ["TLSv1.2"]
       origin_read_timeout      = 60
       origin_keepalive_timeout = 5

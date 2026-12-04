@@ -11,9 +11,17 @@
 #                                first (logs only), then "block".
 #   certificate_arn + cdn_aliases  the custom domain's ACM certificate (us-east-1)
 #                                with minimum protocol TLSv1.2_2021 (no TLS 1.0/1.1).
-#   origin_tls_domain            CloudFront reaches the server over HTTPS on 443,
-#                                TLS 1.2, at this name (a DNS record for the server
-#                                and a certificate on it: docs/operations/runbooks/certificate-renewal.md).
+#   origin_tls_domain + origin_tls_zone_id   TLS from CloudFront to the server, in
+#                                four steps so the site never goes down
+#                                (docs/operations/runbooks/certificate-renewal.md, "Origin TLS"):
+#                                1. apply: a DNS record for the server in the zone, the
+#                                   server's right to answer certbot's DNS challenge, 443
+#                                   open to CloudFront;
+#                                2. run deploy/aws/server/origin-tls/setup-origin-tls.sh on
+#                                   the server (nginx on 443, TLS 1.2/1.3, certificate
+#                                   renewed by certbot);
+#                                3. origin_tls_active = true, apply: CloudFront uses HTTPS;
+#                                4. origin_tls_close_http = true, apply: 8088 closed.
 #
 # WAF costs about USD 5 per web ACL, USD 1 per rule group and USD 0.60 per
 # million requests a month, plus logs: ask the account owner before enabling.
@@ -66,10 +74,42 @@ variable "origin_tls_domain" {
   default = ""
 }
 
+# The Route 53 hosted zone (ID) the origin name is in: the record is made there
+# and certbot proves the name with a TXT record in it.
+variable "origin_tls_zone_id" {
+  type    = string
+  default = ""
+  validation {
+    condition     = var.origin_tls_zone_id != "" || var.origin_tls_domain == ""
+    error_message = "origin_tls_domain needs origin_tls_zone_id."
+  }
+}
+
+# Step 3: CloudFront connects over HTTPS (only after setup-origin-tls.sh passed).
+variable "origin_tls_active" {
+  type    = bool
+  default = false
+  validation {
+    condition     = !var.origin_tls_active || var.origin_tls_domain != ""
+    error_message = "origin_tls_active needs origin_tls_domain."
+  }
+}
+
+# Step 4: close port 8088 (only after CloudFront has served over HTTPS).
+variable "origin_tls_close_http" {
+  type    = bool
+  default = false
+  validation {
+    condition     = !var.origin_tls_close_http || var.origin_tls_active
+    error_message = "origin_tls_close_http needs origin_tls_active."
+  }
+}
+
 locals {
   waf           = var.waf_enabled ? 1 : 0
   custom_cert   = var.certificate_arn != "" && length(var.cdn_aliases) > 0
   origin_tls    = var.origin_tls_domain != ""
+  origin_https  = local.origin_tls && var.origin_tls_active
   waf_action    = var.waf_mode == "block" ? "block" : "count"
   login_matches = ["/api/auth/login", "/api/auth/forgot-password", "/api/auth/reset-password", "/api/auth/mfa/verify"]
 }
@@ -270,4 +310,46 @@ resource "aws_cloudwatch_metric_alarm" "waf_blocked" {
   treat_missing_data  = "notBreaching"
   # The notify topic is in var.region; the alarm can use it only in the same region.
   alarm_actions = var.region == "us-east-1" ? [aws_sns_topic.notify.arn] : []
+}
+
+# --- Origin TLS, step 1: the server's name, and certbot's DNS challenge.
+
+resource "aws_route53_record" "origin" {
+  count   = local.origin_tls ? 1 : 0
+  zone_id = var.origin_tls_zone_id
+  name    = var.origin_tls_domain
+  type    = "A"
+  ttl     = 60
+  # Changes after a stop/start: terraform apply updates it, like CloudFront.
+  records = [aws_instance.server.public_ip]
+}
+
+resource "aws_iam_role_policy" "server_certbot" {
+  count = local.origin_tls ? 1 : 0
+  name  = "${var.project}-server-certbot"
+  role  = aws_iam_role.server.id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid      = "FindTheZone"
+        Effect   = "Allow"
+        Action   = ["route53:ListHostedZones", "route53:GetChange"]
+        Resource = "*"
+      },
+      {
+        # TXT records for _acme-challenge.<name> only.
+        Sid      = "AnswerTheChallenge"
+        Effect   = "Allow"
+        Action   = ["route53:ChangeResourceRecordSets"]
+        Resource = "arn:aws:route53:::hostedzone/${var.origin_tls_zone_id}"
+        Condition = {
+          "ForAllValues:StringEquals" = {
+            "route53:ChangeResourceRecordSetsNormalizedRecordNames" = ["_acme-challenge.${lower(trimsuffix(var.origin_tls_domain, "."))}"]
+            "route53:ChangeResourceRecordSetsRecordTypes"           = ["TXT"]
+          }
+        }
+      },
+    ]
+  })
 }

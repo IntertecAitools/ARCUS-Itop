@@ -29,4 +29,13 @@
 {{- if and (gt $engineMax 1) (ne .Values.engine.persistence.accessMode "ReadWriteMany") (not .Values.engine.persistence.existingClaim) -}}
 {{- fail "engine: more than one replica needs engine.persistence.accessMode ReadWriteMany (the pods share one volume)" -}}
 {{- end -}}
+{{- if not .Values.licence.acceptEula -}}
+{{- fail "licence.acceptEula must be true: the End User Licence Agreement has to be accepted before installing (docs/deployment/kubernetes.md, Licence)" -}}
+{{- end -}}
+{{- if lt (len (trim .Values.licence.acceptedBy)) 3 -}}
+{{- fail "licence.acceptedBy is required: the name and e-mail of the person who accepted the agreement" -}}
+{{- end -}}
+{{- if not (has .Values.licence.mode (list "enforce" "warn")) -}}
+{{- fail "licence.mode must be enforce or warn" -}}
+{{- end -}}
 {{- end -}}

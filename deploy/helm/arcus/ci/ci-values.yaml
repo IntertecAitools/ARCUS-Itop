@@ -9,3 +9,6 @@ secrets:
   engineDbPassword: ci-placeholder
   engineAdminPassword: ci-placeholder
   databaseRootPassword: ci-placeholder
+licence:
+  acceptEula: true
+  acceptedBy: CI placeholder <ci@example.com>

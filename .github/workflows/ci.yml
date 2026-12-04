@@ -298,7 +298,13 @@ jobs:
           shellcheck deploy/aws/server/monitoring/*.sh
           # Operator tools: diagnostic bundle, capacity report, status page file.
           shellcheck ops/diag/*.sh ops/capacity/*.sh ops/status/*.sh
-          shellcheck -S warning deploy/aws/server/*.sh deploy/aws/pipeline/*.sh
+          shellcheck -S warning deploy/aws/server/*.sh deploy/aws/pipeline/*.sh deploy/aws/server/origin-tls/*.sh
+          # PAT-05 smoke test (stubbed curl) and the origin TLS config (DPP-06, dry run).
+          bash deploy/aws/pipeline/test-smoke.sh
+          out=$(mktemp -d)
+          ORIGIN_DOMAIN=origin.ci.example CERT_EMAIL=ci@example.com DRY_RUN=1 OUT_DIR="$out" bash deploy/aws/server/origin-tls/setup-origin-tls.sh
+          grep -q "ssl_protocols       TLSv1.2 TLSv1.3;" "$out/arcus-origin-tls.conf"
+          if ORIGIN_DOMAIN='x;y' CERT_EMAIL=a DRY_RUN=1 OUT_DIR="$out" bash deploy/aws/server/origin-tls/setup-origin-tls.sh; then echo "::error::bad host name accepted"; exit 1; fi
           # The backup and MySQL scripts are bind-mounted and run as they are.
           for f in docker/itop-prod/*.sh docker/backup/*.sh docker/mysql-init/*.sh deploy/aws/server/monitoring/*.sh ops/diag/*.sh ops/capacity/*.sh ops/status/*.sh; do
             test -x "$f" || { echo "::error file=$f::not executable (git update-index --chmod=+x $f)"; exit 1; }
@@ -384,6 +390,11 @@ jobs:
           expect_fail "run every scheduled job twice" -f $CHART/ci/ci-values.yaml --set worker.autoscaling.maxReplicas=2
           expect_fail "needs engine.persistence.accessMode ReadWriteMany" -f $CHART/ci/ci-values.yaml --set engine.replicaCount=2
           expect_fail "database.external.host is required" -f $CHART/ci/ci-values.yaml --set database.bundled=false
+          expect_fail "licence.acceptEula must be true" -f $CHART/ci/ci-values.yaml --set licence.acceptEula=false
+          expect_fail "licence.acceptedBy is required" -f $CHART/ci/ci-values.yaml --set licence.acceptedBy=
+          expect_fail "licence.mode" -f $CHART/ci/ci-values.yaml --set licence.mode=off
+          # values.schema.json refuses unknown keys (a typo fails instead of being ignored)
+          expect_fail "additional properties 'replicas' not allowed" -f $CHART/ci/ci-values.yaml --set bff.replicas=3
       - name: GitOps examples and operator manifests
         run: |
           kubeconform -strict -summary \
