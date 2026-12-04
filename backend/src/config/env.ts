@@ -78,6 +78,11 @@ export interface Config {
     version: string;
     timeoutMs: number;
     retries: number;
+    /**
+     * Most iTop calls in flight at once (ITOP_MAX_CONCURRENCY); the rest wait
+     * in the BFF (itop/call-gate.ts). 0 or absent: no cap.
+     */
+    maxConcurrency?: number;
     defaultComment: string;
     /**
      * iTop's `timezone` (config-itop.php). iTop writes datetimes as wall-clock
@@ -514,6 +519,8 @@ export type SessionStoreConfig =
       user: string;
       password: string;
       database: string;
+      /** Connections the BFF keeps to this database (SESSION_DB_POOL_SIZE). */
+      poolSize?: number;
       /** Encrypts what a session holds (it carries the user's iTop password). */
       secret: string;
     };
@@ -588,6 +595,7 @@ function sessionStoreConfig(): SessionStoreConfig {
     user: required("SESSION_DB_USER"),
     password: optional("SESSION_DB_PASSWORD", ""),
     database: optional("SESSION_DB_NAME", "arcus_bff"),
+    poolSize: integer("SESSION_DB_POOL_SIZE", 10, 1, 200),
     secret,
   };
 }
@@ -787,6 +795,7 @@ export function loadConfig(envFile = resolve(PACKAGE_ROOT, ".env")): Config {
       version,
       timeoutMs: integer("ITOP_TIMEOUT_MS", 30_000, 1_000, 600_000),
       retries: integer("ITOP_RETRIES", 2, 0, 10),
+      maxConcurrency: integer("ITOP_MAX_CONCURRENCY", 0, 0, 1_000),
       // Lands in iTop's change log on every write, so it is read by humans
       // auditing history inside iTop itself.
       defaultComment: optional("ITOP_DEFAULT_COMMENT", "via intertec-backend"),

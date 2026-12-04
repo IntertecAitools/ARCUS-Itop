@@ -4,6 +4,27 @@ Every test run, newest last. Entries are appended automatically by `.claude/hook
 
 ## Sessions
 
+### 2026-12-03/04 — Performance readiness (PRF-01, 02, 03, 05, 12): load, soak, large history, database tuning
+
+Branch `claude/readiness-performance-bb6b91`. Docker Desktop was down on 2026-12-03 (C: had ~200 MB free; Docker's disk image is on C:) and not running on 2026-12-04, and the laptop had 1–3 GB of free memory and 80–100 % CPU from other sessions. So **nothing ran against the real engine**: load and soak ran against the real BFF with a stand-in engine (`backend/scripts/load/fake-itop.mjs`, a queue model of 4 cores × 70 ms), and the large-history generator ran on a scratch MySQL 8.0.46 instance (data on D:, port 3399) with tables shaped like the engine's. Details and numbers: `docs/performance-load-test.md`, `docs/performance-db-tuning.md`.
+
+| Check | Result |
+|---|---|
+| Backend typecheck | passed |
+| Backend unit tests (`npm test`) | passed, 1021/1021 (new: `test/call-gate.test.ts`, 5 tests: cap, order, a throwing job frees its slot, a queued caller's abort, the iTop client held to 3 calls in flight) |
+| `perf-history.mjs` on a 3-ticket / 2-CI schema (30 tickets, 6 CIs) | right ids, refs `R-H<id>`, dates moved back, old copies closed, CI links and history follow the new ids, no orphan rows; a second run with the same numbers added nothing |
+| `perf-history.mjs` scale run, 20,000 → 400,000 tickets, 2,000 → 20,000 CIs | 3 min 55 s (~1,700 tickets/s with links and history) |
+| Index experiment at 400,000 tickets | 7-day window 2.7–3.4 s → 5 ms with an index on `ticket.start_date`; 90-day 0.65 → 0.045 s; open queue 0.8 → 0.22 s with an index on `ticket_request.status` |
+| `ops/perf/db-review.sql` on the scratch instance | all 11 sections run, no errors |
+| Fan-out of every screen (BFF → engine calls, `docs/performance-data/2026-12-03-fanout.csv`) | home screen 23 (dashboard 19), other screens 1–4, sign-in 5 |
+| Load, Small tier, 15 min (`docs/performance-data/2026-12-04-load-small-model`) | 70 users, 10.2 calls/s, 6,746 calls, 0 errors except the CSV export (stand-in has no export script); p50 reads 375 ms; p95 reads 2.64 s, dashboard 4.28 s (targets missed); BFF 260–360 MB |
+| Load, Small tier, 6 min, engine never queueing (`…-unconstrained-engine`) | p95 still 1–4 s; `/health` p95 1.03 s while the machine was at 80–100 % CPU and the BFF at 25–75 % of a core: the tail on this laptop is CPU starvation, not the BFF |
+| Soak, 1 h (`…-soak-1h-model`) | SOAK_RESULT |
+
+Bugs found and fixed in the test tools on the way (not in the product): the load mix sent incident statuses the API does not have (`assigned`; it takes `open, in_progress, pending`); the stand-in answered approval schemes with unparseable data (now none), and built every 2,000-row page anew, which made it the bottleneck (served 22–25 calls/s while showing 4/4 busy); answers are now cached. Two runs died when Windows ran out of commit memory (`0xC0000017` on fork), so the runner now writes its report every interval and stops cleanly on SIGTERM.
+
+Not covered: anything against the real engine and MySQL (Small run with the 50,000-ticket data, 24 h soak, 2,000,000-ticket history and screen times, the `arcus-perf-indexes` extension through the engine's setup, `ITOP_MAX_CONCURRENCY` under load); Medium and Large tiers (need a staging server per tier).
+
 ### 2026-11-30 — Agent search by full name; two more bugs found behind it
 
 Bug: in the Assign dialog, typing an agent's full name found nobody. The search put the whole term in one `LIKE` per attribute, and no single attribute holds "first last". Since 97eee164 (2026-11-05). Fix: `searchCondition` in `backend/src/itop/oql.ts`: every word must match at least one attribute (AND of ORs, at most 8 words, each escaped as before). It is used by the team-members picker and by `buildOql`, so every picker and list search now handles several words. One word gives the same query as before.
