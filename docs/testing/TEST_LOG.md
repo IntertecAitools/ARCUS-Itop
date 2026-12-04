@@ -4,6 +4,34 @@ Every test run, newest last. Entries are appended automatically by `.claude/hook
 
 ## Sessions
 
+### 2026-12-04 (later) — PR #91 security scan: dompurify CVE-2026-144292
+
+CI "Security scans" failed on PR #91 (dependencies only; semgrep, IaC and secrets clean): `dompurify` 3.4.17 (HIGH, CVE-2026-144292, fixed in 3.5.0), an optional dependency of `jspdf` in `frontend/package-lock.json`. Not caused by this PR's code; any branch from current main hits it.
+
+| What ran | Result |
+|---|---|
+| `npm update dompurify --package-lock-only` | rewrote unrelated bundled entries (Windows npm), so discarded; the `dompurify` entry alone was changed by hand to 3.5.1 (npm's own pick, inside `jspdf`'s `^3.3.1`), integrity checked against `npm view dompurify@3.5.1 dist.integrity` |
+| `npm ls dompurify --package-lock-only` | ✅ `jspdf@4.2.1 -> dompurify@3.5.1` |
+
+Not run locally: the Trivy scan (no scanner on this machine) and the frontend tests with the new version installed; CI runs both on the push.
+
+### 2026-12-04 — DR, backup and data exit (BKP-03, BKP-10, BKP-12, BKP-13, BKP-14, HA-11, DPP-10)
+
+Branch `claude/readiness-dr-backup-1c8b18`. New `backend/src/platform/data-rights/` (retention, a person's data, full customer export, contract-end deletion and certificate), `npm run data`, admin routes under `/api/admin/retention` and `/api/admin/data-subjects`; Terraform for an Object Lock vault (off by default); a clean-server restore script; seven operations documents. The hook did not record these runs (several ran in the background), so they are listed here.
+
+| What ran | Result |
+|---|---|
+| `terraform fmt -check` on `backup-vault.tf` | ✅ |
+| `terraform init -backend=false` (provider from another worktree's cache, no download) + `terraform validate` | ✅ "The configuration is valid." Not planned or applied: no AWS change |
+| `bash -n deploy/dr/restore-clean.sh` | ✅ syntax only (no shellcheck on this machine; not run: needs Docker and S3) |
+| Backend typecheck, build | ✅ no errors; `dist/cli/data.js` built |
+| New `backend/test/data-rights.test.ts` | ✅ 28/28: retention settings and refusals, dry run vs apply, closed-ticket count only; SQL store (missing table = empty, no secrets exported, dry run counts only, pseudonymised audit, tenant row last); person find (quoted OQL), export without passwords, correction field list, erasure confirm, dry run, accounts disabled and renamed, sessions and MFA removed; export paging (501 tickets), org filter on every query, attachments decoded under safe names, manifest checksums, CSV formula defusing, empty org list matches nothing; contract-end order, confirmation, recount, certificate checksum, incomplete run; the four routes |
+| Backend unit tests, full (twice: before and after the last doc and config edits) | ✅ 1053/1053 both times, 0 failed |
+
+Bugs found and fixed while testing (before the commit): the test fake answered `SELECT UserRequest` as `SELECT User` (test only); retention called an optional logger method directly (typecheck).
+
+Not covered: **nothing ran against a live install** (C: nearly full, Docker unavailable): the export, deletion, erasure and retention against the local iTop, and a real restore drill with `restore-clean.sh`. Before relying on them: run `npm run data -- export --all` and `delete-plan` against the local iTop, an erasure dry run on a test person, and one restore drill, and record them here. The OQL assumptions to confirm there: `User.org_id`, `Attachment.item_org_id`, `close_date` on `Ticket`, `output_fields: "*+"` on abstract classes, and `core/delete` with an OQL key.
+
 ### 2026-12-04 — Readiness policy drafts (wave 1) and the portal privacy page
 
 Draft policies under `docs/policies/` (DPP-01/03/04/13/15, AI-08, CMP-09, PAT-03, LIC-16, LEG-03/05, SUP-01/07), a licence inventory script (`security/licence-inventory.mjs`), and a public `/privacy` page (privacy and cookie notice, marked draft) linked from the portal footer and the sign-in screens.
