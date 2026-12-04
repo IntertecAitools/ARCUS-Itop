@@ -166,6 +166,10 @@ export class TenantScopedClient {
     if (found.length === 0) throw new ScopeRefusal("ApprovalScheme", "is not one of your organisations'");
   }
 
+  laneStats(): ReturnType<ItopClient["laneStats"]> {
+    return this.inner.laneStats();
+  }
+
   checkCredentials(): Promise<boolean> {
     return this.inner.checkCredentials();
   }

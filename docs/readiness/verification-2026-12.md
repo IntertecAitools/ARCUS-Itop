@@ -1,6 +1,6 @@
 # Readiness tracker: are the Done tasks really done? (December 2026)
 
-Checked on 2026-12-04 against `main` at `90ec4d36` (PRs up to #99 merged). Source: the tracker *Arcus Readiness Tracker 2026-12-04.xlsx*, sheet *Tracker*, every row with Status = Done (130 rows), judged against the requirement and its *How to verify* column in *Arcus Readiness Status 2026-11-23.xlsx*. The tracker itself was not edited. The same table is in [`verification-2026-12.csv`](verification-2026-12.csv).
+Checked on 2026-12-04 against `main` at `90ec4d36` (PRs up to #99 merged; PR #101, performance leftovers, merged afterwards and does not change these rows). Source: the tracker *Arcus Readiness Tracker 2026-12-04.xlsx*, sheet *Tracker*, every row with Status = Done (130 rows), judged against the requirement and its *How to verify* column in *Arcus Readiness Status 2026-11-23.xlsx*. The tracker itself was not edited. The same table is in [`verification-2026-12.csv`](verification-2026-12.csv).
 
 ## Verdicts
 

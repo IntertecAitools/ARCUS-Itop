@@ -1,0 +1,40 @@
+import { timingSafeEqual } from "node:crypto";
+import type { FastifyInstance, FastifyRequest } from "fastify";
+
+import { AppError } from "../../core/errors.js";
+import type { EventIntakeService } from "./events.service.js";
+import { parseEvents } from "./events.service.js";
+
+/** The ingest path: answered without a session (auth.routes.ts PUBLIC_PATHS), with the token instead. */
+export const EVENTS_INGEST_PATH = "/api/events/ingest";
+
+function tokenMatches(request: FastifyRequest, token: string): boolean {
+  const header = request.headers.authorization ?? "";
+  const given = /^Bearer\s+(.+)$/i.exec(header)?.[1]?.trim() ?? String(request.headers["x-events-token"] ?? "");
+  const a = Buffer.from(given);
+  const b = Buffer.from(token);
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
+/**
+ * POST /api/events/ingest: monitoring tools send alerts here (ARC-17).
+ * Answers 202 once the events are in the durable queue, 429 with Retry-After
+ * when the queue is full. GET /api/admin/events: the queue's state, for
+ * administrators.
+ */
+export function registerEventRoutes(app: FastifyInstance, events: EventIntakeService, options: { worker?: boolean } = {}): void {
+  app.post(EVENTS_INGEST_PATH, async (request, reply) => {
+    if (!tokenMatches(request, events.config.token)) throw new AppError("unauthorized", "A valid event token is required.");
+    const result = await events.accept(parseEvents(request.body));
+    reply.code(202);
+    return result;
+  });
+
+  app.get("/api/admin/events", async () => events.stats());
+
+  app.addHook("onReady", async () => {
+    await events.ready();
+    if (options.worker !== false) events.start();
+  });
+  app.addHook("onClose", async () => events.stop());
+}

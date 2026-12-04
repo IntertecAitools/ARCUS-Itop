@@ -24,6 +24,16 @@ real stack (engine + MySQL in Docker) did not run, and:
 | PRF-03 soak | Script and procedure. **1-hour soak** against the real BFF with the stand-in engine: BFF memory and error trend | 24 h against staging, real engine |
 | PRF-05 large history | Generator (`backend/scripts/perf-history.mjs`) **run to 400,000 tickets / 20,000 CIs** on engine-shaped tables in a scratch MySQL; index findings | Run on a real perf engine to 2,000,000 / 100,000 and time the screens (`perf-measure.mjs`) |
 
+### Follow-up items (2026-12-04, later)
+
+| Task | Where |
+| --- | --- |
+| PRF-04 stress test, breaking point per tier | [performance-stress.md](performance-stress.md) |
+| PRF-06 reporting on its own pool / read replica | [performance-reporting.md](performance-reporting.md) |
+| ARC-17 / PRF-08 event intake through a durable queue | [performance-events.md](performance-events.md) |
+| PRF-09 autoscaling test (not run: no cluster) | [performance-autoscaling.md](performance-autoscaling.md) |
+| PRF-10 regression gate in CI | [performance-regression-gate.md](performance-regression-gate.md) |
+
 ## 1. The tools
 
 | File | What it does |

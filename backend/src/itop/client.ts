@@ -3,7 +3,8 @@ import type { Config } from "../config/env.js";
 import { ItopCode, itopCodeToErrorCode, looksLikeAmbiguous, looksLikeNotFound } from "./codes.js";
 import { CallGate } from "./call-gate.js";
 import { cleanMessage } from "./normalize.js";
-import { currentCaller, serviceAccountBound, type ItopCredentials } from "../core/request-context.js";
+import { currentCaller, currentLane, serviceAccountBound, type ItopCredentials } from "../core/request-context.js";
+import { LANES, type Lane } from "./lanes.js";
 import type { ItopResult, ItopVerb } from "./types.js";
 
 /**
@@ -23,6 +24,12 @@ const IDEMPOTENT_VERBS: ReadonlySet<string> = new Set<ItopVerb>([
  * the request or URL is wrong, so neither improves on retry.
  */
 const RETRIABLE_STATUSES: ReadonlySet<number> = new Set([408, 429, 502, 503, 504]);
+
+/** Calls in flight and waiting, per lane (GET /health/lanes). */
+export type LaneStats = Record<Lane, { active: number; queued: number; max: number; engine: "primary" | "reporting" }>;
+
+/** Scripts that only read: allowed on the reporting engine. */
+const READ_ONLY_SCRIPTS: ReadonlySet<string> = new Set(["webservices/export-v2.php", "webservices/export.php"]);
 
 export interface CallOptions {
   /** Overrides the retry budget for this call. */
@@ -69,13 +76,50 @@ export class ItopClient {
   private readonly cfg: Config["itop"];
   private readonly log: Logger;
   private readonly authRequired: boolean;
-  private readonly gate: CallGate;
+  /** One gate per lane (itop/lanes.ts): a full reporting lane never holds an agent's call. */
+  private readonly gates: Record<Lane, CallGate>;
+  private readonly caps: Record<Lane, number>;
 
   constructor(config: Config, logger: Logger = NOOP_LOGGER) {
     this.cfg = config.itop;
     this.log = logger;
     this.authRequired = config.auth.required;
-    this.gate = new CallGate(config.itop.maxConcurrency ?? 0);
+    this.caps = {
+      interactive: config.itop.maxConcurrency ?? 0,
+      reporting: config.itop.reportingMaxConcurrency ?? 0,
+      background: config.itop.backgroundMaxConcurrency ?? 0,
+    };
+    this.gates = {
+      interactive: new CallGate(this.caps.interactive),
+      reporting: new CallGate(this.caps.reporting),
+      background: new CallGate(this.caps.background),
+    };
+  }
+
+  /** What each lane is doing now. */
+  laneStats(): LaneStats {
+    const out = {} as LaneStats;
+    for (const lane of LANES) {
+      out[lane] = {
+        active: this.gates[lane].active,
+        queued: this.gates[lane].queued,
+        max: this.caps[lane],
+        engine: lane === "reporting" && this.cfg.reportingBaseUrl ? "reporting" : "primary",
+      };
+    }
+    return out;
+  }
+
+  /**
+   * Where a call goes: reads in the reporting lane go to the reporting engine
+   * (the read replica) when there is one. Writes always go to the primary,
+   * whatever the lane: a replica cannot take them.
+   */
+  private endpointFor(lane: Lane, readOnly: boolean): string {
+    if (lane === "reporting" && readOnly && this.cfg.reportingBaseUrl) {
+      return `${this.cfg.reportingBaseUrl}/webservices/rest.php`;
+    }
+    return this.cfg.endpoint;
   }
 
   /**
@@ -111,6 +155,9 @@ export class ItopClient {
       json_data: JSON.stringify(payload),
     });
     const authHeaders = this.headerAuth(credentials);
+    const lane = currentLane();
+    const gate = this.gates[lane];
+    const endpoint = this.endpointFor(lane, IDEMPOTENT_VERBS.has(verb));
 
     const maxAttempts =
       1 + (IDEMPOTENT_VERBS.has(verb) ? (options.retries ?? this.cfg.retries) : 0);
@@ -119,7 +166,7 @@ export class ItopClient {
 
     for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
       try {
-        return await this.gate.run(() => this.attempt<T>(verb, body, options.signal, authHeaders), options.signal);
+        return await gate.run(() => this.attempt<T>(verb, body, options.signal, authHeaders, endpoint), options.signal);
       } catch (error) {
         // Application-level failures are deterministic; only transport faults
         // are worth another attempt.
@@ -147,6 +194,7 @@ export class ItopClient {
     body: URLSearchParams,
     callerSignal?: AbortSignal,
     authHeaders: Record<string, string> = {},
+    endpoint: string = this.cfg.endpoint,
   ): Promise<T> {
     const timeout = AbortSignal.timeout(this.cfg.timeoutMs);
     const signal = callerSignal ? AbortSignal.any([timeout, callerSignal]) : timeout;
@@ -154,7 +202,7 @@ export class ItopClient {
     const startedAt = Date.now();
     let response: Response;
     try {
-      response = await fetch(this.cfg.endpoint, {
+      response = await fetch(endpoint, {
         method: "POST",
         headers: {
           "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8",
@@ -180,7 +228,7 @@ export class ItopClient {
       }
       throw new AppError(
         "upstream_unavailable",
-        `Cannot reach iTop at ${this.cfg.endpoint}: ${(error as Error).message}`,
+        `Cannot reach iTop at ${endpoint}: ${(error as Error).message}`,
         { cause: error },
       );
     }
@@ -200,7 +248,7 @@ export class ItopClient {
         // attempt; a 500 (PHP fatal) or a 4xx (wrong URL) will just recur.
         RETRIABLE_STATUSES.has(response.status) ? "upstream_unavailable" : "upstream_error",
         `iTop returned HTTP ${response.status} for ${verb}. ` +
-          `Check that ${this.cfg.endpoint} is correct and reachable.`,
+          `Check that ${endpoint} is correct and reachable.`,
         { details: truncate(text) },
       );
     }
@@ -242,7 +290,12 @@ export class ItopClient {
     params: Record<string, string>,
     options: { timeoutMs?: number; signal?: AbortSignal; asService?: boolean } = {},
   ): Promise<Response> {
-    const url = `${this.cfg.baseUrl}/${script}`;
+    const lane = currentLane();
+    const base =
+      lane === "reporting" && this.cfg.reportingBaseUrl && READ_ONLY_SCRIPTS.has(script)
+        ? this.cfg.reportingBaseUrl
+        : this.cfg.baseUrl;
+    const url = `${base}/${script}`;
     const credentials = this.credentialsFor(options);
     const body = new URLSearchParams({ ...this.formAuth(credentials), ...params });
     const timeout = AbortSignal.timeout(options.timeoutMs ?? Math.max(this.cfg.timeoutMs, 120_000));
@@ -252,9 +305,8 @@ export class ItopClient {
         ? { Authorization: `Basic ${Buffer.from(`${credentials.user}:${credentials.password}`).toString("base64")}` }
         : this.headerAuth(credentials);
 
-    let response: Response;
-    try {
-      response = await fetch(url, {
+    const send = () =>
+      fetch(url, {
         method: "POST",
         headers: {
           "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8",
@@ -264,7 +316,14 @@ export class ItopClient {
         signal,
         redirect: "follow",
       });
+    let response: Response;
+    try {
+      // Exports from a dashboard or saved query count against the reporting
+      // lane's cap (until the engine starts answering); interactive scripts
+      // keep their old, ungated path.
+      response = lane === "interactive" ? await send() : await this.gates[lane].run(send, options.signal);
     } catch (error) {
+      if (error instanceof AppError) throw error;
       const name = (error as { name?: string } | null)?.name;
       if (name === "TimeoutError" || name === "AbortError") {
         throw new AppError("upstream_timeout", `iTop did not finish ${script} in time.`, { cause: error });

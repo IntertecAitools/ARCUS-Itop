@@ -192,6 +192,18 @@ const server = createServer((req, res) => {
       res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ served, busy, queued: waiting.length }));
       return;
     }
+    if (req.url?.includes('export-v2.php')) {
+      // A CSV download of 200 rows, after the time an export holds a core
+      // (5 calls' worth): enough for the BFF's export path to run end to end.
+      const text = await withCore(() => {
+        const rows = ['"id","ref","title","status"'];
+        for (let i = 1; i <= 200; i++) rows.push(`"${i}","R-${pad(i)}","title ${i}","${STATUSES[i % STATUSES.length]}"`);
+        return rows.join('\r\n') + '\r\n';
+      });
+      await new Promise((r) => setTimeout(r, SERVICE_MS * 4));
+      res.writeHead(200, { 'content-type': 'text/csv; charset=UTF-8', 'content-disposition': 'attachment; filename="export.csv"' }).end(text);
+      return;
+    }
     if (!req.url?.includes('rest.php')) {
       res.writeHead(404).end();
       return;
