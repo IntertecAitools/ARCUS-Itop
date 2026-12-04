@@ -46,6 +46,12 @@ All of this already runs in the pipeline unless marked *manual*:
 8. *Manual*, feature releases: the production slow-query log and
    `ops/perf/db-review.sql` are reviewed; findings go in the release notes
    (PRF-12; `docs/performance-db-tuning.md`).
+9. *Manual*, feature releases: the security review of the secure
+   development policy (SEC-01 §7): threat models touched by the release
+   reviewed (`docs/security/threat-models/`), open findings within PAT-03
+   targets, SBOM and signatures present; signed by the Security lead and
+   recorded in the release notes ("Security review"). Maintenance releases
+   and hotfixes do steps 3–5 of SEC-01 §7 only.
 
 ## 3. Branches and tags
 

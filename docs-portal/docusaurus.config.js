@@ -54,12 +54,29 @@ const config = {
       }),
     ],
   ],
+  // DOC-03: the API reference and integration guides, read in place from
+  // ../docs/api (one copy, like the guides). Served at /api; English only
+  // (the Arabic site shows them in English). Not versioned per release: the
+  // API is versioned in its path (/v1) under docs/api/deprecation-policy.md.
+  plugins: [
+    [
+      '@docusaurus/plugin-content-docs',
+      {
+        id: 'api',
+        path: '../docs/api',
+        routeBasePath: 'api',
+        sidebarPath: './sidebars-api.js',
+      },
+    ],
+  ],
   themeConfig:
     /** @type {import('@docusaurus/preset-classic').ThemeConfig} */
     ({
       navbar: {
         title: 'Arcus Service Desk',
         items: [
+          { type: 'docSidebar', sidebarId: 'guides', label: 'Guides', position: 'left' },
+          { type: 'docSidebar', sidebarId: 'api', docsPluginId: 'api', label: 'API', position: 'left' },
           { type: 'docsVersionDropdown', position: 'right' },
           { type: 'localeDropdown', position: 'right' },
         ],
