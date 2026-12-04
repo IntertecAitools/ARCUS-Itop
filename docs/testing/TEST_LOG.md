@@ -4,6 +4,21 @@ Every test run, newest last. Entries are appended automatically by `.claude/hook
 
 ## Sessions
 
+### 2026-12-04 — Compliance mappings and evidence collector (CMP-03, 04, 05, 07, 10, DPP-02)
+
+Branch `claude/readiness-compliance-27bee6`. Documents and a read-only collector; no product code changed, so the backend and frontend suites were not run. Nothing was run against production (no `--aws`, no `--bff` on the real service).
+
+| Check | Result |
+|---|---|
+| `node --test security/evidence/lib.test.mjs` | passed, 11/11 (report parsing, CSV formula defusing, accepted-risk expiry, access-review flags, backup gaps, wrapped status lines, options) |
+| Collector, `--ci`, real GitHub | passed: CI history (30 runs on main) and the `security-reports` / `image-reports` artifacts of run 47273664543 downloaded and summarised: 7 reports, 0 blocking, 182 critical/high with no fix yet (all in the engine image's OS packages) |
+| Collector, `--bff` against a stand-in BFF (scratch script, 205 accounts, 1,201 audit entries) | passed: users paged (2 pages), audit paged past 500, flagged accounts first, `=cmd` in a detail defused; a wrong session gives "not collected: HTTP 401" |
+| `build_matrix.py`, then `--check`, then again | tables written into 7 markdown files; `--check` clean; second run changes nothing; workbook opens (11 sheets); no mention of the engine product in the docs or the workbook |
+
+Bugs found and fixed on the way (in this PR's own code): wrapped `**Status: ...**` lines were missed (14 of 29 documents had "no status line"); the collector took scan reports from a CI run that had been cancelled; the table markers did not match an empty section.
+
+Not covered: `--aws` (day logic unit-tested only); `--bff` against the real service with SSO/MFA; the `Evidence` workflow itself (runs after merge, or by hand); the control texts themselves (to be checked against the official sources, as each document says).
+
 ### 2026-12-03/04 — Performance readiness (PRF-01, 02, 03, 05, 12): load, soak, large history, database tuning
 
 Branch `claude/readiness-performance-bb6b91`. Docker Desktop was down on 2026-12-03 (C: had ~200 MB free; Docker's disk image is on C:) and not running on 2026-12-04, and the laptop had 1–3 GB of free memory and 80–100 % CPU from other sessions. So **nothing ran against the real engine**: load and soak ran against the real BFF with a stand-in engine (`backend/scripts/load/fake-itop.mjs`, a queue model of 4 cores × 70 ms), and the large-history generator ran on a scratch MySQL 8.0.46 instance (data on D:, port 3399) with tables shaped like the engine's. Details and numbers: `docs/performance-load-test.md`, `docs/performance-db-tuning.md`.
