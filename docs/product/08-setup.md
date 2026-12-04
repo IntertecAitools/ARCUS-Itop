@@ -514,6 +514,10 @@ mysqldump -h 127.0.0.1 -u root --single-transaction --routines --triggers --data
 
 Also copy `conf/production/` out of the container. A failed setup pass leaves iTop in maintenance mode; delete `data/.maintenance` and `data/.readonly` before the next attempt.
 
+### 7.6 Uninstalling
+
+Uninstalling keeps the data and the backups unless the operator explicitly asks otherwise. `deploy/uninstall.sh` removes the containers only; the database and the engine's files stay in their volumes, so reinstalling with the same settings brings everything back. `--remove-data` deletes the database as well, after the operator types the install name to confirm; the backups still stay. Only `--remove-data --remove-backups` together also delete the backup folders on the server; copies kept elsewhere are never touched. Steps and options: `docs/deployment.md`, "Uninstalling".
+
 ---
 
 ## 8. Upgrades

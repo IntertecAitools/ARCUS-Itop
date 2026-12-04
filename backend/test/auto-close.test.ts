@@ -14,6 +14,7 @@ import {
 } from "../src/modules/auto-close/index.js";
 import { autoCloseSettingsSchema } from "../src/modules/auto-close/auto-close.schemas.js";
 import type { Mail, Mailer } from "../src/platform/auth/mailer.js";
+import { MemoryOutboxStore, OutboxMailer } from "../src/platform/auth/mail-outbox.js";
 import { CmdbSchema } from "../src/schema/load.js";
 import { MemoryDocStore } from "../src/shared/doc-store.js";
 import {
@@ -197,6 +198,26 @@ describe("the auto-close check", () => {
     // The next check does not send it again.
     await service.runCurrent();
     assert.equal(mailer.sent.length, 1);
+  });
+
+  it("a run killed after sending a reminder and before recording it does not remind twice (HA-08)", async () => {
+    const fake = itop(tickets, people);
+    const delivered = new CaptureMailer();
+    const outboxDb = new MemoryOutboxStore();
+    // Run 1: the reminder is queued and sent, then the process dies before its mark is written.
+    const first = build(fake, { mailer: new OutboxMailer(delivered, outboxDb) });
+    const put = first.store.put.bind(first.store);
+    first.store.put = async (tenant, kind, key, body, by) => {
+      if (kind === "auto-close-reminded") throw new Error("process killed");
+      return put(tenant, kind, key, body, by);
+    };
+    await first.service.runCurrent();
+    assert.equal(delivered.sent.length, 1);
+    // Run 2, after the restart: same database (no mark), same outbox table.
+    const second = build(fake, { mailer: new OutboxMailer(delivered, outboxDb) });
+    const run = await second.service.runCurrent();
+    assert.deepEqual(run.outcomes.filter((o) => o.action === "reminded").map((o) => o.ref), ["R-000012"]);
+    assert.equal(delivered.sent.length, 1, "the customer gets one reminder, not two");
   });
 
   it("a ticket resolved again after a reopen gets a fresh reminder", async () => {

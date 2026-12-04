@@ -4,12 +4,14 @@
 > behind `backup_vault_enabled = false` in `deploy/aws/terraform/backup-vault.tf`;
 > a routine `terraform apply` creates nothing. Turning it on is a decision
 > (it is permanent per object, and it costs money): section 4.
+> Retention (35 daily / 12 monthly) is section 3, key separation section 3a;
+> the 3-2-1 layout is in `disaster-recovery.md`, section 9.
 
 ## 1. What we have today
 
 | Copy | Where | Kept | Can an attacker on the server destroy it? |
 |---|---|---|---|
-| Daily backup folder | the server, `/opt/arcus/backups` | 14 days | **yes** (root on the server) |
+| Daily backup folder | the server, `/opt/arcus/backups` | 14 days in production's settings (default now 35, section 3) | **yes** (root on the server) |
 | Copy in S3 | `arcus-servicedesk-backups-<account>/daily/`, versioned, SSE-S3 | 90 days (lifecycle) | not delete (the server role has no `s3:DeleteObject`), but it can **overwrite** (a new version) and flood the bucket; old versions expire after 7 days |
 | EBS snapshots | Data Lifecycle Manager, daily (`server.tf`) | 14 | no (the server role cannot touch them), but an AWS admin can |
 
@@ -52,17 +54,88 @@ days of deletion; 35 + 1 < 60).
 
 ## 3. Retention: how the numbers fit together
 
-| Copy | Retention | Setting |
+The target scheme (BKP-11) is **daily copies kept 35 days, monthly copies
+kept 12 months**, configurable per contract.
+
+| Copy | Retention (default) | Setting |
 |---|---|---|
-| Server folder | 14 days | `BACKUP_KEEP_DAYS` (itop.env) |
-| S3 backups bucket | 90 days | `backup_retention_days` |
+| Server folder, daily | **35 days** (was 14) | `BACKUP_RETENTION_DAYS` (itop.env; the older name `BACKUP_KEEP_DAYS` is still read, and an install that sets it keeps its value) |
+| Server, monthly copy (first backup of each UTC month) | **12 months** | `BACKUP_MONTHLY_RETENTION_MONTHS` (0 = none), in `BACKUP_ARCHIVE_DIR/monthly` |
+| Server, shipped binlogs (when `BINLOG_SHIPPING=on`) | 7 days | `BINLOG_RETENTION_DAYS` |
+| S3 backups bucket, today | 90 days, whole bucket | `backup_retention_days` |
+| S3 backups bucket, with `backup_lifecycle_by_prefix = true` | `daily/` 35 days, `monthly/` 365 days, `binlog/` 8 days | `backup_daily_retention_days`, `backup_monthly_retention_days`, `backup_binlog_retention_days` (`backup-retention.tf`) |
 | **Vault (immutable)** | **35 days, locked** | `backup_vault_retention_days` |
 | EBS snapshots | 14 | `server.tf` |
 
+The server copies `monthly/` to S3 every night and `binlog/` every 10
+minutes (`/etc/cron.d/arcus-archive-s3`, written by `deploy.sh` when the
+server has a bucket); the daily sync to `daily/` is unchanged.
+
+**Changing the S3 defaults (not applied):** `backup_lifecycle_by_prefix`
+is `false`, so the bucket keeps its single 90-day rule. Setting it to
+`true` replaces that rule by the three per-folder rules: **daily backups
+older than 35 days are deleted at the next lifecycle run** (S3 runs it
+daily), and monthly copies are kept 365 days. To return to the old
+behaviour set `backup_lifecycle_by_prefix = false` (the 90-day rule and
+`backup_retention_days` come back; what was already deleted is gone). Until
+it is turned on, monthly copies in S3 also expire at 90 days. Plan and
+apply by hand, after the business owner agrees the numbers:
+`terraform plan -var backup_lifecycle_by_prefix=true` must show only
+`aws_s3_bucket_lifecycle_configuration.backups` changing.
+
 Contract end (BKP-14) has to quote the **longest** of these: today 90 days
-from the S3 bucket. If the vault is turned on, consider lowering
-`backup_retention_days` to 35 as well, so a deleted customer is gone from
-every copy within 36 days (decision for the business owner).
+from the S3 bucket; with the per-folder rules, **12 months** for the monthly
+copies. A customer whose contract needs deletion sooner gets
+`BACKUP_MONTHLY_RETENTION_MONTHS` and `backup_monthly_retention_days`
+lowered (or the monthly copies of their data removed at contract end,
+`contract-end.md`). With the vault on, a deleted customer is gone from the
+daily copies within 36 days.
+
+## 3a. Key separation (BKP-04)
+
+**Status: Terraform written and validated, NOT applied**
+(`deploy/aws/terraform/backup-kms.tf`, `enable_backup_kms_separation = false`).
+
+Today the backups bucket uses SSE-S3: anyone who administers the AWS
+account controls both the backups and the keys that protect them. The
+design keeps them apart:
+
+| Role | Can | Cannot |
+|---|---|---|
+| Key administrators (`backup_key_admin_principal_arns`: a dedicated key-admin role, ideally in a separate security account) | manage the key policy, rotation, disable, schedule deletion | encrypt or decrypt anything |
+| Backup writer (the server's role) | encrypt, decrypt, generate data keys, only through S3 | change, disable or delete the key |
+| Account administrators | nothing on the key (no account-root statement in the key policy) | read backups through the key |
+
+- **Option A (in-account key):** `enable_backup_kms_separation = true` and
+  `backup_key_admin_principal_arns = [<key-admin role>]`. A customer-managed
+  symmetric key with `enable_key_rotation = true` (yearly, automatic). The
+  principal applying Terraform must be one of the administrators (KMS
+  refuses a policy that locks its creator out).
+- **Option B (separate security account, recommended):** the key is created
+  and administered in a security account; give its ARN in
+  `backup_kms_key_arn`. This stack then creates no key, only grants the
+  server role the use of it; the security account's key policy must allow
+  the role too. This is also the **BYOK** path for a customer who wants their
+  own key (`secret-rotation.md`, "Customer-managed keys").
+- New objects are encrypted with the key; existing ones keep SSE-S3 until
+  they expire (35–90 days). Nothing is deleted.
+- **Not with the vault as built:** the vault replicates SSE-S3 objects
+  only and keeps SSE-S3 on purpose (a KMS key scheduled for deletion would
+  destroy every locked backup). Terraform refuses both flags together until
+  that is decided (vault with its own key in the security account, with
+  deletion of that key forbidden by SCP, is the likely answer).
+- Risk to manage: losing or disabling the key makes the backups encrypted
+  with it unreadable. The 30-day deletion window and the key-admin role
+  being separate from day-to-day administrators are the controls.
+
+### Review record
+
+The separation is reviewed when turned on, then yearly and after any change
+to the key policy or the admin principals.
+
+| Date | Reviewer | Option (A/B) | Key ARN | Admin principals checked | Server role use-only checked | Result / actions |
+|---|---|---|---|---|---|---|
+| | | | | | | |
 
 ## 4. Turning it on (needs approval: permanent and billed)
 

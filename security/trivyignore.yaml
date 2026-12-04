@@ -30,6 +30,16 @@ misconfigurations:
     paths: ["docker/Dockerfile"]
     statement: Local development image only, never deployed.
 
+  # docker/backup/pitr-tools.Dockerfile (BKP-01) is the stock MySQL image plus
+  # mysqlbinlog, built on the server only when a point-in-time restore runs and
+  # never pushed. It stands in for the backup service, which already runs the
+  # stock MySQL image as root to read and write the backup volume. Proposed in
+  # PR #106 (2026-12-04), awaiting the owner's review; expires so it is looked at.
+  - id: DS-0002
+    paths: ["docker/backup/pitr-tools.Dockerfile"]
+    statement: Restore-only image, built on demand and never pushed; same user as the backup service it replaces.
+    expired_at: 2027-03-04
+
   # --- Accepted risks, reviewed again on the expiry date. Accepted 2026-11-23.
   # Buckets use S3-managed encryption (SSE-S3, AES-256). A customer-managed
   # key adds key-policy control, not stronger encryption; not needed for

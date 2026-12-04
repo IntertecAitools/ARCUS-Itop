@@ -38,6 +38,30 @@ export function registerDataRightsRoutes(app: FastifyInstance, services: Service
     return retention.run(false);
   });
 
+  /**
+   * Self-service full export (BKP-13): an administrator starts it, checks on
+   * it and downloads the .tar.gz. Scoped to the administrator's customer.
+   */
+  const tenancyOn = services.config.tenancy?.enabled === true;
+  app.post("/api/admin/data-export", async (request, reply) => {
+    const body = parse(z.object({ attachments: z.boolean().default(true) }).strict(), request.body ?? {}, "body");
+    reply.code(202);
+    return services.selfServiceExport.start(tenancyOn, body.attachments);
+  });
+  app.get("/api/admin/data-export", async () => ({ items: await services.selfServiceExport.list(tenancyOn) }));
+  app.get("/api/admin/data-export/:id", async (request) => {
+    const { id } = parse(z.object({ id: z.string().uuid() }), request.params, "path parameters");
+    return services.selfServiceExport.get(tenancyOn, id);
+  });
+  app.get("/api/admin/data-export/:id/download", async (request, reply) => {
+    const { id } = parse(z.object({ id: z.string().uuid() }), request.params, "path parameters");
+    const { job, stream } = await services.selfServiceExport.download(tenancyOn, id);
+    reply.header("content-type", "application/gzip");
+    reply.header("content-disposition", `attachment; filename="data-export-${job.tenantId || "all"}-${job.requestedAt.slice(0, 10)}.tar.gz"`);
+    reply.header("cache-control", "no-store");
+    return reply.send(stream);
+  });
+
   app.get("/api/admin/data-subjects", async (request) => {
     const { email } = parse(z.object({ email: z.string().min(3).max(255) }), request.query, "query");
     return { items: await subjectRequests.find(email) };

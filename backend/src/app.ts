@@ -36,6 +36,7 @@ import { registerBaselineRoutes } from "./platform/baseline/baseline.routes.js";
 import { registerLicensing } from "./platform/licensing/index.js";
 import { registerStatusRoutes } from "./platform/status/status.routes.js";
 import { registerIntegrationGuard, registerIntegrations } from "./platform/integrations/index.js";
+import { DEFAULT_TENANT_LIMITS, registerTenantRateLimit } from "./platform/tenancy/tenant-limits.js";
 import { buildServices, type BuildServicesOptions, type Services } from "./services.js";
 
 export interface BuildAppResult {
@@ -114,6 +115,12 @@ export function buildApp(config: Config, options: BuildServicesOptions = {}): Bu
     done();
   });
   app.addHook("onClose", async () => services.sessions.close());
+  // The outgoing email queue (HA-09): retries in the background.
+  if (services.mailOutbox) {
+    const outbox = services.mailOutbox;
+    app.addHook("onReady", async () => outbox.start());
+    app.addHook("onClose", async () => outbox.stop());
+  }
   // Internal SLOs (HA-10): every answer's route, status and time.
   app.addHook("onResponse", async (request, reply) => {
     services.slo.record(request.routeOptions.url, reply.statusCode, reply.elapsedTime);
@@ -126,6 +133,8 @@ export function buildApp(config: Config, options: BuildServicesOptions = {}): Bu
   // Then the public API's own guard (bearer tokens), which binds the API
   // client and its tenant the way the sign-in guard binds a user.
   registerIntegrationGuard(app, services);
+  // Then each tenant's request budget (PRF-07), once the tenant is bound.
+  registerTenantRateLimit(app, config.tenantLimits ?? DEFAULT_TENANT_LIMITS);
   // Then the licence guard (LICENSING=warn|enforce; not loaded when off):
   // read-only mode needs the caller and tenant the sign-in guard bound.
   if (services.licensing) {

@@ -400,6 +400,21 @@ describe("RcaService draft", () => {
   });
 });
 
+describe("RcaService with the AI provider down (HA-09)", () => {
+  it("reports the draft as unavailable and keeps the evidence (the analysis screen) working", async () => {
+    const down: RcaModel = { complete: async () => Promise.reject(new Error("connect ECONNREFUSED api.anthropic.com:443")) };
+    const service = rcaService({ model: down });
+    const logged: unknown[] = [];
+    await assert.rejects(service.draft("35", {}, { info: (obj) => logged.push(obj) }), (error: unknown) => {
+      assert.equal((error as { code?: string }).code, "upstream_unavailable");
+      return true;
+    });
+    assert.ok(logged.some((l) => (l as { event: string }).event === "rca_ai_unavailable"));
+    const evidence = await service.evidence("35", {});
+    assert.equal(typeof evidence.ref, "string");
+  });
+});
+
 describe("AnthropicRcaModel", () => {
   function fakeClient(response: Partial<Anthropic.Beta.BetaMessage>) {
     const calls: unknown[] = [];

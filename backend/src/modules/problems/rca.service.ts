@@ -115,7 +115,15 @@ export class RcaService {
       "RCA draft requested from the AI service",
     );
 
-    const answer = await this.model.complete({ system: prompt.system, user: prompt.user, schema: { ...RCA_DRAFT_SCHEMA } });
+    let answer;
+    try {
+      answer = await this.model.complete({ system: prompt.system, user: prompt.user, schema: { ...RCA_DRAFT_SCHEMA } });
+    } catch (error) {
+      if (error instanceof AppError) throw error;
+      // HA-09: the AI provider being down costs the draft, nothing else.
+      audit.info({ event: "rca_ai_unavailable", problem: evidence.ref, err: String(error) }, "AI service unavailable");
+      throw new AppError("upstream_unavailable", "The AI service is not answering right now. Try the draft again later.");
+    }
     audit.info(
       { event: "rca_ai_response", problem: evidence.ref, model: answer.model, usage: answer.usage },
       "RCA draft received",
