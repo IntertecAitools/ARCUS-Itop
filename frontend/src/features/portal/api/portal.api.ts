@@ -1,5 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiClient } from '@/lib/api-client';
+import { fetchTranslations, localize } from '@/lib/content-language';
+import { currentLanguage } from '@/lib/i18n';
 import type {
   CatalogService,
   Faq,
@@ -70,24 +72,44 @@ export function useCreateRequest() {
 
 export function useCatalog() {
   return useQuery({
-    queryKey: ['portal', 'catalog'],
-    queryFn: async () => (await apiClient.get<{ services: CatalogService[] }>(`${base}/catalog`)).services,
+    queryKey: ['portal', 'catalog', currentLanguage()],
+    // Arabic readers get the Arabic names and descriptions where there are some (FUN-06).
+    queryFn: async () => {
+      const [catalog, services, items] = await Promise.all([
+        apiClient.get<{ services: CatalogService[] }>(`${base}/catalog`),
+        fetchTranslations('Service', true),
+        fetchTranslations('ServiceSubcategory', true),
+      ]);
+      return catalog.services.map((s) => ({
+        ...localize(s, s.id, services, { name: 'name', description: 'description' }),
+        subcategories: s.subcategories.map((c) => localize(c, c.id, items, { name: 'name', description: 'description' })),
+      }));
+    },
     staleTime: 10 * 60_000,
   });
 }
 
 export function useFaqs(q: string) {
   return useQuery({
-    queryKey: ['portal', 'faqs', q],
-    queryFn: async () => (await apiClient.get<{ items: Faq[] }>(`${base}/faqs`, { query: { q: q || undefined } })).items,
+    queryKey: ['portal', 'faqs', q, currentLanguage()],
+    queryFn: async () => {
+      const [list, faqs] = await Promise.all([
+        apiClient.get<{ items: Faq[] }>(`${base}/faqs`, { query: { q: q || undefined } }),
+        fetchTranslations('FAQ', true),
+      ]);
+      return list.items.map((f) => localize(f, f.id, faqs, { title: 'title', summary: 'summary' }));
+    },
     placeholderData: (previous) => previous,
   });
 }
 
 export function useFaq(id: string) {
   return useQuery({
-    queryKey: ['portal', 'faq', id],
-    queryFn: () => apiClient.get<Faq>(`${base}/faqs/${id}`),
+    queryKey: ['portal', 'faq', id, currentLanguage()],
+    queryFn: async () => {
+      const [faq, faqs] = await Promise.all([apiClient.get<Faq>(`${base}/faqs/${id}`), fetchTranslations('FAQ', true)]);
+      return localize(faq, faq.id, faqs, { title: 'title', summary: 'summary', description: 'description' });
+    },
     enabled: Boolean(id),
   });
 }

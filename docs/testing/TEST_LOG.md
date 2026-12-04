@@ -20,11 +20,28 @@ Branch `claude/readiness-product-leftovers-170e94`. All against fakes (`FakeItop
 | Merged main again (#104; TEST_LOG kept both sides) | backend typecheck and `npm test` 1188/1188 passed |
 | Merged main again (#102: conflicts in `ci.yml`, `.env.example`, `app.ts`, `config/env.ts`, `services.ts`, mock handlers, TEST_LOG; both sides kept) | backend typecheck and `npm test` 1222/1222, frontend typecheck, help 7/7, release gate 5/5: passed |
 | Merged main again (#105; only TEST_LOG conflicted, both sides kept) | backend typecheck and `npm test` 1222/1222 passed |
+| Merged main again (#109: TEST_LOG and mock handlers conflicted, both sides kept; its data-import changes sit under the migration importers) | backend typecheck and `npm test` 1301/1301, frontend typecheck, help 7/7: passed |
 | Frontend full vitest | 351/355; the 4 failures (`ChangeExtras` 2, `ProblemAnalysisPanel` 2) are slow tests timing out under full-suite load on this laptop (typed text came out scrambled); both files pass alone (8/8, 6/6) and neither is touched by this branch |
 
 Bugs found and fixed on the way (before commit, in this branch's own code): `AppError` details passed without the `{ details }` wrapper; schema lookups used a method that does not exist (`getClass` for `get`); a phone field offered for encryption though its type is not text; decryption changed the caller's object in place; the usage comment of `src/cli/data.ts` had a Windows path turned into control characters (fixed in 038ffee9). Merge with main: conflicts in `app.ts`, `config/env.ts`, `services.ts` (integrations from #98 beside the product features; the encrypting client now wraps main's `scoped` client) and the policies index; both sides kept.
 
 Not covered: any run against the real engine (field encryption on real records and their history, a config package import into a real tenant, order and evaluation tenant creation, migration loads); a restore from a real backup on a scratch stack, and binlog replay (binlogs are not enabled); a real KMS key (not created); real mail for reminders and notices; licence issue with a real signer; the help tours in a real browser (jsdom only), and the Arabic layout by eye.
+### 2026-12-04 — Product gaps (FUN-04, FUN-05, FUN-06, FUN-07, FUN-08, FUN-10, FUN-11, FUN-20, SUP-06)
+
+Branch `claude/gaps-product-features-bf632d`, merged with `origin/main` at `7ab83adf`. Long runs went to the background, so some are not in the hook section; all are listed here.
+
+| What ran | Result |
+|---|---|
+| Backend `npm test` (full suite, after the merge with main) | ✅ 1250/1250 pass, 312 suites. New: `regional-calendars` (13), `baseline` (11, full incident on the baseline: Premium P3 TTO 2 h / TTR 24 h, KSA-week timer, lifecycle, bilingual RTL notifications), `mail-graph` (17, mocked Graph read and send), `reports` (23), `data-import-volume` (10,000 rows), `data-import-kinds`, `event-management` (2), `practice-run` (3) |
+| Backend `tsc --noEmit` | ✅ clean |
+| Frontend `npx vitest run` (full suite) | ✅ 371/371 pass, 71 files |
+| Frontend `tsc -b` | ❌ then ✅: `tests/journeys/mobile.spec.ts` used `document`/`window` in `page.evaluate` callbacks (the journeys' tsconfig has no DOM lib). Fixed by passing the expression as a string, like the other specs |
+| Playwright `mobile-android` + `mobile-iphone` projects (mock mode) | ✅ 6/6 (portal request through the menu, agent drawer to team queue and a ticket, approvals) |
+
+Bugs found and fixed on this branch: the in-memory test fake split OQL on `AND` inside quoted names (sticky-regex parser); `EventConsolePage` used a Badge tone that does not exist (`success`; now `good`); the mobile agent journey looked for Incidents inside a folded module (now uses "My team’s queue"); the Sidebar test expected the old ServiceManagement page list (adds `report-schedules`); the mobile spec typecheck above.
+
+Not covered (needs an owner or a live stack): a real Microsoft 365 tenant for the Graph mail path (FUN-08); a native Arabic reviewer for templates and content (FUN-06); `npm run practice:run` on a release candidate against a live stack (FUN-05); live `npm run e2e:events` and `e2e:data-import`; the 2027 Q3 native-app date (FUN-10) is proposed, not agreed; Hijri-calendar holidays are provisional and need a yearly check.
+
 ### 2026-12-04 — Gap documents (SEC-01, SEC-22/DOC-04, DOC-01…06, IMP-04, IMP-07, LEG-04, GTM-05, SUP-11, OPS-11, PRF-11)
 
 Branch `claude/gaps-docs-ac6392` from `main@0e494ffe`. The hook did not record these runs (long runs moved to the background, and `e2e:migration-trial` matches no hook pattern), so they are listed here.

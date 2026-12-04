@@ -4,6 +4,7 @@ import {
   createSyncSource,
   deleteSyncSource,
   getImportClasses,
+  getImportJob,
   getReport,
   getReports,
   getSyncLog,
@@ -11,11 +12,14 @@ import {
   getSyncSources,
   previewImport,
   readFile,
-  runImport,
   runSyncSource,
+  startImport,
   updateSyncSource,
 } from './data-import.api';
-import type { ImportRequest, SyncRunRequest, SyncSourceInput } from '../types';
+import type { ImportJob, ImportReport, ImportRequest, SyncRunRequest, SyncSourceInput } from '../types';
+
+/** How often a running import's progress is read. */
+const POLL_MS = 1000;
 
 export function useImportClasses() {
   return useQuery({ queryKey: queryKeys.dataImport.classes(), queryFn: getImportClasses, staleTime: 30 * 60_000 });
@@ -30,10 +34,38 @@ export const usePreviewImport = () =>
       previewImport(className, request),
   });
 
+/**
+ * Runs an import in the background (in batches, on the BFF) and follows it:
+ * `onProgress` gets each reading of the job; resolves with the kept report.
+ */
+async function runInBackground(
+  className: string,
+  request: ImportRequest,
+  onProgress?: (job: ImportJob) => void,
+): Promise<ImportReport> {
+  let job = await startImport(className, request);
+  onProgress?.(job);
+  while (job.status === 'planning' || job.status === 'writing') {
+    await new Promise((resolve) => setTimeout(resolve, POLL_MS));
+    job = await getImportJob(job.id);
+    onProgress?.(job);
+  }
+  if (job.status === 'failed' || !job.reportId) throw new Error(job.error || 'The import did not finish.');
+  return getReport(job.reportId);
+}
+
 export function useRunImport() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ className, request }: { className: string; request: ImportRequest }) => runImport(className, request),
+    mutationFn: ({
+      className,
+      request,
+      onProgress,
+    }: {
+      className: string;
+      request: ImportRequest;
+      onProgress?: (job: ImportJob) => void;
+    }) => runInBackground(className, request, onProgress),
     onSuccess: (report) => {
       queryClient.invalidateQueries({ queryKey: queryKeys.dataImport.reports() });
       queryClient.invalidateQueries({ queryKey: ['records', report.className] });

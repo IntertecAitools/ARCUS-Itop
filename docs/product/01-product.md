@@ -259,7 +259,8 @@ Built from the status check of 2026-11-30, confirmed against the code where poss
 | Change approver mapping | 🟡 Partly built — CAB decisions recorded per change, with free-text attendees (`arcus-change-cab`) | Approvers chosen from a rule per change type or service |
 | Change impact | 🟡 Partly built — clash and blackout detection on the change calendar | Impact assessment from the CIs and services a change touches |
 | Contract start and end dates | 🟡 Partly built — editable on customer contracts | Not yet used by SLA calculations |
-| Email | 🟡 Partly built — inbound mail by IMAP (with Microsoft 365 app-only sign-in), outbound by SMTP | Microsoft Graph for mail, which Intertec IT requires (🗺 Planned) |
+| Email | ✅ Built — inbound mail by IMAP or Microsoft Graph, outbound by SMTP or Microsoft Graph, both with Microsoft 365 app-only sign-in | A run against a real Microsoft 365 tenant (tested against a mocked Graph so far) |
+| Mobile | 🟡 Partly built — the portal, agent workspace and approvals work in phone browsers and are tested on Android and iPhone screen sizes (Playwright `mobile-android`, `mobile-iphone`) | Native apps (below) |
 
 ### Not built yet
 
@@ -276,7 +277,7 @@ timeline
   Change : Post-facto changes
          : Approver mapping and CI-based impact
   AI : AI ticket categorisation
-  Mail : Microsoft Graph mail
+  Mobile : Native iOS and Android apps (target 2027 Q3)
 ```
 
 | Item | Status |
@@ -289,10 +290,10 @@ timeline
 | Post-facto (retrospective) changes | ❌ Not built |
 | Asset auto-classification on import | ❌ Not built |
 | Scheduled imports (sync sources run when a person uploads a file) | ❌ Not built |
-| Microsoft Graph mail | 🗺 Planned |
+| Native mobile apps (iOS and Android): ticket list and detail, approvals, push notifications for assignments and approvals, offline reading of assigned tickets; built on the same public API | 🗺 Planned — target **2027 Q3** (proposed 2026-12-04; to be confirmed by the product owner) |
 | MCP server for AI assistants | 🗺 Planned — a proposal, see [11-mcp-server-proposal.md](11-mcp-server-proposal.md) |
 
-No delivery dates are committed in the repository.
+Only the native mobile apps carry a target date (proposed, not yet committed); the other items have none.
 
 ---
 

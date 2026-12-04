@@ -1137,13 +1137,13 @@ and Mailpit over its API, behind one interface.
 
 | Setting | |
 | --- | --- |
-| `MAIL_INTAKE_SOURCE` | `imap` (the real mailbox), `mailpit` (local tests only), or unset/`off` |
+| `MAIL_INTAKE_SOURCE` | `imap` or `graph` (the real mailbox; Graph: see "Microsoft Graph" below), `mailpit` (local tests only), or unset/`off` |
 | `MAIL_INTAKE_ADDRESS` | the support address; locally anything Mailpit receives, e.g. `support@arcus.test` |
 | `MAIL_INTAKE_INTERVAL_SECONDS` | default 60 |
 | `MAIL_INTAKE_BATCH` | most messages per run, default 25 |
 | `MAIL_INTAKE_UNKNOWN_SENDERS` | `create` (default) or `ignore` |
 | `MAIL_INTAKE_ORG_ID` | organisation for unknown senders |
-| `MAIL_INTAKE_ACK` | `on` (default) or `off`; needs `SMTP_HOST` |
+| `MAIL_INTAKE_ACK` | `on` (default) or `off`; needs `SMTP_HOST` or `MAIL_OUTBOUND=graph` |
 | `MAIL_INTAKE_MAILPIT_URL` | default `http://127.0.0.1:8025` |
 | `MAIL_INTAKE_IMAP_HOST` / `_PORT` / `_SECURE` | default `outlook.office365.com`, 993, TLS |
 | `MAIL_INTAKE_IMAP_USER` | default the address |
@@ -1185,6 +1185,65 @@ three `MAIL_INTAKE_OAUTH_*` values, and optionally
 Microsoft's documented flow but has not been run against a real Microsoft
 365 mailbox yet; the first run's status (`GET /api/admin/mail-intake`) shows
 a sign-in error plainly if a step is missing.
+
+### Microsoft Graph (instead of IMAP and SMTP)
+
+Where IT prefers Microsoft Graph to IMAP/SMTP (or has turned IMAP off), the
+BFF reads and sends through Graph with the same app-only sign-in (OAuth 2.0
+client credentials against
+`https://login.microsoftonline.com/<tenant>/oauth2/v2.0/token`, scope
+`https://graph.microsoft.com/.default`; the token is cached until five
+minutes before it expires). Code: `platform/auth/graph-mail.ts` (client and
+`GraphMailer`) and `GraphSource` in `modules/mail-intake/sources.ts`.
+
+- **Inbound** (`MAIL_INTAKE_SOURCE=graph`): unread messages in the mailbox's
+  Inbox, oldest first, at most `MAIL_INTAKE_BATCH`; each message's MIME
+  (`/messages/{id}/$value`) is parsed exactly as over IMAP, so the
+  Message-ID, In-Reply-To/References and the ref in the subject thread
+  replies the same way. Processed mail is marked read (`PATCH isRead`);
+  `MAIL_INTAKE_IMAP_PROCESSED_FOLDER` does not apply.
+- **Outbound** (`MAIL_OUTBOUND=graph`): every email the BFF sends (password
+  reset, registration, acknowledgements, stakeholder updates, auto-close)
+  goes to `POST /users/{sender}/sendMail` as MIME, so `Auto-Submitted` and
+  `In-Reply-To` are kept (Graph's JSON form only allows `X-` headers). No
+  `SMTP_*` settings are needed; `MAIL_FROM` and `APP_BASE_URL` still are,
+  and `MAIL_FROM` should be the sender mailbox (or one it may send as).
+  iTop's own notification emails are unaffected (its own mail settings).
+- 429 and 503/504 answers are retried up to three times after `Retry-After`
+  (capped at 30 s, else a short backoff); a 401 renews the token once.
+  Errors name Graph's error message, never the client secret.
+
+| Setting | |
+| --- | --- |
+| `MAIL_GRAPH_TENANT_ID` | tenant id (GUID) or `contoso.onmicrosoft.com` |
+| `MAIL_GRAPH_CLIENT_ID` / `MAIL_GRAPH_CLIENT_SECRET` | the app registration and its secret |
+| `MAIL_GRAPH_MAILBOX` | mailbox read by intake; default `MAIL_INTAKE_ADDRESS` |
+| `MAIL_GRAPH_SENDER` | mailbox sending outbound mail; default `MAIL_GRAPH_MAILBOX`, else `MAIL_FROM`'s address |
+| `MAIL_OUTBOUND` | `smtp` (default; on when `SMTP_HOST` is set) or `graph` |
+
+From IT, instead of steps 1, 3 and 4 above:
+
+1. The mailbox (a shared mailbox is fine; IMAP need not be enabled).
+2. The app registration, client secret and its expiry, as above.
+3. API permissions: Microsoft Graph → **Application** → `Mail.ReadWrite`
+   (inbound) and `Mail.Send` (outbound), with admin consent.
+4. **Limit the app to the support mailbox**: without this, application
+   permissions reach every mailbox in the tenant. In Exchange Online
+   PowerShell, a mail-enabled security group holding only the mailbox, then
+   `New-ApplicationAccessPolicy -AppId <client id> -PolicyScopeGroupId <group> -AccessRight RestrictAccess -Description "Service desk mailbox only"`,
+   checked with `Test-ApplicationAccessPolicy -Identity servicedesk@… -AppId <client id>`
+   (and denied for any other mailbox). Microsoft's newer RBAC for
+   Applications (`New-ManagementRoleAssignment` with a management scope) does
+   the same.
+
+Then: `MAIL_INTAKE_SOURCE=graph`, `MAIL_INTAKE_ADDRESS=servicedesk@…`,
+`MAIL_OUTBOUND=graph`, the three `MAIL_GRAPH_*` credentials and `MAIL_FROM`.
+`node --import tsx --test test/mail-graph.test.ts` covers it against a
+mocked Graph. **Open:** it has not been run against a real Microsoft 365
+tenant; that first run (send a mail in, see the incident and the
+acknowledgement, reply and see it thread, test a 429 under load) needs a
+tenant owner.
+
 ## Changes
 
 Change management on top of the generic record screens (`modules/changes/`;
@@ -1661,23 +1720,49 @@ The screens are **Data import** and **Sync sources** in the Administration
 menu. Admins never need iTop's CSV import or Synchro screens.
 
 **Import wizard** (Person, Organization, Team, Location, Server, PC,
-NetworkDevice, ApplicationSolution, the software instances and Software):
+NetworkDevice, ApplicationSolution, the software instances and Software;
+knowledge articles: FAQ and KnownError; historical tickets: UserRequest and
+Incident). `GET /classes` gives each class's `kind` (`records`, `knowledge`,
+`historical_tickets`) and the `template` columns the screen offers as a CSV:
 
 | Route | Does |
 | ----- | ---- |
 | `POST /read` | `{ fileName, content: base64 }` → headings and rows. CSV (separator guessed, BOM dropped) or `.xlsx` (first sheet; dates as `YYYY-MM-DD[ HH:MM:SS]`). Read in the BFF, no library. Nothing is kept. |
 | `POST /:class/preview` | The dry run: `{ columns, rows, keys }` → per row `create` / `update` (with each field's old → new value) / `unchanged` / `error` (why). Writes nothing. |
-| `POST /:class/run` | Plans again against iTop as it is now, then writes with REST `core/create` / `core/update` (changed fields only), four at a time. One failing row never stops the others. |
+| `POST /:class/run` | Plans again against iTop as it is now, then writes with REST `core/create` / `core/update` (changed fields only) in batches of 500, four at a time. One failing row never stops the others. Within the request: for small files and scripts. |
+| `POST /:class/start`, `GET /jobs/:id` | The same run in the background (what the screen uses): `202` with a job, then its progress (`planning` / `writing`, rows processed, batches done) and, when `done`, its `reportId`. At most two run at once; jobs live in the BFF process's memory for an hour after they finish. |
 | `GET /reports`, `/reports/:id`, `/reports/:id/download` | The last 50 runs per tenant, kept in `bff_import_reports` (memory without MySQL); the download is CSV. |
 
 A column target is an attribute code, `org_id` by id, or a reference matched
 on a field of its target (`org_id->name`, `manager_id->friendlyname`,
-`manager_id->email`). References are looked up in batches of 50; a value no
+`manager_id->email`). References are looked up in batches of 100, four
+queries at a time; a value no
 record has, or several have, is that row's error. Keys default to email for
 people, name for organisations, name + organisation for the rest (name +
 system for a software instance); a key that differs only in case matches
 and is not an update. An empty cell leaves the field as it is. Most rows per
-import: 2,000 (one REST call per written row).
+import: 50,000 (one REST call per written row, so ~20-60 min for the largest
+file against a real iTop). A report of more than 5,000 rows keeps no
+per-field changes for created rows (line, outcome, id and errors stay).
+
+Knowledge articles are FAQs (matched on `title`, category by
+`category_id->name`, which must exist) and known errors (matched on `name`):
+the same records the knowledge module reads. iTop keeps no language on
+them. An imported article never went through the editorial workflow, so it
+counts as published.
+
+Historical tickets (closed and resolved user requests and incidents from a
+previous tool) are created once each, directly in their final state:
+`status` is `closed` (default) or `resolved`, with the previous tool's
+`start_date`, `resolution_date` and `close_date` (a stimulus would stamp
+today's date and could notify the caller, so none is applied; iTop takes the
+state on insert as its own CSV import does). The column `legacy_ref` (the
+previous tool's reference) is required: iTop gives the ticket its own `ref`,
+so the old one is written into the description as
+`[Imported ticket ref: <ref>]`, and a re-run finds that marker and skips the
+ticket (`unchanged`, with its id) instead of duplicating it. A private log
+entry says it was imported and that no transitions ran. Only fields a
+closed ticket has can be mapped (no SLA flags, no `ref`).
 
 Rights and tenancy: every call runs as the signed-in admin through the
 tenant guard, so iTop's profiles apply and a tenant's admin finds only their

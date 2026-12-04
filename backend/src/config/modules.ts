@@ -14,6 +14,7 @@ import { registerKnowledgeRoutes } from "../modules/knowledge/index.js";
 import { registerMailIntakeRoutes } from "../modules/mail-intake/index.js";
 import { registerProblemRoutes } from "../modules/problems/index.js";
 import { registerRequestFormRoutes } from "../modules/request-forms/index.js";
+import { registerReportRoutes } from "../modules/reports/index.js";
 import { registerServiceLevelRoutes } from "../modules/service-levels/index.js";
 import { registerSlaRoutes } from "../modules/sla/index.js";
 import { registerTicketHandlingRoutes } from "../modules/ticket-handling/index.js";
@@ -161,6 +162,13 @@ export const modules: BackendModule[] = [
     basePath: "/api/request-forms",
     description: "The extra questions each catalogue item asks when a request is raised (edited under /api/admin/request-forms).",
     register: registerRequestFormRoutes,
+  },
+  {
+    id: "reports",
+    feature: "service_desk",
+    basePath: "/api/admin/report-schedules",
+    description: "Customer satisfaction on the dashboard (/api/dashboard/csat) and report schedules that email built-in reports (SLA & volume, CSAT, open backlog) as HTML with a CSV attached.",
+    register: registerReportRoutes,
   },
   {
     id: "sla",

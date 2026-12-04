@@ -144,6 +144,8 @@ export interface Config {
    * MAIL_FROM ("Label <address>" or a bare address). Absent when neither is set.
    */
   notificationSender?: { address: string; label: string };
+  /** BASELINE_ON_START=on: apply the out-of-the-box configuration at start (idempotent; FUN-04). */
+  baselineOnStart?: boolean;
   /** Pins the organisation new records belong to. Optional. */
   defaultOrgId?: string;
   /** Several customers on one platform (platform/tenancy). Off when absent. */
@@ -166,6 +168,13 @@ export interface Config {
    * (modules/auto-close), from AUTO_CLOSE_CHECK_MINUTES. 0 or absent: never.
    */
   autoCloseIntervalMs?: number;
+  /**
+   * Scheduled report emails (modules/reports). REPORT_SCHEDULES=on|off|auto
+   * (auto, the default: on when SMTP_HOST is set); REPORT_SCHEDULES_CHECK_MINUTES
+   * how often due schedules are looked for; REPORT_TIMEZONE the zone new
+   * schedules default to (iTop's zone when unset). Absent in tests: off.
+   */
+  reportSchedules?: { enabled: boolean; checkIntervalMs: number; timeZone: string };
   /** Root-cause help on problems (modules/problems). Defaults apply when absent. */
   rca?: RcaConfig;
   /** Token budgets and cost alerts for the AI features (platform/ai-budget). Defaults apply when absent. */
@@ -329,7 +338,7 @@ function eventsConfig(): EventsEnvConfig | undefined {
 }
 
 export interface MailIntakeConfig {
-  source: "imap" | "mailpit";
+  source: "imap" | "mailpit" | "graph";
   /** The mailbox's address. Mail from it (or MAIL_FROM) is never turned into a ticket. */
   address: string;
   intervalMs: number;
@@ -355,10 +364,24 @@ export interface MailIntakeConfig {
     /** Move processed messages here; else they are only marked read. */
     processedFolder?: string;
   };
+  /** Microsoft Graph: unread mail in the mailbox's Inbox, marked read when processed. */
+  graph?: GraphCredentials & { mailbox: string };
+}
+
+/** Microsoft 365 app-only OAuth 2.0 (client credentials) for Graph mail (MAIL_GRAPH_*). */
+export interface GraphCredentials {
+  tenantId: string;
+  clientId: string;
+  clientSecret: string;
 }
 
 export interface PasswordResetConfig {
-  smtp: {
+  /** Outbound path: SMTP (default) or Microsoft Graph sendMail (MAIL_OUTBOUND=graph). */
+  transport?: "smtp" | "graph";
+  /** Graph sendMail as `sender`; set when transport is graph. */
+  graph?: GraphCredentials & { sender: string };
+  /** Absent when transport is graph. */
+  smtp?: {
     host: string;
     port: number;
     secure: boolean;
@@ -390,6 +413,24 @@ export function trustProxy(raw: string): boolean | number | string[] {
     throw new Error(`TRUST_PROXY must be true, false, a hop count or a list of addresses/CIDRs, got "${raw}".`);
   }
   return list;
+}
+
+function reportSchedulesConfig(): { enabled: boolean; checkIntervalMs: number; timeZone: string } {
+  const mode = optional("REPORT_SCHEDULES", "auto").toLowerCase();
+  if (!["on", "off", "auto"].includes(mode)) {
+    throw new Error(`REPORT_SCHEDULES must be "on", "off" or "auto", not "${mode}".`);
+  }
+  const timeZone = optional("REPORT_TIMEZONE", "") || itopTimezone();
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone });
+  } catch {
+    throw new Error(`REPORT_TIMEZONE is not a time zone: "${timeZone}".`);
+  }
+  return {
+    enabled: mode === "on" || (mode === "auto" && optional("SMTP_HOST", "") !== ""),
+    checkIntervalMs: integer("REPORT_SCHEDULES_CHECK_MINUTES", 5, 1, 1_440) * 60_000,
+    timeZone,
+  };
 }
 
 function itopTimezone(): string {
@@ -597,11 +638,30 @@ export function rcaConfig(): RcaConfig {
   };
 }
 
-function mailIntakeConfig(): MailIntakeConfig | undefined {
+/**
+ * MAIL_GRAPH_TENANT_ID / _CLIENT_ID / _CLIENT_SECRET, required by whatever
+ * uses Graph (`purpose` names it in the error). The secret is never logged.
+ */
+export function graphCredentials(purpose: string): GraphCredentials {
+  const need = (name: string): string => {
+    const value = optional(name, "");
+    if (!value) throw new Error(`${purpose} needs ${name} (Microsoft Graph app registration).`);
+    return value;
+  };
+  const tenantId = need("MAIL_GRAPH_TENANT_ID");
+  if (!/^[A-Za-z0-9][A-Za-z0-9.-]*$/.test(tenantId)) {
+    throw new Error(`MAIL_GRAPH_TENANT_ID must be a tenant id or domain, got "${tenantId}".`);
+  }
+  return { tenantId, clientId: need("MAIL_GRAPH_CLIENT_ID"), clientSecret: need("MAIL_GRAPH_CLIENT_SECRET") };
+}
+
+const looksLikeAddress = (value: string): boolean => /^[^\s@<>]+@[^\s@<>]+$/.test(value);
+
+export function mailIntakeConfig(): MailIntakeConfig | undefined {
   const source = optional("MAIL_INTAKE_SOURCE", "").toLowerCase();
   if (!source || source === "off") return undefined;
-  if (source !== "imap" && source !== "mailpit") {
-    throw new Error(`MAIL_INTAKE_SOURCE must be imap, mailpit or off, got "${source}".`);
+  if (source !== "imap" && source !== "mailpit" && source !== "graph") {
+    throw new Error(`MAIL_INTAKE_SOURCE must be imap, graph, mailpit or off, got "${source}".`);
   }
   const unknownSenders = optional("MAIL_INTAKE_UNKNOWN_SENDERS", "create").toLowerCase();
   if (unknownSenders !== "create" && unknownSenders !== "ignore") {
@@ -619,6 +679,11 @@ function mailIntakeConfig(): MailIntakeConfig | undefined {
   };
   if (source === "mailpit") {
     return { ...base, mailpit: { url: optional("MAIL_INTAKE_MAILPIT_URL", "http://127.0.0.1:8025").replace(/\/+$/, "") } };
+  }
+  if (source === "graph") {
+    const mailbox = optional("MAIL_GRAPH_MAILBOX", base.address).toLowerCase();
+    if (!looksLikeAddress(mailbox)) throw new Error(`MAIL_GRAPH_MAILBOX is not an email address: "${mailbox}".`);
+    return { ...base, graph: { ...graphCredentials("MAIL_INTAKE_SOURCE=graph"), mailbox } };
   }
   const tenantId = optional("MAIL_INTAKE_OAUTH_TENANT_ID", "");
   const password = optional("MAIL_INTAKE_IMAP_PASSWORD", "");
@@ -655,7 +720,37 @@ function withPasswordReset(config: PasswordResetConfig | undefined) {
   return config ? { passwordReset: config } : {};
 }
 
-function passwordResetConfig(): PasswordResetConfig | undefined {
+/**
+ * The BFF's own outbound mail (resets, acknowledgements, stakeholder updates).
+ * MAIL_OUTBOUND=graph sends through Microsoft Graph; otherwise SMTP_HOST turns
+ * on SMTP. Neither: no outbound mail.
+ */
+export function passwordResetConfig(): PasswordResetConfig | undefined {
+  const outbound = optional("MAIL_OUTBOUND", "smtp").toLowerCase();
+  if (outbound !== "smtp" && outbound !== "graph") {
+    throw new Error(`MAIL_OUTBOUND must be smtp or graph, got "${outbound}".`);
+  }
+  if (outbound === "graph") {
+    const base = appBaseUrl();
+    if (!base) throw new Error("APP_BASE_URL is required when MAIL_OUTBOUND=graph: reset links point at it.");
+    const from = required("MAIL_FROM");
+    const sender = (
+      optional("MAIL_GRAPH_SENDER", "") ||
+      optional("MAIL_GRAPH_MAILBOX", "") ||
+      parseMailbox(from)?.address ||
+      ""
+    ).toLowerCase();
+    if (!looksLikeAddress(sender)) {
+      throw new Error("MAIL_OUTBOUND=graph needs MAIL_GRAPH_SENDER (or MAIL_GRAPH_MAILBOX) to be an email address.");
+    }
+    return {
+      transport: "graph",
+      graph: { ...graphCredentials("MAIL_OUTBOUND=graph"), sender },
+      from,
+      appBaseUrl: base,
+      tokenTtlMs: integer("PASSWORD_RESET_MINUTES", 30, 5, 24 * 60) * 60_000,
+    };
+  }
   const host = optional("SMTP_HOST", "");
   if (!host) return undefined;
   const user = optional("SMTP_USER", "");
@@ -1024,12 +1119,14 @@ export function loadConfig(envFile = resolve(PACKAGE_ROOT, ".env")): Config {
     publicName: optional("PUBLIC_NAME", "Servicedesk"),
     ...(appBaseUrl() ? { appBaseUrl: appBaseUrl()! } : {}),
     ...(notificationSender() ? { notificationSender: notificationSender()! } : {}),
+    ...(optional("BASELINE_ON_START", "off").toLowerCase() === "on" ? { baselineOnStart: true } : {}),
     ...(optional("ITOP_DEFAULT_ORG_ID", "") ? { defaultOrgId: optional("ITOP_DEFAULT_ORG_ID", "") } : {}),
     tenancy: tenancyConfig(sessionStore),
     selfRegistration: optional("SELF_REGISTRATION", "off").toLowerCase() === "on",
     ...(mailIntakeConfig() ? { mailIntake: mailIntakeConfig()! } : {}),
     ...(eventsConfig() ? { events: eventsConfig()! } : {}),
     autoCloseIntervalMs: integer("AUTO_CLOSE_CHECK_MINUTES", 60, 0, 1_440) * 60_000,
+    reportSchedules: reportSchedulesConfig(),
     rca: rcaConfig(),
     aiBudget: aiBudgetConfig(),
     retention: retentionPolicyFromEnv(),

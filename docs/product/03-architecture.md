@@ -344,6 +344,7 @@ Requesters (the portal) are never gated, an administrator can always export, and
 |---|---|---|---|---|
 | Mail intake | BFF (`modules/mail-intake`) | `MAIL_INTAKE_INTERVAL_SECONDS` (default 60) | Reads unseen mail, creates incidents or adds replies to them | Logged; a message that fails is left unread and retried, then set aside after 3 attempts |
 | Auto-close | BFF (`modules/auto-close`) | `AUTO_CLOSE_CHECK_MINUTES` (default 60; 0 = never) | Closes resolved tickets past each tenant's delay, reminds callers first | Logged; next run retries |
+| Scheduled reports | BFF (`modules/reports`) | `REPORT_SCHEDULES` (auto: on with SMTP), `REPORT_SCHEDULES_CHECK_MINUTES` (default 5) | Emails each tenant's due report schedules (HTML summary + CSV), claiming the slot first so it never sends twice | Recorded on the schedule (last result); next slot retries |
 | Session sweeper | BFF | 5 min | Deletes expired sessions | Silent; next sweep retries |
 | Licence status refresh | BFF (licensing on) | 60 s | Recomputes each scope's licence state | Logged |
 | Usage snapshot | BFF (licensing on) | 1 h | Stores the day's peak usage; prunes beyond about two years | Logged |

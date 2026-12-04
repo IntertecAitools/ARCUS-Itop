@@ -12,39 +12,69 @@ import { validateWrite } from "../../shared/write-validation.js";
 import type {
   FieldChange,
   ImportClass,
+  ImportJob,
   ImportPlan,
   ImportReport,
   ImportReportListItem,
+  ImportReportSummary,
   ImportRequest,
   PlannedRow,
   ReportRow,
 } from "./data-import.types.js";
+import { completeHistorical, importedNote, legacyLikePattern, legacyRefProblem, legacyRefsOf } from "./historical-tickets.js";
 import {
   assertImportClass,
   chunks,
   comparable,
   importClasses,
+  importKind,
+  isHistoricalField,
   keyPart,
+  LEGACY_REF,
   mapLimit,
+  MAX_IMPORT_ROWS,
   parseTarget,
   type ColumnTarget,
 } from "./import-plan.js";
 import type { ImportReportStore } from "./report-store.js";
 
-/**
- * Most rows one import takes. Each row is one REST call (iTop's REST API has
- * no bulk create), about 0.05-0.15 s, run four at a time: 2,000 rows stay
- * well inside the platform's 300 s request limit.
- */
-export const MAX_IMPORT_ROWS = 2000;
+export { MAX_IMPORT_ROWS };
 /** Rows matched against iTop per query, and references looked up per query. */
-const LOOKUP_BATCH = 50;
+const LOOKUP_BATCH = 100;
+/** Lookup queries in flight at once. */
+const LOOKUP_CONCURRENCY = 4;
+/**
+ * Rows written per batch. Each row is one REST call (iTop's REST API has no
+ * bulk create), about 0.05-0.15 s, run WRITE_CONCURRENCY at a time; progress
+ * is reported after each batch.
+ */
+export const IMPORT_BATCH = 500;
 /** Writes in flight at once. */
 const WRITE_CONCURRENCY = 4;
+/** Above this many rows a report drops the per-field changes of created rows. */
+const COMPACT_REPORT_ABOVE = 5_000;
+/** Background imports running at once, across tenants: each holds its file's rows in memory. */
+const MAX_RUNNING_JOBS = 2;
+/** How long a finished job's progress stays readable. */
+const JOB_TTL_MS = 60 * 60 * 1000;
 
 /** A planned row with what running it sends to iTop. */
 interface WorkRow extends PlannedRow {
   fields: Record<string, unknown>;
+}
+
+export interface ImportProgress {
+  processed: number;
+  total: number;
+  batchesDone: number;
+  batches: number;
+}
+
+interface JobEntry {
+  job: ImportJob;
+  tenant: string;
+  login: string;
+  finishedAt?: number;
 }
 
 /**
@@ -64,6 +94,8 @@ export class DataImportService {
     private readonly timeZone: string,
   ) {}
 
+  private readonly jobs = new Map<string, JobEntry>();
+
   classes(): ImportClass[] {
     return importClasses(this.schema);
   }
@@ -79,12 +111,12 @@ export class DataImportService {
    * may be stale), then writes the creates and updates, four at a time. One
    * row failing never stops the rest. The report is kept.
    */
-  async run(className: string, request: ImportRequest): Promise<ImportReport> {
+  async run(className: string, request: ImportRequest, onProgress?: (progress: ImportProgress) => void): Promise<ImportReport> {
     const startedAt = new Date().toISOString();
     const { info, work } = await this.work(className, request);
     const comment = request.comment?.trim() || `Data import${request.fileName ? ` from ${request.fileName}` : ""}`;
 
-    const rows = await mapLimit(work, WRITE_CONCURRENCY, async (row): Promise<ReportRow> => {
+    const writeRow = async (row: WorkRow): Promise<ReportRow> => {
       const base = { line: row.line, key: row.key, changes: row.changes };
       if (row.action === "error") return { ...base, outcome: "error", errors: row.errors };
       if (row.action === "unchanged") return { ...base, outcome: "unchanged", id: row.id!, errors: [] };
@@ -111,7 +143,21 @@ export class DataImportService {
       } catch (error) {
         return { ...base, outcome: "error", ...(row.id ? { id: row.id } : {}), errors: [messageOf(error)] };
       }
-    });
+    };
+
+    // In batches, a few writes at a time; one batch finishes before the next starts.
+    const compact = work.length > COMPACT_REPORT_ABOVE;
+    const batches = chunks(work, IMPORT_BATCH);
+    const rows: ReportRow[] = [];
+    const summary: ImportReportSummary = { created: 0, updated: 0, unchanged: 0, error: 0 };
+    onProgress?.({ processed: 0, total: work.length, batchesDone: 0, batches: batches.length });
+    for (const [n, batch] of batches.entries()) {
+      for (const row of await mapLimit(batch, WRITE_CONCURRENCY, writeRow)) {
+        summary[row.outcome] += 1;
+        rows.push(compact && row.outcome === "created" ? { ...row, changes: [] } : row);
+      }
+      onProgress?.({ processed: rows.length, total: work.length, batchesDone: n + 1, batches: batches.length });
+    }
 
     const report: ImportReport = {
       id: randomUUID(),
@@ -120,16 +166,73 @@ export class DataImportService {
       startedAt,
       finishedAt: new Date().toISOString(),
       by: currentCaller()?.login ?? "",
-      summary: {
-        created: rows.filter((r) => r.outcome === "created").length,
-        updated: rows.filter((r) => r.outcome === "updated").length,
-        unchanged: rows.filter((r) => r.outcome === "unchanged").length,
-        error: rows.filter((r) => r.outcome === "error").length,
-      },
+      summary,
+      total: work.length,
+      batches: batches.length,
+      batchSize: IMPORT_BATCH,
+      ...(compact ? { compact: true } : {}),
       rows,
     };
     await this.reports.save(tenantKey(), report);
     return report;
+  }
+
+  /**
+   * Runs the import in the background and answers at once with its
+   * progress, for files too large to write inside one request. The
+   * request's columns are checked first, so a mapping mistake is a 400 here,
+   * not a failed job. Poll job(id); when done, its report is kept.
+   */
+  start(className: string, request: ImportRequest): ImportJob {
+    this.pruneJobs();
+    const info = assertImportClass(this.schema, className);
+    this.checkRows(request);
+    this.columnsOf(info, request);
+    const running = [...this.jobs.values()].filter((e) => e.job.status === "planning" || e.job.status === "writing");
+    if (running.length >= MAX_RUNNING_JOBS) {
+      throw new AppError("conflict", "Other imports are running; try again when one has finished.");
+    }
+    const job: ImportJob = {
+      id: randomUUID(),
+      className: info.name,
+      fileName: request.fileName ?? "",
+      status: "planning",
+      startedAt: new Date().toISOString(),
+      total: request.rows.length,
+      processed: 0,
+      batchesDone: 0,
+      batches: Math.ceil(request.rows.length / IMPORT_BATCH),
+    };
+    const entry: JobEntry = { job, tenant: tenantKey(), login: currentCaller()?.login ?? "" };
+    this.jobs.set(job.id, entry);
+    // Started inside the request, so it keeps running as the signed-in admin.
+    void this.run(className, request, (p) => {
+      Object.assign(job, { status: "writing", processed: p.processed, batchesDone: p.batchesDone, batches: p.batches });
+    }).then(
+      (report) => {
+        Object.assign(job, { status: "done", processed: report.rows.length, summary: report.summary, reportId: report.id });
+        entry.finishedAt = Date.now();
+      },
+      (error: unknown) => {
+        Object.assign(job, { status: "failed", error: messageOf(error) });
+        entry.finishedAt = Date.now();
+      },
+    );
+    return { ...job };
+  }
+
+  /** A background import's progress: the tenant's own only. */
+  job(id: string): ImportJob {
+    const entry = this.jobs.get(id);
+    if (!entry || entry.tenant !== tenantKey()) throw notFound("No such import in progress.");
+    return { ...entry.job };
+  }
+
+  private pruneJobs(): void {
+    const now = Date.now();
+    for (const [id, entry] of this.jobs) {
+      if (entry.finishedAt !== undefined && now - entry.finishedAt > JOB_TTL_MS) this.jobs.delete(id);
+    }
   }
 
   async listReports(): Promise<ImportReportListItem[]> {
@@ -166,8 +269,7 @@ export class DataImportService {
 
   // -------------------------------------------------------------------------
 
-  private async work(className: string, request: ImportRequest): Promise<{ info: ClassInfo; plan: ImportPlan; work: WorkRow[] }> {
-    const info = assertImportClass(this.schema, className);
+  private checkRows(request: ImportRequest): void {
     if (request.rows.length === 0) throw badRequest("The file has no rows to import.");
     if (request.rows.length > MAX_IMPORT_ROWS) {
       throw badRequest(
@@ -176,24 +278,56 @@ export class DataImportService {
         { rows: request.rows.length, max: MAX_IMPORT_ROWS },
       );
     }
+  }
 
-    // Columns: each mapped once, each a field of the class.
+  /**
+   * The mapped columns, each once and each a field of the class; the keys a
+   * row is matched on; for historical tickets, the column with the previous
+   * tool's reference (always the key) and only the fields a closed ticket has.
+   */
+  private columnsOf(info: ClassInfo, request: ImportRequest) {
+    const historical = importKind(info.name) === "historical_tickets";
     const columns: { index: number; target: ColumnTarget }[] = [];
     const seen = new Set<string>();
+    let legacyIndex = -1;
     request.columns.forEach((target, index) => {
       if (target === null) return;
+      if (historical && target === LEGACY_REF) {
+        if (legacyIndex >= 0) throw badRequest(`Two columns fill "${LEGACY_REF}"; map it once.`);
+        legacyIndex = index;
+        return;
+      }
       const parsed = parseTarget(this.schema, info, target);
+      if (historical && !isHistoricalField(parsed.code)) {
+        throw badRequest(`"${parsed.code}" is not a field a historical ticket is imported with.`);
+      }
       if (seen.has(parsed.code)) throw badRequest(`Two columns fill "${parsed.code}"; map it once.`);
       seen.add(parsed.code);
       columns.push({ index, target: parsed });
     });
+    if (historical && legacyIndex < 0) {
+      throw badRequest(
+        `Map a column to "${LEGACY_REF}", the ticket's reference in the previous tool: ` +
+          "it is kept on the ticket, and a re-run skips the tickets it already imported.",
+      );
+    }
     if (columns.length === 0) throw badRequest("Every column is skipped; map at least one.");
 
-    const keys = request.keys.map((key) => {
-      const column = columns.find((c) => c.target.target === key);
-      if (!column) throw badRequest(`The key "${key}" is not one of the mapped columns.`);
-      return column.target;
-    });
+    // A historical ticket is matched on its previous reference only.
+    const keys = historical
+      ? []
+      : request.keys.map((key) => {
+          const column = columns.find((c) => c.target.target === key);
+          if (!column) throw badRequest(`The key "${key}" is not one of the mapped columns.`);
+          return column.target;
+        });
+    return { historical, columns, keys, legacyIndex };
+  }
+
+  private async work(className: string, request: ImportRequest): Promise<{ info: ClassInfo; plan: ImportPlan; work: WorkRow[] }> {
+    const info = assertImportClass(this.schema, className);
+    this.checkRows(request);
+    const { historical, columns, keys, legacyIndex } = this.columnsOf(info, request);
 
     const references = await this.resolveReferences(columns, request.rows);
 
@@ -232,24 +366,52 @@ export class DataImportService {
           errors.push(messageOf(error));
         }
       }
+      if (historical) {
+        const legacy = (cells[legacyIndex] ?? "").trim();
+        if (!legacy) errors.push(`The key column "${LEGACY_REF}" is empty.`);
+        const problem = legacy ? legacyRefProblem(legacy) : undefined;
+        if (problem) errors.push(problem);
+        if (legacy && !problem) errors.push(...completeHistorical(info, fields, legacy));
+        return { line: i + 2, errors, fields, shown, id, keyValues: [legacy], key: `${LEGACY_REF}=${legacy}`, legacy };
+      }
       const keyValues = keys.map((k) => (k.code === "id" ? id : fields[k.code]));
       // A key cell that holds something but failed has its error already.
       for (const k of keys) {
         if (shown[k.code] === undefined) errors.push(`The key column "${k.target}" is empty.`);
       }
       const key = keys.map((k) => `${k.target}=${shown[k.code] ?? ""}`).join(", ");
-      return { line: i + 2, errors, fields, shown, id, keyValues, key };
+      return { line: i + 2, errors, fields, shown, id, keyValues, key, legacy: "" };
     });
 
     // Existing records, by the rows' keys.
     const outputCodes = columns.filter((c) => c.target.code !== "id").map((c) => c.target.code);
     const matchable = prepared.filter((p) => p.errors.length === 0 && keys.length > 0);
     const existing = await this.findExisting(info, keys, matchable.map((p) => p.keyValues), outputCodes);
+    const imported = historical
+      ? await this.findImported(info, prepared.filter((p) => p.errors.length === 0).map((p) => p.legacy))
+      : new Map<string, number[]>();
 
     const firstLine = new Map<string, number>();
     const work: WorkRow[] = prepared.map((p) => {
       const row: WorkRow = { line: p.line, action: "error", key: p.key, changes: [], errors: p.errors, fields: p.fields };
       if (p.errors.length > 0) return row;
+
+      if (historical) {
+        const signature = keyPart(p.legacy);
+        const earlier = firstLine.get(signature);
+        if (earlier !== undefined) {
+          row.errors = [`Same ${LEGACY_REF} as line ${earlier}; each ticket can be in the file once.`];
+          return row;
+        }
+        firstLine.set(signature, p.line);
+        const already = imported.get(signature) ?? [];
+        if (already.length > 0) {
+          // Imported by an earlier run: skipped, never duplicated.
+          row.id = already[0];
+          row.action = "unchanged";
+          return row;
+        }
+      }
 
       if (keys.length > 0) {
         const signature = p.keyValues.map(keyPart).join("\u0001");
@@ -281,6 +443,10 @@ export class DataImportService {
         validateWrite(info, p.fields, { mode: "create", timeZone: this.timeZone });
         row.action = "create";
         row.changes = Object.keys(p.fields).map((field) => ({ field, from: "", to: p.shown[field] ?? String(p.fields[field]) }));
+        if (historical) {
+          // A case log is no import column; the note goes with the create.
+          row.fields = { ...p.fields, private_log: importedNote(p.legacy, String(p.fields["status"]), request.fileName ?? "") };
+        }
       } catch (error) {
         row.errors = [messageOf(error)];
       }
@@ -317,13 +483,15 @@ export class DataImportService {
       const values = [...new Set(rows.map((r) => (r[index] ?? "").trim()).filter(Boolean))];
       const found = new Map<string, number[]>();
       const targetClass = target.field.target;
-      for (const batch of chunks(values, LOOKUP_BATCH)) {
+      const results = await mapLimit(chunks(values, LOOKUP_BATCH), LOOKUP_CONCURRENCY, (batch) => {
         const list = batch.map((v) => (target.lookup === "id" ? String(Number(v) || 0) : quoteString(v))).join(", ");
-        const result = await this.client.call("core/get", {
+        return this.client.call("core/get", {
           class: targetClass,
           key: `SELECT ${targetClass} WHERE ${target.lookup} IN (${list})`,
           output_fields: target.lookup === "id" ? "id" : `id,${target.lookup}`,
         });
+      });
+      for (const result of results) {
         for (const object of normalizeObjects(result.objects)) {
           const value = keyPart(target.lookup === "id" ? object.id : object.fields[target.lookup]);
           found.set(value, [...(found.get(value) ?? []), object.id]);
@@ -350,25 +518,63 @@ export class DataImportService {
     const outputFields = ["id", ...outputCodes, ...pickerNames].join(",");
     const literal = (key: ColumnTarget, value: unknown) =>
       key.code === "id" || key.field?.ui === "picker" ? String(Number(value) || 0) : quoteString(String(value));
-    const signatures = new Set(rows.map((values) => values.map(keyPart).join("\u0001")));
-    const unique = [...signatures].map((s) => rows.find((values) => values.map(keyPart).join("\u0001") === s)!);
+    // One row per signature, first seen kept.
+    const bySignature = new Map<string, unknown[]>();
+    for (const values of rows) {
+      const signature = values.map(keyPart).join("\u0001");
+      if (!bySignature.has(signature)) bySignature.set(signature, values);
+    }
+    const signatures = new Set(bySignature.keys());
+    const unique = [...bySignature.values()];
 
-    for (const batch of chunks(unique, LOOKUP_BATCH)) {
+    const results = await mapLimit(chunks(unique, LOOKUP_BATCH), LOOKUP_CONCURRENCY, (batch) => {
       const where =
         keys.length === 1
           ? `${keys[0]!.code} IN (${batch.map((v) => literal(keys[0]!, v[0])).join(", ")})`
           : batch.map((v) => `(${keys.map((k, n) => `${k.code} = ${literal(k, v[n])}`).join(" AND ")})`).join(" OR ");
-      const result = await this.client.call("core/get", {
+      return this.client.call("core/get", {
         class: info.name,
         key: `SELECT ${info.name} WHERE ${where}`,
         output_fields: outputFields,
       });
+    });
+    for (const result of results) {
       for (const object of normalizeObjects(result.objects)) {
         const signature = keys.map((k) => keyPart(k.code === "id" ? object.id : object.fields[k.code])).join("\u0001");
         if (!signatures.has(signature)) continue;
         const list = out.get(signature) ?? [];
         if (!list.some((o) => o.id === object.id)) list.push(object);
         out.set(signature, list);
+      }
+    }
+    return out;
+  }
+
+  /**
+   * Tickets an earlier run imported, by the previous tool's reference (lower
+   * case) -> ids: the marker line in their description. The LIKE may match
+   * more than asked (a reference holding % or _), so the marker is read back.
+   */
+  private async findImported(info: ClassInfo, refs: string[]): Promise<Map<string, number[]>> {
+    const out = new Map<string, number[]>();
+    const wanted = new Set(refs.map(keyPart));
+    const unique = [...new Set(refs)];
+    const results = await mapLimit(chunks(unique, LOOKUP_BATCH), LOOKUP_CONCURRENCY, (batch) =>
+      this.client.call("core/get", {
+        class: info.name,
+        key: `SELECT ${info.name} WHERE ${batch.map((ref) => `description LIKE ${quoteString(legacyLikePattern(ref))}`).join(" OR ")}`,
+        output_fields: "id,description",
+      }),
+    );
+    for (const result of results) {
+      for (const object of normalizeObjects(result.objects)) {
+        for (const ref of legacyRefsOf(object.fields["description"])) {
+          const key = keyPart(ref);
+          if (!wanted.has(key)) continue;
+          const list = out.get(key) ?? [];
+          if (!list.includes(object.id)) list.push(object.id);
+          out.set(key, list);
+        }
       }
     }
     return out;

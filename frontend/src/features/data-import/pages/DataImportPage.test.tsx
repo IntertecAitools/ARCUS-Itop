@@ -43,6 +43,34 @@ describe('DataImportPage', () => {
   }, 45_000);
 });
 
+describe('DataImportPage: knowledge articles and historical tickets', () => {
+  it('offers the new import types with their template, and imports historical tickets on their old reference', async () => {
+    const user = userEvent.setup({ delay: null });
+    renderWithProviders(<DataImportPage />);
+
+    const records = await screen.findByLabelText('Records to load');
+    expect(within(records).getByRole('option', { name: 'FAQ (Knowledge articles)' })).toBeInTheDocument();
+    await user.selectOptions(records, 'UserRequest');
+    expect(screen.getByText(/created once, directly in its final state/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Template' })).toBeInTheDocument();
+
+    const file = new File(['Reference in the previous tool,Title,Ref\nOLD-1,Laptop slow,R-1\n'], 'old.csv', { type: 'text/csv' });
+    await user.upload(screen.getByLabelText('File to import'), file);
+    expect(await screen.findByLabelText('Field for column Reference in the previous tool')).toHaveValue('legacy_ref');
+    // iTop's own reference is not a column a historical ticket fills.
+    expect(screen.getByLabelText('Field for column Ref')).toHaveValue('');
+    // No keys to tick: the previous reference is the key.
+    expect(screen.getByText(/matched on its reference in the previous tool/)).toBeInTheDocument();
+    expect(screen.queryByText('Match existing records on')).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Preview' }));
+    await screen.findByText('Preview — nothing written yet');
+    await user.click(screen.getByRole('button', { name: /Run import/ }));
+    expect(await screen.findByText('Import finished')).toBeInTheDocument();
+    expect(screen.getByText('1 created')).toBeInTheDocument();
+  }, 45_000);
+});
+
 describe('SyncSourcesPage', () => {
   it('defines a source with its keys and delete policy', async () => {
     const user = userEvent.setup({ delay: null });

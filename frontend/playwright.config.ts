@@ -40,7 +40,19 @@ export default defineConfig({
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
   },
-  projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
+  projects: [
+    { name: 'chromium', use: { ...devices['Desktop Chrome'] }, testIgnore: /mobile\.spec\.ts/ },
+    // Phones (FUN-10): the portal, the agent workspace and approvals on a small
+    // touch screen, where the navigation folds into a menu. Both run in
+    // Chromium so CI needs one browser; the iPhone project keeps Safari's
+    // screen size, pixel ratio, touch and user agent.
+    { name: 'mobile-android', use: { ...devices['Pixel 7'] }, testMatch: /mobile\.spec\.ts/ },
+    {
+      name: 'mobile-iphone',
+      use: { ...devices['iPhone 14'], browserName: 'chromium', defaultBrowserType: 'chromium' },
+      testMatch: /mobile\.spec\.ts/,
+    },
+  ],
   globalSetup: live ? './tests/journeys/support/live-setup.ts' : undefined,
   webServer: live
     ? {
