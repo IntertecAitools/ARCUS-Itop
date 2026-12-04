@@ -195,6 +195,27 @@ Nothing for iTop: it is never published.
 
 ### 6. First sign-in and the starting data
 
+**The baseline configuration.** A fresh installation can start from the
+shipped baseline instead of typing the catalogue and SLAs in: a priority
+matrix, two SLA templates (Standard and Premium, TTO and TTR for P1–P4,
+incidents and requests), a service family with five services and their
+request types, a support contract tying each service to its SLA, help
+articles (getting started, accounts, known issues) and four bilingual
+(English and Arabic) notification rules, every text with its Arabic version.
+Set `BASELINE_ON_START=on` in `prod.env` (and `ITOP_DEFAULT_ORG_ID` when
+there is more than one organisation) to apply it at start, or run it once:
+
+```bash
+docker compose -f docker/docker-compose.prod.yml --env-file docker/prod.env exec bff node dist/cli/baseline.js apply
+```
+
+It is safe to repeat: only what is missing is created, and records an
+administrator renamed are not brought back. Notification rules need
+`NOTIFICATION_FROM` and `APP_BASE_URL`; without them the rest is applied and
+the command says so. For the UAE or KSA, add the working week and public
+holidays under Administration → Business hours (presets and "Add UAE/KSA
+public holidays"). Then rename the organisation and add people as below.
+
 Open `https://helpdesk.example.com` and sign in as `ITOP_ADMIN_USER`. Then
 enter the starting data in the platform, in this order (each step uses the
 ones before it). Each type is a list in the sidebar's module groups (named

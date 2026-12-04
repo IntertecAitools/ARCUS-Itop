@@ -31,6 +31,11 @@ export function registerEventRoutes(app: FastifyInstance, events: EventIntakeSer
   });
 
   app.get("/api/admin/events", async () => events.stats());
+  // The event console (FUN-05): faults and the incident each feeds.
+  app.get("/api/admin/events/correlations", async (request) => {
+    const limit = Number((request.query as { limit?: string } | undefined)?.limit ?? 50);
+    return { items: await events.correlations(Number.isFinite(limit) ? Math.max(1, Math.min(500, limit)) : 50) };
+  });
 
   app.addHook("onReady", async () => {
     await events.ready();

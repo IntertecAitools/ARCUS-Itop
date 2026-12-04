@@ -117,6 +117,7 @@ export const ar: Messages = {
     'business-hours': 'ساعات العمل',
     'assignment-rules': 'قواعد الإسناد',
     'auto-close': 'الإغلاق التلقائي',
+    'event-console': 'وحدة الأحداث',
     'report-schedules': 'التقارير المجدولة',
     'change-rules': 'قواعد خطط التغيير',
     audit: 'التدقيق',

@@ -604,6 +604,18 @@ export const modules: ModuleDefinition[] = [
     component: lazy(() => import('@/features/auto-close').then((m) => ({ default: m.AutoClosePage }))),
   },
   {
+    id: 'event-console',
+    feature: 'service_desk',
+    home: 'IncidentManagement',
+    label: 'Event console',
+    path: 'event-console',
+    icon: BellRing,
+    group: 'administration',
+    description: 'Alerts from monitoring, grouped by fault, and the incident each fault feeds.',
+    adminOnly: true,
+    component: lazy(() => import('@/features/events').then((m) => ({ default: m.EventConsolePage }))),
+  },
+  {
     id: 'report-schedules',
     feature: 'service_desk',
     home: 'ServiceManagement',

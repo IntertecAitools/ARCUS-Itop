@@ -118,6 +118,7 @@ export const en = {
     'business-hours': 'Business hours',
     'assignment-rules': 'Assignment rules',
     'auto-close': 'Auto-close',
+    'event-console': 'Event console',
     'report-schedules': 'Scheduled reports',
     'change-rules': 'Change plan rules',
     audit: 'Audit',

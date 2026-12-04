@@ -44,6 +44,10 @@ export interface Correlation {
   firstSeen: string;
   lastSeen: string;
   count: number;
+  /** When the last event of the key reported the fault cleared ("ok"); absent while it is open. */
+  clearedAt?: string;
+  /** What the monitoring tool called it, for the event console. */
+  title?: string;
 }
 
 export interface QueueStats {
@@ -68,6 +72,8 @@ export interface EventQueue {
   stats(): Promise<QueueStats>;
   correlation(key: string): Promise<Correlation | undefined>;
   saveCorrelation(c: Correlation): Promise<void>;
+  /** The most recently seen correlations, newest first: the event console. */
+  recentCorrelations(limit: number): Promise<Correlation[]>;
   ready(): Promise<void>;
 }
 
@@ -133,6 +139,13 @@ export class MemoryEventQueue implements EventQueue {
   async saveCorrelation(c: Correlation): Promise<void> {
     this.correlations.set(c.key, { ...c });
   }
+
+  async recentCorrelations(limit: number): Promise<Correlation[]> {
+    return [...this.correlations.values()]
+      .sort((a, b) => b.lastSeen.localeCompare(a.lastSeen))
+      .slice(0, limit)
+      .map((c) => ({ ...c }));
+  }
 }
 
 /** Times are stored as UTC wall-clock text and read back formatted as UTC (never through the driver's local zone). */
@@ -175,6 +188,14 @@ export class MySqlEventQueue implements EventQueue {
            event_count INT NOT NULL
          ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
       );
+      // Columns added later (event console): a table made before them gets them here.
+      for (const column of ["cleared_at DATETIME(3) NULL", "title VARCHAR(255) NULL"]) {
+        try {
+          await this.pool.query(`ALTER TABLE bff_event_correlation ADD COLUMN ${column}`);
+        } catch (error) {
+          if ((error as { errno?: number }).errno !== 1060) throw error; // ER_DUP_FIELDNAME: already there
+        }
+      }
     })().catch((error: unknown) => {
       this.init = undefined;
       throw error;
@@ -242,31 +263,59 @@ export class MySqlEventQueue implements EventQueue {
     };
   }
 
-  async correlation(key: string): Promise<Correlation | undefined> {
-    await this.ready();
-    const [rows] = await this.pool.query<RowDataPacket[]>(`SELECT incident_id, ref, event_count,
+  private static readonly COLUMNS = `corr_key, incident_id, ref, event_count, title,
               CONCAT(DATE_FORMAT(first_seen, '%Y-%m-%dT%H:%i:%s.%f'), 'Z') AS first_seen,
-              CONCAT(DATE_FORMAT(last_seen, '%Y-%m-%dT%H:%i:%s.%f'), 'Z') AS last_seen
-         FROM bff_event_correlation WHERE corr_key = ?`, [key]);
-    const r = rows[0];
-    if (!r) return undefined;
+              CONCAT(DATE_FORMAT(last_seen, '%Y-%m-%dT%H:%i:%s.%f'), 'Z') AS last_seen,
+              CONCAT(DATE_FORMAT(cleared_at, '%Y-%m-%dT%H:%i:%s.%f'), 'Z') AS cleared_at`;
+
+  private static row(r: RowDataPacket): Correlation {
     return {
-      key,
+      key: String(r["corr_key"]),
       incidentId: String(r["incident_id"]),
       ref: String(r["ref"]),
       firstSeen: iso(r["first_seen"]),
       lastSeen: iso(r["last_seen"]),
       count: Number(r["event_count"]),
+      ...(r["cleared_at"] ? { clearedAt: iso(r["cleared_at"]) } : {}),
+      ...(r["title"] ? { title: String(r["title"]) } : {}),
     };
+  }
+
+  async correlation(key: string): Promise<Correlation | undefined> {
+    await this.ready();
+    const [rows] = await this.pool.query<RowDataPacket[]>(
+      `SELECT ${MySqlEventQueue.COLUMNS} FROM bff_event_correlation WHERE corr_key = ?`,
+      [key],
+    );
+    return rows[0] ? MySqlEventQueue.row(rows[0]) : undefined;
+  }
+
+  async recentCorrelations(limit: number): Promise<Correlation[]> {
+    await this.ready();
+    const [rows] = await this.pool.query<RowDataPacket[]>(
+      `SELECT ${MySqlEventQueue.COLUMNS} FROM bff_event_correlation ORDER BY last_seen DESC LIMIT ?`,
+      [Math.max(1, Math.min(500, Math.floor(limit)))],
+    );
+    return rows.map((r) => MySqlEventQueue.row(r));
   }
 
   async saveCorrelation(c: Correlation): Promise<void> {
     await this.pool.query<ResultSetHeader>(
-      `INSERT INTO bff_event_correlation (corr_key, incident_id, ref, first_seen, last_seen, event_count)
-       VALUES (?, ?, ?, ?, ?, ?)
+      `INSERT INTO bff_event_correlation (corr_key, incident_id, ref, first_seen, last_seen, event_count, cleared_at, title)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
        ON DUPLICATE KEY UPDATE incident_id = VALUES(incident_id), ref = VALUES(ref),
-         first_seen = VALUES(first_seen), last_seen = VALUES(last_seen), event_count = VALUES(event_count)`,
-      [c.key.slice(0, 255), c.incidentId, c.ref, sqlTime(c.firstSeen), sqlTime(c.lastSeen), c.count],
+         first_seen = VALUES(first_seen), last_seen = VALUES(last_seen), event_count = VALUES(event_count),
+         cleared_at = VALUES(cleared_at), title = COALESCE(VALUES(title), title)`,
+      [
+        c.key.slice(0, 255),
+        c.incidentId,
+        c.ref,
+        sqlTime(c.firstSeen),
+        sqlTime(c.lastSeen),
+        c.count,
+        c.clearedAt ? sqlTime(c.clearedAt) : null,
+        c.title?.slice(0, 255) ?? null,
+      ],
     );
   }
 }

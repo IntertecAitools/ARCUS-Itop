@@ -284,11 +284,13 @@ function RegionalCalendars() {
     apply.mutate(
       { calendarId },
       {
-        onSuccess: (r) =>
+        onSuccess: (data) => {
+          const r = data as { added: number; skipped: number; provisional: number };
           setDone(
             `${label}: ${r.added} added, ${r.skipped} already there.` +
               (r.provisional ? ` ${r.provisional} Islamic holiday date${r.provisional === 1 ? ' is' : 's are'} expected dates: move them if the official announcement differs.` : ''),
-          ),
+          );
+        },
       },
     );
   return (
