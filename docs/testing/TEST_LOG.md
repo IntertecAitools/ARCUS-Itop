@@ -4,6 +4,23 @@ Every test run, newest last. Entries are appended automatically by `.claude/hook
 
 ## Sessions
 
+### 2026-12-04 — DR, backup and data exit (BKP-03, BKP-10, BKP-12, BKP-13, BKP-14, HA-11, DPP-10)
+
+Branch `claude/readiness-dr-backup-1c8b18`. New `backend/src/platform/data-rights/` (retention, a person's data, full customer export, contract-end deletion and certificate), `npm run data`, admin routes under `/api/admin/retention` and `/api/admin/data-subjects`; Terraform for an Object Lock vault (off by default); a clean-server restore script; seven operations documents. The hook did not record these runs (several ran in the background), so they are listed here.
+
+| What ran | Result |
+|---|---|
+| `terraform fmt -check` on `backup-vault.tf` | ✅ |
+| `terraform init -backend=false` (provider from another worktree's cache, no download) + `terraform validate` | ✅ "The configuration is valid." Not planned or applied: no AWS change |
+| `bash -n deploy/dr/restore-clean.sh` | ✅ syntax only (no shellcheck on this machine; not run: needs Docker and S3) |
+| Backend typecheck, build | ✅ no errors; `dist/cli/data.js` built |
+| New `backend/test/data-rights.test.ts` | ✅ 28/28: retention settings and refusals, dry run vs apply, closed-ticket count only; SQL store (missing table = empty, no secrets exported, dry run counts only, pseudonymised audit, tenant row last); person find (quoted OQL), export without passwords, correction field list, erasure confirm, dry run, accounts disabled and renamed, sessions and MFA removed; export paging (501 tickets), org filter on every query, attachments decoded under safe names, manifest checksums, CSV formula defusing, empty org list matches nothing; contract-end order, confirmation, recount, certificate checksum, incomplete run; the four routes |
+| Backend unit tests, full (twice: before and after the last doc and config edits) | ✅ 1053/1053 both times, 0 failed |
+
+Bugs found and fixed while testing (before the commit): the test fake answered `SELECT UserRequest` as `SELECT User` (test only); retention called an optional logger method directly (typecheck).
+
+Not covered: **nothing ran against a live install** (C: nearly full, Docker unavailable): the export, deletion, erasure and retention against the local iTop, and a real restore drill with `restore-clean.sh`. Before relying on them: run `npm run data -- export --all` and `delete-plan` against the local iTop, an erasure dry run on a test person, and one restore drill, and record them here. The OQL assumptions to confirm there: `User.org_id`, `Attachment.item_org_id`, `close_date` on `Ticket`, `output_fields: "*+"` on abstract classes, and `core/delete` with an OQL key.
+
 ### 2026-12-03 — Change impact view (Impact tab, CAB queue column, risk hint)
 
 New `GET /api/changes/:id/impact`: one `core/get_related` call from all the change's CIs (an OQL key), plus services, customers with contracts in force, open incidents and clashes (calendar plus changes on an affected CI). Screens: the change's Impact tab, an Impact column on Awaiting CAB, a suggested answer under the risk question "what is affected?". The CI impact graph was split into `ImpactGraph` so both tabs draw with the same code; `layoutGraph` now takes several roots.
