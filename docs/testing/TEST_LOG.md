@@ -24,10 +24,42 @@ Bugs found and fixed while testing: a `define` inside an `if` block broke the ch
 
 CI on PR #96, first run: two failures, both fixed. (1) "Kubernetes chart": kubeconform has no schema for OpenShift's `Route`, so the `values-openshift.yaml` render errored; that step now skips the `Route` kind only (the later steps never ran in that run). (2) "Security scans", IaC: Trivy KSV-0056 (HIGH) on `deploy/operator/config/rbac.yaml`, because the operator Role could change Services, Ingresses and NetworkPolicies. Not accepted as a risk: the Role is now read-only on those three, and whether the operator may ever change them is an open decision in `docs/deployment/operator-design.md`.
 
-After merging main (#89–#93) into PR #96 (only conflict: this file, both sides kept; main changed nothing under .github, docker or deploy, and the chart's script copies still match docker/): `helm lint --strict` passed, all 8 renders, all 5 guard rails refuse, operator tests 12/12, pre-flight tests 21/21.
+After merging main into PR #96 twice (#89–#93, then #94, #95, #97; the only conflict both times: this file, both sides kept; main changed nothing under docker or deploy and only added .github/workflows/evidence.yml, and the chart's script copies still match docker/): `helm lint --strict` passed, all 8 renders, all 5 guard rails refuse, operator tests 12/12, pre-flight tests 21/21.
 
 Not covered: any install on a live cluster (AKS, OpenShift, RKE2, upstream), so the engine setup init container, the setup lock on ReadWriteMany, backups from the CronJob, NetworkPolicies, HPAs scaling and the root-start containers under each platform's admission are all **to verify** (docs/deployment/hypervisor-test-plan.md K-1…K-8); the operator's `main.mjs`; the GitOps examples against Argo CD / Flux.
 
+### 2026-12-04 — Compliance mappings and evidence collector (CMP-03, 04, 05, 07, 10, DPP-02)
+
+Branch `claude/readiness-compliance-27bee6`. Documents and a read-only collector; no product code changed, so the backend and frontend suites were not run. Nothing was run against production (no `--aws`, no `--bff` on the real service).
+
+| Check | Result |
+|---|---|
+| `node --test security/evidence/lib.test.mjs` | passed, 11/11 (report parsing, CSV formula defusing, accepted-risk expiry, access-review flags, backup gaps, wrapped status lines, options) |
+| Collector, `--ci`, real GitHub | passed: CI history (30 runs on main) and the `security-reports` / `image-reports` artifacts of run 47273664543 downloaded and summarised: 7 reports, 0 blocking, 182 critical/high with no fix yet (all in the engine image's OS packages) |
+| Collector, `--bff` against a stand-in BFF (scratch script, 205 accounts, 1,201 audit entries) | passed: users paged (2 pages), audit paged past 500, flagged accounts first, `=cmd` in a detail defused; a wrong session gives "not collected: HTTP 401" |
+| `build_matrix.py`, then `--check`, then again | tables written into 7 markdown files; `--check` clean; second run changes nothing; workbook opens (11 sheets); no mention of the engine product in the docs or the workbook |
+
+After merging `main` (#89–#93, then #97 and #94) into the branch: TEST_LOG conflict resolved keeping both sides; capability sources that pointed at PR #93 now point at the merged files; unit tests 11/11 again; `build_matrix.py --check` clean; collector run on the merged tree: 38 documents (34 draft), 7 base images, 0 expired acceptances, 109 test sessions.
+
+Bugs found and fixed on the way (in this PR's own code): wrapped `**Status: ...**` lines were missed (14 of 29 documents had "no status line"); the collector took scan reports from a CI run that had been cancelled; the table markers did not match an empty section.
+
+Not covered: `--aws` (day logic unit-tested only); `--bff` against the real service with SSO/MFA; the `Evidence` workflow itself (runs after merge, or by hand); the control texts themselves (to be checked against the official sources, as each document says).
+
+### 2026-12-04 — Deployed delivery pack and partner pack (DEP-01–06, 08–10, DPP-12, PAT-09/11, LEG-07, LEG-10, SUP-09)
+
+Documents only: `docs/delivery/deployed/` (10 files) and `docs/partners/` (3 files). No code changed, so no unit tests, typecheck or build were run.
+
+| Check | Result |
+|---|---|
+| Every relative link and every repository path named in the new files exists (small Python check over `](…)` links and `` `docs/…` ``, `` `backend/…` ``, `` `deploy/…` `` paths) | passed, 0 missing |
+| Engine name absent from the new customer- and partner-facing files (`grep -ri itop docs/delivery/deployed docs/partners`) | passed, 0 hits |
+| Effort totals in DEP-03 §4.1 added up by hand | two Premium totals were wrong (26.5 → 26, 42.5 → 40.5); fixed before commit |
+
+Facts found while writing (listed in `docs/delivery/deployed/README.md`, not fixed here): only one application server is supported, so the Large tier and automatic failover cannot be sold yet; Kubernetes is not a supported install until the Helm stream lands; there is no offline image bundle; AI accepts only the Anthropic API or Bedrock, so an on-premises model needs a new provider; SSO is OpenID Connect only (no SAML).
+
+Not covered: nothing was tried on a real customer-like installation (restore timings, DR RPO/RTO, alert tests in DEP-09 are design targets); GPU sizing in DEP-10 is from public specifications, not measured; legal and price items are drafts awaiting Legal and Finance.
+
+Later the same day: PR #94 merged with `main` twice (after #89–#93, then after #97). Only this file conflicted; both sides kept. `docs/delivery/README.md` merged on its own and keeps #97's new rows and the link to `deployed/` and `partners/`. The link/path check and the engine-name grep were re-run on the merged tree: 0 missing, 0 hits.
 ### 2026-12-04 — Support, implementation and sales documents (IMP-02/03/08, SUP-04/08/12, DOC-08, GTM-02/04)
 
 Branch `claude/readiness-sales-support-docs-b0e334`. Documents only, plus a new documentation site in `docs-portal/` (Docusaurus 3.10.2). No product code changed, so no unit, API or browser tests were run.
@@ -45,6 +77,7 @@ Branch `claude/readiness-sales-support-docs-b0e334`. Documents only, plus a new 
 CI on the PR (head `9e85d8dd`): every job passed except **Security scans**: the dependency scan (Trivy) found 9 HIGH/CRITICAL in `docs-portal/package-lock.json`, all from Docusaurus's own dependencies: `serialize-javascript` 6.0.2, `tinypool` 1.1.1, `websocket-driver` 0.7.5. Fixed with npm `overrides` in `docs-portal/package.json` (7.1.4, 2.2.0, 0.8.3); after that `npm run build` passed again (both locales) and `npm start` served `/agent-guide` (200). Trivy was not run locally (not installed here); the re-run on the PR is the check.
 
 Bugs found: the docs-portal dependency vulnerabilities above. Not covered: the Arabic texts in SUP-04 and the portal home page have not been reviewed by a native speaker; competitor statements in GTM-02 are unverified by design (marked **[verify]**); the docs site is not hosted anywhere, and no CI job builds it yet.
+
 ### 2026-12-04 (later) — PR #93 merged with `main` after #92 (performance)
 
 TEST_LOG conflict only (kept both); #92's changes to `env.ts` and
