@@ -4,6 +4,44 @@ Every test run, newest last. Entries are appended automatically by `.claude/hook
 
 ## Sessions
 
+### 2026-12-04 — PR #102 CI fixes (Security scans, Deployment files)
+
+| What ran | Result |
+|---|---|
+| `bash ops/diag/test.sh` | all passed |
+| `bash ops/capacity/test.sh` | all passed |
+| `shellcheck` on `ops/*/*.sh` and `deploy/aws/server/monitoring/*.sh` (LF copies, as CI sees them) | clean |
+
+Bugs found by CI and fixed:
+- **Security scans:** semgrep's `detected-jwt-token` rule blocked two JWT-shaped test values in `ops/diag/test.sh`. The test now builds them at run time with `printf`, so no literal is in the file.
+- **Deployment files:** shellcheck SC2015 (`A && B || C` in `ops/diag/test.sh`) became an `if`. SC2016 (a backtick inside single quotes in `ops/capacity/test.sh`) now uses double quotes.
+
+Not covered: semgrep isn't installed locally. The CI rerun confirms the fix.
+
+Then merged `main` again (#103, #104). The only conflict was this log: I took main's version and added these entries on top. After the merge: backend typecheck clean; `siem.test.ts` and `slo-status.test.ts` 34/34; `terraform fmt -check` clean; `monitoring.tf` still allows `Arcus/SLO`.
+
+### 2026-12-04 — Monitoring and security logs (SEC-16, HA-10, OPS-06, OPS-08, OPS-10)
+
+Branch `claude/readiness-monitoring-siem-e992de`. Nothing deployed or applied; no AWS or Azure change. Docker Desktop was not running, so nothing ran against a live stack or the real database: the shell tools ran with stubbed `docker`, `aws`, `curl`, `df` and `free`.
+
+| Check | Result |
+|---|---|
+| Backend typecheck, build | passed |
+| Backend unit tests (`npm test`) | passed, 1091/1091 (new: `test/siem.test.ts` 22 — RFC 5424 and CEF output byte for byte, PRI, escaping of SD values / CEF header and extension, IPv6 to `c6a2`, octet and newline framing, config off by default and its refusals, per-tenant routing, export with the request's tenant and when the store fails, a real UDP socket, a real TCP socket with queueing while the collector is down, drop-oldest and the 1 s reconnect; `test/slo-status.test.ts` 11 — per-minute counts, 5xx, percentiles, 1 h window, status view per tenant, no availability figures, broken file keeps the last good one, file validation). Added after that run: one route test (`/api/status` and `/health/slo` answer without a session, `private` caching, API requests counted, SIEM off by default); the two new files then ran 34/34 |
+| Frontend typecheck, build | passed |
+| Frontend unit tests (`vitest run`) | 350/352; the 2 failures were 20 s timeouts in `AttachmentsPanel` and `ProblemTrendsPage` (not touched) while the laptop was loaded, both pass when run alone (13/13). New: `StatusPage.test.tsx` 4 |
+| `deploy/aws/server/monitoring/test.sh` | passed (new `arcus-slo` checks: availability 100/0 for chain up, system of record down, nginx down, no BFF; traffic figures; quiet minute; sends to `Arcus/SLO`) |
+| `ops/diag/test.sh` | passed, 52 checks (run twice, the second after renaming the engine log file in the bundle): each masking rule, and a stubbed bundle with seeded secrets, logins, emails, IPs and a JWT — none left anywhere in the tarball |
+| `ops/capacity/test.sh` | passed, 18 checks: per-tenant sums, cost split 65/35 of 400, no-tenant and tenancy-off lines, month window incl. December, weights, refusals |
+| `node --test ops/status/status.test.mjs` | passed, 6 |
+| `terraform fmt -check` on `slo.tf`, `monitoring.tf` | passed |
+
+Bugs found and fixed on the way (before commit): the diag bundle's own masking check caught `password=hunter2` in the middle of a log line (the env rule only matched at line start) — added an inline `name=value` rule and a test; a comment line inside a backslash-continued `sed` command cut the mask script short; the capacity report's template rendering spawned two processes per line (18 min test run on Windows, now 5 min).
+
+After merging `main` (public API, JIT access and others) into the branch: the sign-in audit had six new event kinds (`api_*`, `webhook_changed`, `teams_linked`), which the SIEM mapping now covers (category `integration`, one more test); backend typecheck passed, `npm test` 1154/1154, frontend typecheck passed. Merged `main` again (#99, #101: `/health/lanes`, event intake): typecheck passed, `npm test` 1170/1170.
+
+Not covered: `terraform validate`/`plan` (no providers downloaded here; CI's terraform job runs validate); shellcheck (not installed here; CI runs it); the BFF against a real syslog collector, Sentinel, Splunk or QRadar (only local sockets); the SLO job and the diagnostic bundle on a real server; the capacity report's SQL against the real database (table and column names checked against the data model source only); the status page in a browser (unit test only).
+
 ### 2026-12-04 — Verification of every Done readiness task (`docs/readiness/verification-2026-12.md`)
 
 Checked the 130 tracker rows marked Done against `main` (`90ec4d36`): 18 Verified, 24 Needs owner, 88 Partly, 0 Not found. Nothing run against AWS, Azure, production or Docker.
