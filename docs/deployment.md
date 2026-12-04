@@ -337,6 +337,26 @@ docker compose -f docker/docker-compose.prod.yml --env-file docker/prod.env logs
 
 Run one bff only: two would both check, and a reminder could go twice.
 
+### Scheduled report emails (bff)
+
+Administrators define report schedules under **Scheduled reports** in the
+frontend (stored per customer in the bff database, `bff_documents`, kind
+`report-schedule`). The bff looks for due schedules every
+`REPORT_SCHEDULES_CHECK_MINUTES` (default 5) and sends them through the same
+mail settings as password reset (`SMTP_*`), as the service account, in the
+background lane.
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `REPORT_SCHEDULES` | `auto` | `on`, `off`, or `auto` (on when `SMTP_HOST` is set). Off: schedules can still be edited and sent with **Send now**. |
+| `REPORT_SCHEDULES_CHECK_MINUTES` | `5` | How often due schedules are looked for (1 to 1440). |
+| `REPORT_TIMEZONE` | iTop's time zone | The time zone new schedules default to. |
+
+A due schedule's next send is saved before it is emailed, so a restart never
+sends the same slot twice. As with auto-close, run the scheduler on one bff
+only (`REPORT_SCHEDULES=off` on the others): two bffs checking at the same
+moment could both send.
+
 ### Changing iTop's configuration by hand
 
 `itop-setup` covers time zone, mail and accounts. For anything else in

@@ -5,6 +5,7 @@ Guides for the people who use Arcus Service Desk every day.
 | Guide | For |
 |---|---|
 | [Agent guide](agent-guide.md) | Service desk agents, team leads, problem and change staff |
+| [Administrator guide](admin-guide.md) | Administrators of a customer's service desk: scheduled reports, customer satisfaction |
 | [Portal guide](portal-guide.md) | Employees who raise and follow requests in the self-service portal |
 | [Connecting your Microsoft 365 mailbox](microsoft-365-mail.md) | Microsoft 365 administrators setting up email to ticket and outgoing email |
 
