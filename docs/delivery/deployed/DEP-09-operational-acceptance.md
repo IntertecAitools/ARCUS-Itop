@@ -32,7 +32,7 @@ result, not just pass / fail.
 | 1.1 | The daily backup ran on each of the last **3** days | 3 dated backups present, none empty *[the dated folders in the backup directory]* | | |
 | 1.2 | Last night's backup was copied off the server | Present on the customer's backup storage | | |
 | 1.3 | The off-server copy cannot be deleted before its retention ends | A delete attempt by an administrator is refused *[object lock / immutability]* | | |
-| 1.4 | **Restore test:** restore the latest backup onto the non-production server (or standby) | Service starts; a ticket created in production yesterday is visible; attachments open; users can sign in | Data as of: ____ Time taken: ____ min | |
+| 1.4 | **Restore test:** restore the latest backup **from the off-server copy (1.2)** onto the non-production server (or standby) | Service starts; a ticket created in production yesterday is visible; attachments open; users can sign in | Data as of: ____ Time taken: ____ min | |
 | 1.5 | Pre-upgrade backup and rollback: a backup taken on demand, then restored | Works; time recorded | | |
 
 ### 2. Failover (DR-1 and DR-2 only)

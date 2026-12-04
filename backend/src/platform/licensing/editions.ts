@@ -81,7 +81,7 @@ export const EDITION_LIMITS: Record<Edition, EditionLimits> = {
   ENT: { cis: 50_000, aiActionsPerAgent: 500, storageGb: 500 },
 };
 
-/** Pack sizes, until the SKU list exists. */
+/** Pack sizes; the SKU mapping is in docs/policies/LIC-16-sku-catalogue.md (draft). */
 export const PACK_SIZES = {
   /** CIs per CI pack. */
   ci: 1_000,

@@ -12,7 +12,7 @@
 - **Sessions are protected.** The session cookie cannot be read by page scripts, expires after an hour idle or 12 hours in total, and sessions stored in the database are encrypted.
 - **Security is checked on every build.** Secret scanning, dependency and infrastructure scanning, static analysis and container image scanning run before any release; a person approves every production deploy.
 - **A security review before go-live** found 14 issues, including one critical. All 14 are fixed and covered by tests.
-- **Some hardening is still open**, for example browser HSTS, a web application firewall, and encrypting the last network hop. See [Known gaps and recommendations](#known-gaps-and-recommendations).
+- **Some hardening is still open**, for example a web application firewall, a general API rate limit, and encrypting the last network hop. See [Known gaps and recommendations](#known-gaps-and-recommendations).
 
 ## Contents
 
@@ -360,7 +360,7 @@ Accepted at the time, and their status now:
 | Rate limits are per instance and reset on restart | Unchanged; production runs one BFF instance |
 | Anyone can lock a login for 15 minutes with 5 wrong passwords | Unchanged (usual trade-off); restarting the BFF clears it |
 | Frontend dev-tool advisories (Vitest 2 and its dependencies) | Still open: `frontend/package.json` is on Vitest 2; not in the production image |
-| HSTS belongs on the TLS proxy | Still open: neither CloudFront nor Front Door sets it |
+| HSTS belongs on the TLS proxy | Fixed since: the web tier (nginx, `frontend/nginx/default.conf.template`) sends `Strict-Transport-Security: max-age=31536000`, and CloudFront and Front Door pass it through (SEC-11) |
 | `style-src 'unsafe-inline'` for chart styles | Unchanged; scripts stay `'self'` only |
 
 ## Known gaps and recommendations
@@ -369,7 +369,7 @@ Ordered by suggested priority.
 
 | # | Gap | Risk | Recommendation | Status |
 |---|---|---|---|---|
-| 1 | No HSTS header | A first visit over HTTP could be intercepted before the redirect | Add a response-headers policy with HSTS on CloudFront and a rule on Front Door once a custom domain is in place | ❌ Not built |
+| 1 | No HSTS header | A first visit over HTTP could be intercepted before the redirect | Done in the web tier (nginx sends HSTS; the CDN passes it through). Add `includeSubDomains` and `preload` once a custom domain is in place | ✅ Built |
 | 2 | No web application firewall | No managed filtering of common attacks or volumetric abuse | Add AWS WAF on CloudFront and the Front Door WAF policy (accepted until 2027-02-23 in `security/trivyignore.yaml`) | 🗺 Planned |
 | 3 | No general API rate limit | A signed-in user or script can run unlimited exports, searches or AI drafts | Add per-user limits for heavy routes; move counters to the shared database when running several BFF instances | ❌ Not built |
 | 4 | Last hop CDN → server is plain HTTP | Traffic inside the provider network is unencrypted | Terminate TLS on the server (or use CloudFront VPC origins / Front Door Private Link) | ❌ Not built |

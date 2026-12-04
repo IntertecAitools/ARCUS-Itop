@@ -18,6 +18,8 @@ Bugs found by CI and fixed:
 
 Not covered: semgrep isn't installed locally. The CI rerun confirms the fix.
 
+Then merged `main` again (#103, #104). The only conflict was this log: I took main's version and added these entries on top. After the merge: backend typecheck clean; `siem.test.ts` and `slo-status.test.ts` 34/34; `terraform fmt -check` clean; `monitoring.tf` still allows `Arcus/SLO`.
+
 ### 2026-12-04 — Monitoring and security logs (SEC-16, HA-10, OPS-06, OPS-08, OPS-10)
 
 Branch `claude/readiness-monitoring-siem-e992de`. Nothing deployed or applied; no AWS or Azure change. Docker Desktop was not running, so nothing ran against a live stack or the real database: the shell tools ran with stubbed `docker`, `aws`, `curl`, `df` and `free`.
@@ -39,6 +41,21 @@ Bugs found and fixed on the way (before commit): the diag bundle's own masking c
 After merging `main` (public API, JIT access and others) into the branch: the sign-in audit had six new event kinds (`api_*`, `webhook_changed`, `teams_linked`), which the SIEM mapping now covers (category `integration`, one more test); backend typecheck passed, `npm test` 1154/1154, frontend typecheck passed. Merged `main` again (#99, #101: `/health/lanes`, event intake): typecheck passed, `npm test` 1170/1170.
 
 Not covered: `terraform validate`/`plan` (no providers downloaded here; CI's terraform job runs validate); shellcheck (not installed here; CI runs it); the BFF against a real syslog collector, Sentinel, Splunk or QRadar (only local sockets); the SLO job and the diagnostic bundle on a real server; the capacity report's SQL against the real database (table and column names checked against the data model source only); the status page in a browser (unit test only).
+
+### 2026-12-04 — Verification of every Done readiness task (`docs/readiness/verification-2026-12.md`)
+
+Checked the 130 tracker rows marked Done against `main` (`90ec4d36`): 18 Verified, 24 Needs owner, 88 Partly, 0 Not found. Nothing run against AWS, Azure, production or Docker.
+
+| What ran | Result |
+|---|---|
+| Backend `npm run typecheck` + `npm test` | Pass, 1,120 / 1,120 |
+| Frontend `npm run typecheck` + `npm test` | 346 / 348; both failures in `ProblemAnalysisPanel.test.tsx` under a loaded machine (649 s run). Re-run alone: 6 / 6 pass, so a timing flake, no code change |
+| `backend/test/licence-format.test.ts` with the new 1/3/5-year subscription test (LIC-05) | Pass, 33 / 33; typecheck clean |
+| Evidence paths cited by the tracker exist in `main` | All exist except `frontend/e2e` (PAT-06; the journeys are in `frontend/tests/journeys`) |
+| Relative links in all repository Markdown (133 files) | No broken links |
+
+Bugs found and fixed: documentation mismatches only (incident report deadline, maintenance window in LEG-05, stale HSTS and buffer-pool notes, alarm runbook links); listed in the verification report, same PR.
+Not covered: live, cloud, browser-journey (`npm run e2e`) and Docker checks; the background test runs were not recorded by the hook, so they are logged here by hand.
 
 ### 2026-12-04 (late) — Performance leftovers (PRF-04, 06, 08, 09, 10, ARC-17): stress, reporting lane, event queue, gate
 

@@ -130,8 +130,9 @@ false alarm.
 
 Required for every SEV1 and SEV2; optional for SEV3.
 
-- **When:** meeting within 5 working days of resolution; written report
-  within 10 working days.
+- **When:** meeting within 5 working days of resolution; written
+  root-cause report within 5 working days for a SEV1 (as promised in
+  Template C) and within 10 working days for a SEV2.
 - **Who:** Incident Lead (writes it), the engineers involved, Communications
   Lead, product owner.
 - **Blameless:** we look for what in our systems and process let the problem
