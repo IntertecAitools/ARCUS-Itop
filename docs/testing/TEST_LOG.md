@@ -4,6 +4,20 @@ Every test run, newest last. Entries are appended automatically by `.claude/hook
 
 ## Sessions
 
+### 2026-12-04 — Readiness prep packs for people / outside firms (SEC-17, CMP-01/02/06/08, LEG-06/08/09/11/12, SUP-02/05/10, IMP-09, GTM-03/07)
+
+Branch `claude/readiness-people-prep-ddfe3d`. Documents only, plus one generated workbook; no product code changed, so no unit, build or browser tests were run.
+
+| Check | Result |
+|---|---|
+| `python docs/readiness/prep/tools/build_staffing.py` (build workbook + Python reference calculation) | ✅ wrote `SUP-10-staffing-calculator.xlsx`; defaults: 580 agents, 87 tickets/month, FTE L1 3 / L2 1 / L3 1 |
+| Workbook recalculated in Microsoft Excel (COM, `CalculateFull`) and compared with the Python figures | ✅ identical (Model: 87.0 tickets, L1 77.0 h, L2 51.9 h, L3 44.4 h, 5 FTE; Scenarios 1×/2×/4×/8× = 5/6/9/16 FTE; rota fills 13 weeks, no primary/secondary clash) |
+| Relative links in `docs/readiness/prep/*.md` | ✅ all resolve |
+| No mention of the upstream engine name in `docs/readiness/` (md and xlsx) | ✅ none |
+| CMP-01 SoA summary counts recounted from the table by script | ✅ 93 controls: 13 Met, 56 Partly, 23 Gap, 1 excluded (first draft of the summary was wrong; corrected before commit) |
+
+Not covered: no document has been reviewed by its owner; standard/regulator IDs (ISO, NCA ECC/CCC, SOC 2 TSC), Azure Marketplace limits and tax questions are from knowledge, not checked against official sources (flagged ⚑ in the files). The workbook was not opened in LibreOffice or Google Sheets.
+
 ### 2026-12-03/04 — Performance readiness (PRF-01, 02, 03, 05, 12): load, soak, large history, database tuning
 
 Branch `claude/readiness-performance-bb6b91`. Docker Desktop was down on 2026-12-03 (C: had ~200 MB free; Docker's disk image is on C:) and not running on 2026-12-04, and the laptop had 1–3 GB of free memory and 80–100 % CPU from other sessions. So **nothing ran against the real engine**: load and soak ran against the real BFF with a stand-in engine (`backend/scripts/load/fake-itop.mjs`, a queue model of 4 cores × 70 ms), and the large-history generator ran on a scratch MySQL 8.0.46 instance (data on D:, port 3399) with tables shaped like the engine's. Details and numbers: `docs/performance-load-test.md`, `docs/performance-db-tuning.md`.
