@@ -28,6 +28,32 @@ Bugs found and fixed:
 
 Not covered: anything against the real engine or a real read replica; the MySQL queue fixes and the queue under load; stress for Medium and Large; the autoscaling test; the CI gate on a GitHub runner (first run will be on the PR).
 
+### 2026-12-04 — Kubernetes deployment (ARC-01, ARC-03, ARC-11, INS-03, INS-11, INS-12, INS-13, INS-15, INS-16)
+
+Branch `claude/readiness-k8s-helm-b31d97`. Docker Desktop did not answer (`docker info` hung, as in the performance session), and no kind/k3d/kubeconform is installed, so **no cluster ran**: the chart was checked with Helm 4.2.2 locally, and kubeconform runs in the new CI job "Kubernetes chart".
+
+| Check | Result |
+|---|---|
+| `helm lint --strict deploy/helm/arcus -f ci/ci-values.yaml` | passed (0 failed; one INFO: no icon) |
+| `helm template` for defaults, `values-ha.yaml`, `values-openshift.yaml`, `values-external-db.yaml`, each at `--kube-version` 1.36.0 and 1.37.0 | all 8 render (26–29 objects) |
+| Guard rails: no secrets, `publicUrl` over http, worker max > 1, engine replicas 2 on ReadWriteOnce, external database without a host | all 5 refused with the intended message |
+| `--kube-version 1.29.0` | refused (chart floor `>=1.30`) |
+| Every container and init container in the rendered output has requests and limits (Python walk of the rendered YAML) | passed |
+| `bash deploy/preflight/test.sh` (stubbed kubectl: supported cluster, HA cluster with small nodes, old cluster with no storage/metrics/ingress, no kubectl, bad usage) | 21/21 passed |
+| `node --test deploy/operator/controller/reconcile.test.mjs` | 12/12 passed |
+| kubeconform (strict) on rendered chart, GitOps examples, operator CRD/RBAC | not run locally (tool not installed); runs in CI |
+| shellcheck on the new scripts | not run locally (not installed); runs in CI |
+
+Bugs found and fixed while testing: a `define` inside an `if` block broke the chart parse (moved to `_helpers.tpl`); the pre-flight node parser shifted fields when a node had no zone label and so skipped such nodes (now `|`-separated); the `helm test` hook called `/api/health`, which the BFF does not serve (removed; it checks `/healthz` and `/health/upstream`); empty pod annotation blocks rendered trailing whitespace.
+
+CI on PR #96, first run: two failures, both fixed. (1) "Kubernetes chart": kubeconform has no schema for OpenShift's `Route`, so the `values-openshift.yaml` render errored; that step now skips the `Route` kind only (the later steps never ran in that run). (2) "Security scans", IaC: Trivy KSV-0056 (HIGH) on `deploy/operator/config/rbac.yaml`, because the operator Role could change Services, Ingresses and NetworkPolicies. Not accepted as a risk: the Role is now read-only on those three, and whether the operator may ever change them is an open decision in `docs/deployment/operator-design.md`.
+
+After merging main into PR #96 three times (#89–#93; #94, #95, #97; #98 public API, which adds only optional BFF settings; the only conflict each time: this file, both sides kept; main changed nothing under docker or deploy and only added .github/workflows/evidence.yml, and the chart's script copies still match docker/): `helm lint --strict` passed, all 8 renders, all 5 guard rails refuse, operator tests 12/12, pre-flight tests 21/21.
+
+CI on PR #96, after the merges: render, kubeconform and guard-rail steps passed for the first time in CI; shellcheck (first run, not installed locally) failed with SC2319 (warning) twice in `deploy/preflight/test.sh` (`[ ... ]; check ... $?`). Fixed by passing the result explicitly (also the two similar lines); pre-flight tests 21/21 again locally.
+
+Not covered: any install on a live cluster (AKS, OpenShift, RKE2, upstream), so the engine setup init container, the setup lock on ReadWriteMany, backups from the CronJob, NetworkPolicies, HPAs scaling and the root-start containers under each platform's admission are all **to verify** (docs/deployment/hypervisor-test-plan.md K-1…K-8); the operator's `main.mjs`; the GitOps examples against Argo CD / Flux.
+
 ### 2026-12-04 (later) — PR #98 merged with `main` after #89–#93
 
 Merged `origin/main` (JIT staff access, AI budgets, data rights, performance) into `claude/readiness-public-api-b7734b`. Conflicts only in `backend/package.json` (kept `api:openapi` and `eval:ai`) and this log (kept both sides); `app.ts`, `env.ts`, `services.ts` and `auth.routes.ts` merged cleanly. The public API's `/api/public/` exemption in the sign-in guard sits before the new staff-access checks, which apply to signed-in people only.

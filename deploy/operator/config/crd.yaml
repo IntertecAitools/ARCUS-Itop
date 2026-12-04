@@ -1,0 +1,98 @@
+# ArcusInstallation: one Arcus Service Desk installation, run by the day-2 operator
+# (docs/deployment/operator-design.md). SKELETON: the schema is the design; the
+# controller in ../controller is not production code.
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: arcusinstallations.arcus.intertec.io
+spec:
+  group: arcus.intertec.io
+  scope: Namespaced
+  names:
+    kind: ArcusInstallation
+    listKind: ArcusInstallationList
+    plural: arcusinstallations
+    singular: arcusinstallation
+    shortNames: [arcus]
+  versions:
+    - name: v1alpha1
+      served: true
+      storage: true
+      subresources:
+        status: {}
+      additionalPrinterColumns:
+        - { name: Version, type: string, jsonPath: .status.installedVersion }
+        - { name: Phase, type: string, jsonPath: .status.phase }
+        - { name: Last backup, type: string, jsonPath: .status.lastBackup.at }
+        - { name: Age, type: date, jsonPath: .metadata.creationTimestamp }
+      schema:
+        openAPIV3Schema:
+          type: object
+          required: [spec]
+          properties:
+            spec:
+              type: object
+              required: [version]
+              properties:
+                version:
+                  description: Product release to run (image tag and chart appVersion).
+                  type: string
+                paused:
+                  description: Stop reconciling (maintenance by hand).
+                  type: boolean
+                values:
+                  description: Helm values for deploy/helm/arcus (no secrets; use existingSecret).
+                  type: object
+                  x-kubernetes-preserve-unknown-fields: true
+                scale:
+                  type: object
+                  properties:
+                    web: { type: integer, minimum: 1 }
+                    bff: { type: integer, minimum: 1 }
+                    engine: { type: integer, minimum: 1 }
+                backup:
+                  type: object
+                  properties:
+                    schedule: { type: string, default: "0 2 * * *" }
+                    keepDays: { type: integer, minimum: 1, default: 14 }
+                    maxAgeHours:
+                      description: Report BackupStale when the newest backup is older.
+                      type: integer
+                      default: 26
+                upgrade:
+                  type: object
+                  properties:
+                    backupFirst: { type: boolean, default: true }
+                restore:
+                  description: Set a new requestId to restore the named backup (destructive).
+                  type: object
+                  required: [requestId, backupId]
+                  properties:
+                    requestId: { type: string }
+                    backupId: { type: string, pattern: "^[0-9]{8}T[0-9]{6}Z$" }
+            status:
+              type: object
+              properties:
+                phase:
+                  type: string
+                  enum: [Pending, Installing, Ready, BackingUp, Upgrading, Restoring, Degraded, Paused]
+                installedVersion: { type: string }
+                observedGeneration: { type: integer }
+                handledRestoreRequest: { type: string }
+                upgradeBackupFor: { type: string }
+                lastBackup:
+                  type: object
+                  properties:
+                    id: { type: string }
+                    at: { type: string }
+                conditions:
+                  type: array
+                  items:
+                    type: object
+                    required: [type, status]
+                    properties:
+                      type: { type: string }
+                      status: { type: string, enum: ["True", "False", "Unknown"] }
+                      reason: { type: string }
+                      message: { type: string }
+                      lastTransitionTime: { type: string }
