@@ -63,7 +63,9 @@ window.
 
 1. Every planned maintenance has a change record with the plan, the
    rollback steps and who is doing it. The change is approved before the
-   notice goes out.
+   notice goes out. The record is a **change request in Arcus itself**
+   (Intertec tenant), raised and approved as described in
+   [change-management.md](change-management.md) (OPS-11).
 2. The release is approved in the pipeline only inside the window (the
    pipeline's manual approval step is where this is enforced).
 3. A backup is taken before the change (automatic for pipeline deploys).

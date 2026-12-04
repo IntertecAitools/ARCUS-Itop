@@ -33,6 +33,15 @@ One to three sentences: what this release is about.
 - <Severity per PAT-03>: <component> — <what was fixed, without exploit
   detail>. <CVE if public.>
 
+## Security review
+
+<!-- Internal: delete this section before publishing to customers. SEC-01 §7. -->
+
+- Threat models reviewed: <TM-0x, … or "none touched"> (`docs/security/threat-models/README.md`, review log updated)
+- Open findings past PAT-03 targets: <none / list with approved exception>
+- SBOM and image signatures: <present>
+- Signed: <Security lead or delegate>, <date> — <no blocking issues / issues and decision>
+
 ## Deprecated and removed
 
 - **Deprecated:** <thing> — use <replacement>; removed no earlier than

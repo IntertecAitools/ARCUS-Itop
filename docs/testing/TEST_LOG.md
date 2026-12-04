@@ -35,6 +35,26 @@ Not covered here:
 - None of the Terraform was planned against or applied to the AWS account. Staging and canary waves, the WAF, origin TLS, JIT access and the drift role are untested in AWS.
 - The full backend suite with coverage runs out of memory on this machine; CI runs it.
 
+### 2026-12-04 — Gap documents (SEC-01, SEC-22/DOC-04, DOC-01…06, IMP-04, IMP-07, LEG-04, GTM-05, SUP-11, OPS-11, PRF-11)
+
+Branch `claude/gaps-docs-ac6392` from `main@0e494ffe`. The hook did not record these runs (long runs moved to the background, and `e2e:migration-trial` matches no hook pattern), so they are listed here.
+
+| What ran | Result |
+|---|---|
+| `cd backend && npm run e2e:migration-trial` (new: loads `docs/delivery/migration/templates/*.csv` through the import API against the local iTop via a BFF on :4071; preview, run, second pass for in-file references, unchanged re-run, three-way reconciliation, cleanup) | ✅ PASSED, run tag `ZZMIG20261204124036`, 745 s (host heavily loaded). 10 files, 19 records; Organization and Person needed the expected second pass; `05-Server` re-run 0/0/2/0 (all unchanged); every class reconciled; 19/19 deleted. Report: `docs/delivery/migration/trial-runs/2026-12-04-local.md` |
+| `cd backend && npm run docs:editions` and `npm run docs:editions -- --check` (new LEG-04 generator) | ✅ wrote `docs/delivery/LEG-04-service-descriptions.md`; check reports up to date |
+| `cd docs-portal && npm ci && npm run build` (English locale, with the API docs plugin, admin guide and broken links set to fail) | ✅ built; `/api/` (README, webhooks, teams, deprecation-policy), `/admin-guide/` present |
+| `npx docusaurus build --locale ar --out-dir build-ar` (the combined build hit a 600 s timeout during the Arabic locale, so Arabic was rebuilt on its own) | ✅ built; Arabic agent and portal guides render `dir="rtl"` with the native-review banner; images resolve from `docs/delivery/guides/img` |
+| DOC-05 restore walk-through: `docker compose -p arcus-docsdr-src … up -d --build` to make a source stack for `deploy/dr/restore-clean.sh` | ❌ **not completed**: the image build failed (`failed to fetch metadata: exit status 0xc0000142`, fork failures) on an overloaded workstation, and C: then filled (Docker's disk image at 60 GB). No restore ran; nothing left behind (no containers, volumes or images of these projects) |
+
+CI on PR #105 then failed the backend typecheck: `scripts/service-descriptions.ts` imported `editions.ts` with a `.ts` extension (TS5097, `allowImportingTsExtensions` is off). Fixed by importing `editions.js` like the other scripts; re-checked by CI on the follow-up push.
+
+Bugs found and fixed: three migration template errors found by the trial: `07-NetworkDevice.csv` lacked the required `networkdevicetype_id->name`; `08-ApplicationSolution.csv` and `10-DBServer.csv` used status `production` (allowed: `active`/`inactive`). Fixed in the templates and the mapping sheet (this branch).
+
+Environment notes: the local iTop's host port 8080 gave "Empty reply from server" while iTop answered inside the container; the trial used a throwaway TCP proxy container to it (removed afterwards). The shared `itop-local` container was not restarted.
+
+Not covered: the DOC-05 restore walk-through (repeat on a clean test server with `deploy/dr/restore-clean.sh` and an S3-compatible bucket, record RPO/RTO in DOC-05 §8); PRF-11 Medium/Large load tests (need a staging environment: cost, needs approval); the SUP-11 pilot course; native-speaker review of the Arabic guides; admin-guide screenshots.
+
 ### 2026-12-04 — PR #102 CI fixes (Security scans, Deployment files)
 
 | What ran | Result |
