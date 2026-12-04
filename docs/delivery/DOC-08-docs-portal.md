@@ -67,8 +67,8 @@ The build is a folder of static files. Options:
 | 1 | Approve hosting (section 5) and add the infrastructure and a pipeline step that builds `docs-portal/` on release | Product, Cloud Operations |
 | 2 | Add a docs build to GitHub CI so a broken link in a guide fails the pull request (`npm ci && npm run build` in `docs-portal/`, about 2 minutes) | Engineering |
 | 3 | Point the product's Help button at the portal (or the in-image copy) | Engineering |
-| 4 | Write the **administrator guide** (the Administration menu, licence page, branding) and add it to the sidebar | Product, Delivery |
-| 5 | Translate the portal guide, then the agent guide, into Arabic | Product, with a native reviewer |
+| 4 | ~~Write the administrator guide and add it to the sidebar~~ — done 2026-12-04 (`admin-guide.md`, draft; screenshots and release review to do) | Product, Delivery |
+| 5 | ~~Translate the portal and agent guides into Arabic~~ — drafts in `docs-portal/i18n/ar/…/current/` (2026-12-04); **native-speaker review and Arabic screenshots still to do** | Product, with a native reviewer |
 | 6 | Cut the first version at 1.0.0 | Release manager |
-| 7 | Add release notes (PAT-08) and, when it exists, the customer API reference | Product, Engineering |
+| 7 | Add release notes (PAT-08). The API reference and integration guides (`docs/api`) are in the portal at `/api` since 2026-12-04 (DOC-03) | Product, Engineering |
 | 8 | Add customer-facing policies once approved (support policy, SUP-04, SUP-12) | Support lead |
