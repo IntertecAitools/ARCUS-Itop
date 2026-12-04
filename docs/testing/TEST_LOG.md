@@ -26,6 +26,8 @@ CI on PR #96, first run: two failures, both fixed. (1) "Kubernetes chart": kubec
 
 After merging main into PR #96 three times (#89–#93; #94, #95, #97; #98 public API, which adds only optional BFF settings; the only conflict each time: this file, both sides kept; main changed nothing under docker or deploy and only added .github/workflows/evidence.yml, and the chart's script copies still match docker/): `helm lint --strict` passed, all 8 renders, all 5 guard rails refuse, operator tests 12/12, pre-flight tests 21/21.
 
+CI on PR #96, after the merges: render, kubeconform and guard-rail steps passed for the first time in CI; shellcheck (first run, not installed locally) failed with SC2319 (warning) twice in `deploy/preflight/test.sh` (`[ ... ]; check ... $?`). Fixed by passing the result explicitly (also the two similar lines); pre-flight tests 21/21 again locally.
+
 Not covered: any install on a live cluster (AKS, OpenShift, RKE2, upstream), so the engine setup init container, the setup lock on ReadWriteMany, backups from the CronJob, NetworkPolicies, HPAs scaling and the root-start containers under each platform's admission are all **to verify** (docs/deployment/hypervisor-test-plan.md K-1…K-8); the operator's `main.mjs`; the GitOps examples against Argo CD / Flux.
 
 ### 2026-12-04 (later) — PR #98 merged with `main` after #89–#93

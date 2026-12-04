@@ -59,10 +59,10 @@ out=$(SCENARIO=good KUBECTL="$WORK/kubectl" bash "$HERE/arcus-preflight.sh" --pr
 grep -q '^FAIL  node-size' <<< "$out"; check "ha: 4-vCPU nodes too small for ha" $?
 grep -q '^PASS  rwx-storage .*file.csi.azure.com' <<< "$out"; check "ha: Azure Files offers RWX" $?
 grep -q '^WARN  zones .*2 zones' <<< "$out"; check "ha: two zones is a warning" $?
-[ "$rc" -eq 1 ]; check "ha: exit 1" $?
+check "ha: exit 1" "$(( rc == 1 ? 0 : 1 ))"
 
 out=$(SCENARIO=bad KUBECTL="$WORK/kubectl" bash "$HERE/arcus-preflight.sh" --profile standard 2>&1); rc=$?
-[ "$rc" -eq 1 ]; check "bad: exit 1" $?
+check "bad: exit 1" "$(( rc == 1 ? 0 : 1 ))"
 grep -q '^FAIL  k8s-version .*older than' <<< "$out"; check "bad: version too old" $?
 grep -q '^FAIL  node-count .*1 schedulable' <<< "$out"; check "bad: cordoned node not counted" $?
 grep -q '^FAIL  storage-class .*no default' <<< "$out"; check "bad: no default storage class" $?
@@ -71,8 +71,10 @@ grep -q '^FAIL  ingress-class' <<< "$out"; check "bad: no ingress class" $?
 grep -q '^WARN  namespace' <<< "$out"; check "bad: missing namespace is a warning" $?
 
 out=$(KUBECTL="$WORK/missing-kubectl" bash "$HERE/arcus-preflight.sh" 2>&1); rc=$?
-grep -q '^FAIL  kubectl .*not found' <<< "$out" && [ "$rc" -eq 1 ]; check "no kubectl: fails cleanly" $?
+ok=1; grep -q '^FAIL  kubectl .*not found' <<< "$out" && [ "$rc" -eq 1 ] && ok=0
+check "no kubectl: fails cleanly" "$ok"
 
-bash "$HERE/arcus-preflight.sh" --profile huge >/dev/null 2>&1; [ $? -eq 2 ]; check "bad usage: exit 2" $?
+bash "$HERE/arcus-preflight.sh" --profile huge >/dev/null 2>&1; rc=$?
+check "bad usage: exit 2" "$(( rc == 2 ? 0 : 1 ))"
 
 exit "$fail"
