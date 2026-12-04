@@ -24,10 +24,38 @@ Bugs found and fixed while testing: a `define` inside an `if` block broke the ch
 
 CI on PR #96, first run: two failures, both fixed. (1) "Kubernetes chart": kubeconform has no schema for OpenShift's `Route`, so the `values-openshift.yaml` render errored; that step now skips the `Route` kind only (the later steps never ran in that run). (2) "Security scans", IaC: Trivy KSV-0056 (HIGH) on `deploy/operator/config/rbac.yaml`, because the operator Role could change Services, Ingresses and NetworkPolicies. Not accepted as a risk: the Role is now read-only on those three, and whether the operator may ever change them is an open decision in `docs/deployment/operator-design.md`.
 
-After merging main into PR #96 twice (#89–#93, then #94, #95, #97; the only conflict both times: this file, both sides kept; main changed nothing under docker or deploy and only added .github/workflows/evidence.yml, and the chart's script copies still match docker/): `helm lint --strict` passed, all 8 renders, all 5 guard rails refuse, operator tests 12/12, pre-flight tests 21/21.
+After merging main into PR #96 three times (#89–#93; #94, #95, #97; #98 public API, which adds only optional BFF settings; the only conflict each time: this file, both sides kept; main changed nothing under docker or deploy and only added .github/workflows/evidence.yml, and the chart's script copies still match docker/): `helm lint --strict` passed, all 8 renders, all 5 guard rails refuse, operator tests 12/12, pre-flight tests 21/21.
 
 Not covered: any install on a live cluster (AKS, OpenShift, RKE2, upstream), so the engine setup init container, the setup lock on ReadWriteMany, backups from the CronJob, NetworkPolicies, HPAs scaling and the root-start containers under each platform's admission are all **to verify** (docs/deployment/hypervisor-test-plan.md K-1…K-8); the operator's `main.mjs`; the GitOps examples against Argo CD / Flux.
 
+### 2026-12-04 (later) — PR #98 merged with `main` after #89–#93
+
+Merged `origin/main` (JIT staff access, AI budgets, data rights, performance) into `claude/readiness-public-api-b7734b`. Conflicts only in `backend/package.json` (kept `api:openapi` and `eval:ai`) and this log (kept both sides); `app.ts`, `env.ts`, `services.ts` and `auth.routes.ts` merged cleanly. The public API's `/api/public/` exemption in the sign-in guard sits before the new staff-access checks, which apply to signed-in people only.
+
+| Check | Result |
+|---|---|
+| Backend typecheck, build | passed |
+| Backend unit tests (`npm test`) | passed, 1120/1120 |
+| `test/integrations.test.ts` | passed, 41/41 |
+
+Not covered: the same gaps as the entry below (no real engine, no live Teams tenant).
+
+### 2026-12-04 — Public API, webhooks, Teams (FUN-17, SEC-14, FUN-09, PAT-13)
+
+Branch `claude/readiness-public-api-b7734b`. Unit and route tests only: Docker Desktop was not running, so nothing ran against a real engine, and no Microsoft tenant exists for the bot. The automatic hook did not record these runs from this worktree, so they are listed here by hand.
+
+| Check | Result |
+|---|---|
+| `test/integrations.test.ts` (new, 41 tests) | passed, 41/41, three runs in a row |
+| Backend unit tests (`npm test`) | passed, 1099/1099 |
+| Backend typecheck, build | passed |
+| `npm run api:openapi` | wrote `docs/api/openapi.json`; a test compares it with the served document and checks it never names the engine |
+
+What the new tests cover: the OAuth token endpoint (Basic and form credentials, wrong secret, wrong grant, scope narrowing and `invalid_scope`, failed-attempt slow-down); the bearer guard (no token, forged, expired, revoked by secret rotation, disable and scope narrowing; a session cookie is not a way in); scopes per route; per-client rate limits with `RateLimit-*` and `Retry-After`, independent per client; IP allow-lists at the token endpoint and on every call (v4, v6, mapped); tenant isolation end to end over a small two-tenant engine (lists, filters, reads, updates, lifecycle actions and creates cannot cross tenants; client and webhook administration kept to the tenant; every engine call ran as the service account); webhooks (Standard Webhooks test vector, verify/tamper/replay, delivery only to the record's own tenant, events from the public API and from a staff screen, retry schedule, give-up after 7 attempts, redeliver, refusal of http, private, loopback and metadata addresses at save and at send); the deprecation register (12-month rule, `Deprecation`/`Sunset`/`Link`, 410 after sunset); the Teams bot (Bot Framework JWT: missing, wrong audience, issuer, expiry, service URL, unknown key, forged signature; link codes made signed-in, single use; raising a request as the linked person; a disabled account stops the bot; replies never sent to a non-Microsoft host; unlink).
+
+Bugs found and fixed before the commit: the Teams handler returned un-awaited reply promises inside `try`, so a failed reply escaped as a 500 (now the whole dispatch is awaited); delivery-log keys made in the same millisecond sorted at random (a sequence number now keeps them in order).
+
+Not covered: the public API against the real engine (field validation of real creates, lifecycle actions, polymorphic CI and change reads); webhooks to a real receiver over the internet (and the production egress rules, which do not allow it yet); the Teams bot against a real Azure Bot and Teams client (single-tenant token issuer, card rendering, Action.Submit payloads); MySQL-backed stores for clients, webhooks and links (memory store only in tests).
 ### 2026-12-04 — Compliance mappings and evidence collector (CMP-03, 04, 05, 07, 10, DPP-02)
 
 Branch `claude/readiness-compliance-27bee6`. Documents and a read-only collector; no product code changed, so the backend and frontend suites were not run. Nothing was run against production (no `--aws`, no `--bff` on the real service).

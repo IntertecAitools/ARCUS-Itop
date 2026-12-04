@@ -11,7 +11,7 @@
 - **AI help on problems.** "Draft with AI" sends a redacted summary of a problem's evidence to Claude, through the Anthropic API or Amazon Bedrock, and returns a draft that a person reviews. It is optional and can be turned off per customer.
 - **Data in and out.** CSV and Excel imports with a preview, recurring feeds through iTop's Data Synchro, and CSV, Excel and PDF exports. Automatic discovery from cloud or on-premise sources and scheduled imports are ❌ Not built.
 - **Licences are signed in AWS KMS.** The signing key never leaves AWS; the Azure installation signs through a keyless trust between Azure and AWS.
-- **No webhooks.** The product does not call out to other systems except those listed here.
+- **Public API, webhooks and Teams.** A versioned REST API (`/api/public/v1`) with OAuth 2.0 client credentials, scopes, per-client rate limits and IP allow-lists; signed outbound webhooks with retries and a delivery log; Microsoft Teams channel notifications and a bot for approvals and new requests. Built behind `PUBLIC_API` and `TEAMS` (off by default); the Teams bot is not registered with a live tenant yet. Customer documentation: [docs/api/](../api/README.md).
 
 ## Contents
 
@@ -378,7 +378,7 @@ These connect the product's pipeline and hosting, not its users' data.
 
 ## 10. Webhooks and other outbound calls
 
-The BFF has **no webhooks** in either direction and calls no system other than these:
+Inbound, the BFF takes the public API (`/api/public/v1`, bearer tokens from `/api/public/oauth/token`) and, with `TEAMS=on`, the Bot Framework's calls to `/api/integrations/teams/messages`. Outbound, it calls these systems:
 
 | Destination | From | Why |
 |---|---|---|
@@ -390,8 +390,12 @@ The BFF has **no webhooks** in either direction and calls no system other than t
 | `api.anthropic.com` or the Bedrock regional endpoint | BFF | AI draft |
 | AWS KMS | BFF (licence desk) | Licence signing |
 | `LICENCE_ACTIVATION_URL`, `LICENCE_REVOCATION_URL` | BFF | Only when configured |
+| Customers' webhook addresses (any public HTTPS host) | BFF | Webhooks (`PUBLIC_API`/webhooks configured by a customer); private addresses refused |
+| `login.botframework.com`, `login.microsoftonline.com`, `smba.trafficmanager.net` | BFF | Teams bot: signing keys, app token, replies (`TEAMS=on`) |
 
 On AWS the server's security group admits inbound traffic only from CloudFront and allows outbound traffic for updates, ECR, S3, SSM, Bedrock and Microsoft 365 mail; on Azure the network security group admits only Front Door. The browser talks only to the app's own origin (CSP `connect-src 'self'`), so no integration is reachable from the browser except the IdP's sign-in page.
+
+> **Before turning on webhooks or the Teams bot in production:** the egress rules above do not yet allow HTTPS to arbitrary hosts (webhooks) or to the Bot Framework hosts. Opening them is an infrastructure change (Terraform in `deploy/aws` and `deploy/azure`) that has not been made; agree it with the service owner first.
 
 ## 11. Status summary
 
@@ -414,7 +418,9 @@ On AWS the server's security group admits inbound traffic only from CloudFront a
 | Licence signing in KMS, Azure federation | ✅ Built |
 | Intertec online activation and revocation service | ❌ Not built (client ready) |
 | Image signing | 🟡 Partly built (off) |
-| Webhooks | ❌ Not built |
+| Public REST API v1 (OAuth 2.0 client credentials, scopes, rate limits, IP allow-lists) | ✅ Built (`PUBLIC_API=on`; no admin screen yet, API only) |
+| Webhooks (signed, retried, delivery log) | ✅ Built (egress rules not opened yet) |
+| Microsoft Teams: channel notifications, bot for approvals and new requests | 🟡 Built behind `TEAMS=on`; not registered with a live tenant; link button in the profile screen not built |
 
 ## Related documents
 
