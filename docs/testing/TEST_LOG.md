@@ -4,6 +4,17 @@ Every test run, newest last. Entries are appended automatically by `.claude/hook
 
 ## Sessions
 
+### 2026-12-04 (later) — PR #91 security scan: dompurify CVE-2026-144292
+
+CI "Security scans" failed on PR #91 (dependencies only; semgrep, IaC and secrets clean): `dompurify` 3.4.17 (HIGH, CVE-2026-144292, fixed in 3.5.0), an optional dependency of `jspdf` in `frontend/package-lock.json`. Not caused by this PR's code; any branch from current main hits it.
+
+| What ran | Result |
+|---|---|
+| `npm update dompurify --package-lock-only` | rewrote unrelated bundled entries (Windows npm), so discarded; the `dompurify` entry alone was changed by hand to 3.5.1 (npm's own pick, inside `jspdf`'s `^3.3.1`), integrity checked against `npm view dompurify@3.5.1 dist.integrity` |
+| `npm ls dompurify --package-lock-only` | ✅ `jspdf@4.2.1 -> dompurify@3.5.1` |
+
+Not run locally: the Trivy scan (no scanner on this machine) and the frontend tests with the new version installed; CI runs both on the push.
+
 ### 2026-12-04 — DR, backup and data exit (BKP-03, BKP-10, BKP-12, BKP-13, BKP-14, HA-11, DPP-10)
 
 Branch `claude/readiness-dr-backup-1c8b18`. New `backend/src/platform/data-rights/` (retention, a person's data, full customer export, contract-end deletion and certificate), `npm run data`, admin routes under `/api/admin/retention` and `/api/admin/data-subjects`; Terraform for an Object Lock vault (off by default); a clean-server restore script; seven operations documents. The hook did not record these runs (several ran in the background), so they are listed here.
