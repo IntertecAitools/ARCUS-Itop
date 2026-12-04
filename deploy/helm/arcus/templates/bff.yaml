@@ -1,0 +1,141 @@
+{{/*
+  The BFF and the worker run the same image. "arcus.bffPod" renders the pod for
+  either: (dict "root" $ "name" "bff"|"worker" "c" <values> "jobs" true|false)
+*/}}
+{{- define "arcus.bffPod" -}}
+{{- $root := .root -}}
+metadata:
+  labels:
+    {{- include "arcus.selectorLabels" . | nindent 4 }}
+    {{- with $root.Values.podLabels }}{{ toYaml . | nindent 4 }}{{ end }}
+  annotations:
+    checksum/config: {{ include (print $root.Template.BasePath "/configmap.yaml") $root | sha256sum }}
+    {{- with include "arcus.podAnnotations" . }}{{ . | nindent 4 }}{{ end }}
+spec:
+  serviceAccountName: {{ include "arcus.serviceAccountName" $root }}
+  automountServiceAccountToken: false
+  {{- include "arcus.podScheduling" . | nindent 2 }}
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 1000
+    runAsGroup: 1000
+    seccompProfile: { type: RuntimeDefault }
+  containers:
+    - name: {{ .name }}
+      image: {{ include "arcus.image" (dict "root" $root "image" $root.Values.bff.image) }}
+      imagePullPolicy: {{ $root.Values.bff.image.pullPolicy }}
+      securityContext:
+        {{- include "arcus.restrictedContainer" . | nindent 8 }}
+        readOnlyRootFilesystem: true
+      envFrom:
+        - configMapRef:
+            name: {{ include "arcus.component" (dict "root" $root "name" "bff") }}
+      env:
+        {{- include "arcus.secretEnv" (dict "root" $root "env" "ITOP_PASSWORD" "key" "service-account-password") | nindent 8 }}
+        {{- include "arcus.secretEnv" (dict "root" $root "env" "SESSION_SECRET" "key" "session-secret") | nindent 8 }}
+        {{- include "arcus.secretEnv" (dict "root" $root "env" "SESSION_DB_PASSWORD" "key" "session-db-password") | nindent 8 }}
+        {{- include "arcus.secretEnv" (dict "root" $root "env" "OIDC_CLIENT_SECRET" "key" "oidc-client-secret" "optional" true) | nindent 8 }}
+        {{- include "arcus.secretEnv" (dict "root" $root "env" "SMTP_PASSWORD" "key" "smtp-password" "optional" true) | nindent 8 }}
+        {{- if .jobs }}
+        {{- range $k, $v := $root.Values.worker.env }}
+        - name: {{ $k }}
+          value: {{ $v | toString | quote }}
+        {{- end }}
+        {{- else if $root.Values.worker.enabled }}
+        # The worker runs the scheduled jobs; these pods only answer requests.
+        - name: AUTO_CLOSE_CHECK_MINUTES
+          value: "0"
+        - name: MAIL_INTAKE_SOURCE
+          value: "off"
+        - name: RETENTION_SWEEP
+          value: "off"
+        {{- end }}
+        {{- include "arcus.outboundEnv" (dict "root" $root "runtime" "node") | nindent 8 }}
+        {{- with .c.extraEnv }}{{ toYaml . | nindent 8 }}{{ end }}
+      ports:
+        - name: http
+          containerPort: {{ $root.Values.bff.service.port }}
+      {{- with .c.preStopSleepSeconds }}
+      # Rolling updates: keep serving while the Service stops sending here, then drain.
+      lifecycle:
+        preStop:
+          exec: { command: ["sleep", "{{ . }}"] }
+      {{- end }}
+      startupProbe:
+        httpGet: { path: /health, port: http }
+        periodSeconds: 5
+        failureThreshold: 24
+      readinessProbe:
+        httpGet: { path: /health, port: http }
+        periodSeconds: 10
+      livenessProbe:
+        httpGet: { path: /health, port: http }
+        periodSeconds: 30
+        timeoutSeconds: 5
+        failureThreshold: 3
+      resources:
+        {{- toYaml .c.resources | nindent 8 }}
+      volumeMounts:
+        - { name: tmp, mountPath: /tmp }
+        {{- include "arcus.caMounts" (dict "root" $root "runtime" "node") | nindent 8 }}
+  volumes:
+    - name: tmp
+      emptyDir: { sizeLimit: 256Mi }
+    {{- include "arcus.caVolumes" (dict "root" $root "runtime" "node") | nindent 4 }}
+{{- end -}}
+
+{{- $ctx := dict "root" . "name" "bff" "c" .Values.bff "jobs" (not .Values.worker.enabled) }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "arcus.component" $ctx }}
+  labels:
+    {{- include "arcus.labels" $ctx | nindent 4 }}
+spec:
+  {{- include "arcus.replicas" $ctx | nindent 2 }}
+  selector:
+    matchLabels:
+      {{- include "arcus.selectorLabels" $ctx | nindent 6 }}
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: { maxUnavailable: 0, maxSurge: 1 }
+  template:
+    {{- include "arcus.bffPod" $ctx | nindent 4 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "arcus.component" $ctx }}
+  labels:
+    {{- include "arcus.labels" $ctx | nindent 4 }}
+spec:
+  selector:
+    {{- include "arcus.selectorLabels" $ctx | nindent 4 }}
+  ports:
+    - name: http
+      port: {{ .Values.bff.service.port }}
+      targetPort: http
+{{- include "arcus.hpa" $ctx }}
+{{- include "arcus.pdb" $ctx }}
+{{- if .Values.worker.enabled }}
+{{- $w := dict "root" . "name" "worker" "c" .Values.worker "jobs" true }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "arcus.component" $w }}
+  labels:
+    {{- include "arcus.labels" $w | nindent 4 }}
+spec:
+  {{- include "arcus.replicas" $w | nindent 2 }}
+  selector:
+    matchLabels:
+      {{- include "arcus.selectorLabels" $w | nindent 6 }}
+  # One worker at a time: a rolling update would briefly run the jobs twice.
+  strategy:
+    type: Recreate
+  template:
+    {{- include "arcus.bffPod" $w | nindent 4 }}
+{{- include "arcus.hpa" $w }}
+{{- include "arcus.pdb" $w }}
+{{- end }}

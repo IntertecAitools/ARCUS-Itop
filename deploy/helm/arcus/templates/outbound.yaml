@@ -1,0 +1,55 @@
+{{- /* ARC-15 / ARC-14: the customer's CA bundle, and (optionally) egress locked to what is listed. */}}
+{{- if and .Values.outbound.caBundle.pem (not .Values.outbound.caBundle.existingConfigMap) }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "arcus.caConfigMapName" . }}
+  labels:
+    {{- include "arcus.labels" (dict "root" . "name" "ca-bundle") | nindent 4 }}
+data:
+  {{ .Values.outbound.caBundle.key }}: |
+    {{- .Values.outbound.caBundle.pem | nindent 4 }}
+{{- end }}
+{{- $e := .Values.networkPolicy.egress }}
+{{- if and .Values.networkPolicy.enabled $e.restrict }}
+---
+# Every pod of the release may reach: DNS, the release's own pods, and the
+# addresses in networkPolicy.egress.allow (database, mail relay, proxy, identity
+# provider...). Nothing else, so the internet is unreachable unless a listed
+# proxy forwards it. docs/deployment/air-gapped-install.md, "Proving nothing
+# calls out".
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "arcus.component" (dict "root" . "name" "egress") }}
+  labels:
+    {{- include "arcus.labels" (dict "root" . "name" "egress") | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  policyTypes: [Egress]
+  egress:
+    - ports:
+        - { protocol: UDP, port: 53 }
+        - { protocol: TCP, port: 53 }
+      {{- with $e.dnsSelector }}
+      to:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/instance: {{ .Release.Name }}
+    {{- range $e.allow }}
+    - to:
+        - ipBlock:
+            cidr: {{ required "networkPolicy.egress.allow[].cidr is required" .cidr }}
+      {{- with .ports }}
+      ports:
+        {{- range . }}
+        - { protocol: TCP, port: {{ . }} }
+        {{- end }}
+      {{- end }}
+    {{- end }}
+{{- end }}

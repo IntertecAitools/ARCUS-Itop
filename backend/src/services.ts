@@ -429,7 +429,7 @@ export function buildServices(config: Config, options: BuildServicesOptions = {}
     (rcaConfig.ai
       ? rcaConfig.ai.provider === "bedrock"
         ? bedrockRcaModel(rcaConfig.ai.region, rcaConfig.ai.model, rcaConfig.ai.effort)
-        : anthropicRcaModel(rcaConfig.ai.apiKey, rcaConfig.ai.model, rcaConfig.ai.effort)
+        : anthropicRcaModel(rcaConfig.ai.apiKey, rcaConfig.ai.model, rcaConfig.ai.effort, rcaConfig.ai.baseUrl)
       : undefined);
   // The evidence asks the service whether to offer the AI button; the service needs the evidence.
   let rca: RcaService | undefined;

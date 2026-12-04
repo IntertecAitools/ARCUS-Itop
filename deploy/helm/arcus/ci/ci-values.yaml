@@ -1,0 +1,11 @@
+# Placeholder values for `helm lint` / `helm template` in CI. Not for any real install.
+publicUrl: https://helpdesk.ci.example
+global:
+  imageRegistry: registry.example.com/arcus/
+secrets:
+  serviceAccountPassword: ci-placeholder
+  sessionSecret: ci-placeholder-ci-placeholder-ci-placeholder
+  sessionDbPassword: ci-placeholder
+  engineDbPassword: ci-placeholder
+  engineAdminPassword: ci-placeholder
+  databaseRootPassword: ci-placeholder

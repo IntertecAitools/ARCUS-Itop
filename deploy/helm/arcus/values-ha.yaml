@@ -1,0 +1,54 @@
+# High availability (docs/deployment/ha-install-runbook.md). Layer on your own values:
+#   helm upgrade --install arcus deploy/helm/arcus -f my-values.yaml -f deploy/helm/arcus/values-ha.yaml
+# Needs: 3+ worker nodes across zones, a ReadWriteMany storage class for the engine,
+# and an external highly available MySQL 8.4 (managed service or MySQL operator).
+web:
+  autoscaling: { enabled: true, minReplicas: 3, maxReplicas: 10 }
+  pdb: { enabled: true, minAvailable: 2 }
+  topologySpreadConstraints:
+    - maxSkew: 1
+      topologyKey: topology.kubernetes.io/zone
+      whenUnsatisfiable: ScheduleAnyway
+      labelSelector:
+        matchLabels: { app.kubernetes.io/component: web }
+    - maxSkew: 1
+      topologyKey: kubernetes.io/hostname
+      whenUnsatisfiable: DoNotSchedule
+      labelSelector:
+        matchLabels: { app.kubernetes.io/component: web }
+bff:
+  autoscaling: { enabled: true, minReplicas: 3, maxReplicas: 12 }
+  pdb: { enabled: true, minAvailable: 2 }
+  topologySpreadConstraints:
+    - maxSkew: 1
+      topologyKey: topology.kubernetes.io/zone
+      whenUnsatisfiable: ScheduleAnyway
+      labelSelector:
+        matchLabels: { app.kubernetes.io/component: bff }
+    - maxSkew: 1
+      topologyKey: kubernetes.io/hostname
+      whenUnsatisfiable: DoNotSchedule
+      labelSelector:
+        matchLabels: { app.kubernetes.io/component: bff }
+engine:
+  autoscaling: { enabled: true, minReplicas: 2, maxReplicas: 4 }
+  pdb: { enabled: true, minAvailable: 1 }
+  persistence:
+    accessMode: ReadWriteMany
+    # storageClass: azurefile-csi-premium | efs-sc | ocs-storagecluster-cephfs | nfs-client
+  topologySpreadConstraints:
+    - maxSkew: 1
+      topologyKey: topology.kubernetes.io/zone
+      whenUnsatisfiable: ScheduleAnyway
+      labelSelector:
+        matchLabels: { app.kubernetes.io/component: engine }
+    - maxSkew: 1
+      topologyKey: kubernetes.io/hostname
+      whenUnsatisfiable: DoNotSchedule
+      labelSelector:
+        matchLabels: { app.kubernetes.io/component: engine }
+database:
+  bundled: false
+  external:
+    host: mysql.example.internal
+    port: 3306

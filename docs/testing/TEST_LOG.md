@@ -4,6 +4,50 @@ Every test run, newest last. Entries are appended automatically by `.claude/hook
 
 ## Sessions
 
+### 2026-12-04 — High availability and air-gapped support (ARC-04, ARC-13, ARC-14, ARC-15, HA-01..HA-07, HA-12)
+
+Branch `claude/readiness-ha-airgap-30e701` (on top of the Helm chart, PR #96). Windows laptop; Docker Desktop was down and no kind/cluster was available, so nothing was installed on Kubernetes.
+
+| What | Result |
+|---|---|
+| `helm lint --strict` + `helm template` (defaults, values-ha, values-openshift, values-external-db, new values-airgap, ha-tests/values-kind) | pass |
+| New chart guard: `networkPolicy.egress.allow[]` without `cidr` refused | pass |
+| Proxy/CA/egress render (env vars on bff/worker/engine, CA ConfigMap, init container, egress NetworkPolicy) | pass (inspected rendered YAML) |
+| `node deploy/airgap/test-node-proxy-ca.mjs` (Node 24.14): fetch and https via HTTPS_PROXY with NODE_USE_ENV_PROXY=1, ignored without it, NO_PROXY, NODE_EXTRA_CA_CERTS trusted/refused, Claude SDK via proxy and via RCA_AI_BASE_URL | 8/8 pass |
+| `node deploy/airgap/scan-outbound-urls.mjs --built frontend/dist` (after `npm run build`) | 18 hosts, 0 unexplained |
+| `bundle-images.sh --list-only` (image list from the chart) | 5 images, as expected |
+| `node --test scripts/check-expand-contract.test.mjs`; check against origin/main and over the whole repository history | 6/6 pass; no unmarked destructive changes |
+| shellcheck 0.12 on `deploy/airgap/*.sh`, `deploy/ha-tests/*.sh` | clean |
+| backend `npm run typecheck`; `npm test` (incl. 2 new RCA_AI_BASE_URL tests) | pass; 1060/1060 |
+| Index rebuild timing, MySQL 8.0.46 scratch server, 1 M-row synthetic ticket table (1.2 GB) | `ALTER TABLE ... FORCE` 134 s (~110 s/GB); FULLTEXT build stopped after 20 min (not used by Arcus) |
+
+Bugs found and fixed before commit: the first proxy test blocked its own servers (spawnSync), rewritten async; `helm` (scoop shim) hung when stdin was not a terminal, scripts now pass `</dev/null`; a failed `helm template` was hidden inside the image-list pipeline, now fatal; files written from Windows had CRLF endings (shellcheck SC1017), normalised to LF.
+
+Found by the scan: the PDF library (jsPDF) contains a CDN address used only by an output mode Arcus never calls (exports use `save()`); recorded in the scanner as explained.
+
+**Not tested (marked untested in the docs):** every failure test in `deploy/ha-tests/` (pod kill, node loss, zone loss, DB failover, storage-node loss, AI down, mail down, rolling upgrade under load, no-egress check); any real cluster install with values-ha or values-airgap; the MySQL InnoDB Cluster, Longhorn and ingress examples; building, mirroring and installing a real offline bundle; the engine side of the CA bundle (curl/OpenSSL with SSL_CERT_FILE); an AI gateway / local model behind RCA_AI_BASE_URL; the DR drill (procedure and template only).
+
+### 2026-12-04 — Kubernetes deployment (ARC-01, ARC-03, ARC-11, INS-03, INS-11, INS-12, INS-13, INS-15, INS-16)
+
+Branch `claude/readiness-k8s-helm-b31d97`. Docker Desktop did not answer (`docker info` hung, as in the performance session), and no kind/k3d/kubeconform is installed, so **no cluster ran**: the chart was checked with Helm 4.2.2 locally, and kubeconform runs in the new CI job "Kubernetes chart".
+
+| Check | Result |
+|---|---|
+| `helm lint --strict deploy/helm/arcus -f ci/ci-values.yaml` | passed (0 failed; one INFO: no icon) |
+| `helm template` for defaults, `values-ha.yaml`, `values-openshift.yaml`, `values-external-db.yaml`, each at `--kube-version` 1.36.0 and 1.37.0 | all 8 render (26–29 objects) |
+| Guard rails: no secrets, `publicUrl` over http, worker max > 1, engine replicas 2 on ReadWriteOnce, external database without a host | all 5 refused with the intended message |
+| `--kube-version 1.29.0` | refused (chart floor `>=1.30`) |
+| Every container and init container in the rendered output has requests and limits (Python walk of the rendered YAML) | passed |
+| `bash deploy/preflight/test.sh` (stubbed kubectl: supported cluster, HA cluster with small nodes, old cluster with no storage/metrics/ingress, no kubectl, bad usage) | 21/21 passed |
+| `node --test deploy/operator/controller/reconcile.test.mjs` | 12/12 passed |
+| kubeconform (strict) on rendered chart, GitOps examples, operator CRD/RBAC | not run locally (tool not installed); runs in CI |
+| shellcheck on the new scripts | not run locally (not installed); runs in CI |
+
+Bugs found and fixed while testing: a `define` inside an `if` block broke the chart parse (moved to `_helpers.tpl`); the pre-flight node parser shifted fields when a node had no zone label and so skipped such nodes (now `|`-separated); the `helm test` hook called `/api/health`, which the BFF does not serve (removed; it checks `/healthz` and `/health/upstream`); empty pod annotation blocks rendered trailing whitespace.
+
+CI on PR #96, first run: two failures, both fixed. (1) "Kubernetes chart": kubeconform has no schema for OpenShift's `Route`, so the `values-openshift.yaml` render errored; that step now skips the `Route` kind only (the later steps never ran in that run). (2) "Security scans", IaC: Trivy KSV-0056 (HIGH) on `deploy/operator/config/rbac.yaml`, because the operator Role could change Services, Ingresses and NetworkPolicies. Not accepted as a risk: the Role is now read-only on those three, and whether the operator may ever change them is an open decision in `docs/deployment/operator-design.md`.
+
+Not covered: any install on a live cluster (AKS, OpenShift, RKE2, upstream), so the engine setup init container, the setup lock on ReadWriteMany, backups from the CronJob, NetworkPolicies, HPAs scaling and the root-start containers under each platform's admission are all **to verify** (docs/deployment/hypervisor-test-plan.md K-1…K-8); the operator's `main.mjs`; the GitOps examples against Argo CD / Flux.
 ### 2026-12-04 (later) — PR #98 merged with `main` after #89–#93
 
 Merged `origin/main` (JIT staff access, AI budgets, data rights, performance) into `claude/readiness-public-api-b7734b`. Conflicts only in `backend/package.json` (kept `api:openapi` and `eval:ai`) and this log (kept both sides); `app.ts`, `env.ts`, `services.ts` and `auth.routes.ts` merged cleanly. The public API's `/api/public/` exemption in the sign-in guard sits before the new staff-access checks, which apply to signed-in people only.
