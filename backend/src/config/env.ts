@@ -87,6 +87,16 @@ export interface Config {
      * in the BFF (itop/call-gate.ts). 0 or absent: no cap.
      */
     maxConcurrency?: number;
+    /**
+     * Lanes (itop/lanes.ts). reportingBaseUrl: a second engine for dashboards
+     * and exports, pointed at the database's read replica
+     * (ITOP_REPORTING_BASE_URL); only reads go there. The caps are each
+     * lane's own (ITOP_REPORTING_MAX_CONCURRENCY,
+     * ITOP_BACKGROUND_MAX_CONCURRENCY); 0 or absent: no cap.
+     */
+    reportingBaseUrl?: string;
+    reportingMaxConcurrency?: number;
+    backgroundMaxConcurrency?: number;
     defaultComment: string;
     /**
      * iTop's `timezone` (config-itop.php). iTop writes datetimes as wall-clock
@@ -145,6 +155,11 @@ export interface Config {
   selfRegistration?: boolean;
   /** Email-to-ticket from a support mailbox (modules/mail-intake). Off when absent. */
   mailIntake?: MailIntakeConfig;
+  /**
+   * Event intake from monitoring (platform/events, ARC-17): on when
+   * EVENTS_TOKEN is set. `worker` off on BFF pods that should only accept.
+   */
+  events?: EventsEnvConfig;
   /**
    * How often resolved tickets are checked for closing by themselves
    * (modules/auto-close), from AUTO_CLOSE_CHECK_MINUTES. 0 or absent: never.
@@ -285,6 +300,31 @@ export interface SsoConfig {
  * mailbox (Microsoft 365 or any IMAP server); `mailpit` reads the local test
  * mailbox's API and exists only for development and the e2e script.
  */
+export interface EventsEnvConfig {
+  token: string;
+  queueMax: number;
+  batchSize: number;
+  intervalMs: number;
+  correlationWindowMs: number;
+  worker: boolean;
+  concurrency: number;
+}
+
+function eventsConfig(): EventsEnvConfig | undefined {
+  const token = optional("EVENTS_TOKEN", "");
+  if (!token) return undefined;
+  if (token.length < 24) throw new Error("EVENTS_TOKEN must be at least 24 characters.");
+  return {
+    token,
+    queueMax: integer("EVENTS_QUEUE_MAX", 50_000, 100, 10_000_000),
+    batchSize: integer("EVENTS_BATCH", 500, 1, 5_000),
+    intervalMs: integer("EVENTS_INTERVAL_MS", 2_000, 100, 600_000),
+    correlationWindowMs: integer("EVENTS_CORRELATION_MINUTES", 15, 0, 1_440) * 60_000,
+    worker: optional("EVENTS_WORKER", "on").toLowerCase() !== "off",
+    concurrency: integer("EVENTS_WORKER_CONCURRENCY", 2, 1, 32),
+  };
+}
+
 export interface MailIntakeConfig {
   source: "imap" | "mailpit";
   /** The mailbox's address. Mail from it (or MAIL_FROM) is never turned into a ticket. */
@@ -893,6 +933,16 @@ export function loadLicenceIssuerConfig(envFile = resolve(PACKAGE_ROOT, ".env"))
   };
 }
 
+/** ITOP_REPORTING_BASE_URL: the engine that reads the replica (PRF-06). */
+function reportingEngine(): { reportingBaseUrl?: string } {
+  const url = optional("ITOP_REPORTING_BASE_URL", "").replace(/\/+$/, "");
+  if (!url) return {};
+  if (!/^https?:\/\//i.test(url)) {
+    throw new Error(`ITOP_REPORTING_BASE_URL must start with http:// or https://, got "${url}".`);
+  }
+  return { reportingBaseUrl: url };
+}
+
 export function loadConfig(envFile = resolve(PACKAGE_ROOT, ".env")): Config {
   loadDotEnv(envFile);
 
@@ -935,6 +985,9 @@ export function loadConfig(envFile = resolve(PACKAGE_ROOT, ".env")): Config {
       timeoutMs: integer("ITOP_TIMEOUT_MS", 30_000, 1_000, 600_000),
       retries: integer("ITOP_RETRIES", 2, 0, 10),
       maxConcurrency: integer("ITOP_MAX_CONCURRENCY", 0, 0, 1_000),
+      ...reportingEngine(),
+      reportingMaxConcurrency: integer("ITOP_REPORTING_MAX_CONCURRENCY", 0, 0, 1_000),
+      backgroundMaxConcurrency: integer("ITOP_BACKGROUND_MAX_CONCURRENCY", 2, 0, 1_000),
       // Lands in iTop's change log on every write, so it is read by humans
       // auditing history inside iTop itself.
       defaultComment: optional("ITOP_DEFAULT_COMMENT", "via intertec-backend"),
@@ -972,6 +1025,7 @@ export function loadConfig(envFile = resolve(PACKAGE_ROOT, ".env")): Config {
     tenancy: tenancyConfig(sessionStore),
     selfRegistration: optional("SELF_REGISTRATION", "off").toLowerCase() === "on",
     ...(mailIntakeConfig() ? { mailIntake: mailIntakeConfig()! } : {}),
+    ...(eventsConfig() ? { events: eventsConfig()! } : {}),
     autoCloseIntervalMs: integer("AUTO_CLOSE_CHECK_MINUTES", 60, 0, 1_440) * 60_000,
     rca: rcaConfig(),
     aiBudget: aiBudgetConfig(),

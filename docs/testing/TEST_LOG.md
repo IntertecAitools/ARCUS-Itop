@@ -22,9 +22,47 @@ Branch `claude/readiness-monitoring-siem-e992de`. Nothing deployed or applied; n
 
 Bugs found and fixed on the way (before commit): the diag bundle's own masking check caught `password=hunter2` in the middle of a log line (the env rule only matched at line start) — added an inline `name=value` rule and a test; a comment line inside a backslash-continued `sed` command cut the mask script short; the capacity report's template rendering spawned two processes per line (18 min test run on Windows, now 5 min).
 
-After merging `main` (public API, JIT access and others) into the branch: the sign-in audit had six new event kinds (`api_*`, `webhook_changed`, `teams_linked`), which the SIEM mapping now covers (category `integration`, one more test); backend typecheck passed, `npm test` 1154/1154, frontend typecheck passed.
+After merging `main` (public API, JIT access and others) into the branch: the sign-in audit had six new event kinds (`api_*`, `webhook_changed`, `teams_linked`), which the SIEM mapping now covers (category `integration`, one more test); backend typecheck passed, `npm test` 1154/1154, frontend typecheck passed. Merged `main` again (#99, #101: `/health/lanes`, event intake): typecheck passed, `npm test` 1170/1170.
 
 Not covered: `terraform validate`/`plan` (no providers downloaded here; CI's terraform job runs validate); shellcheck (not installed here; CI runs it); the BFF against a real syslog collector, Sentinel, Splunk or QRadar (only local sockets); the SLO job and the diagnostic bundle on a real server; the capacity report's SQL against the real database (table and column names checked against the data model source only); the status page in a browser (unit test only).
+
+### 2026-12-04 (late) — Performance leftovers (PRF-04, 06, 08, 09, 10, ARC-17): stress, reporting lane, event queue, gate
+
+Branch `claude/readiness-perf-leftovers-a920ea`. Docker Desktop still did not answer (`docker info` hung), so **every load number is from the stand-in engine** (`fake-itop.mjs`), with the real BFF, on the shared laptop at **100 % CPU** from other sessions. Details: `docs/performance-stress.md`, `performance-reporting.md`, `performance-events.md`, `performance-autoscaling.md`, `performance-regression-gate.md`.
+
+| Check | Result |
+|---|---|
+| Backend typecheck | passed |
+| Backend unit tests (`npm test`) | 1069/1069 mid-session; final run 1073/1074: `lanes.test.ts` "keeps a full reporting lane…" failed on timing (checked the stand-in after a fixed 30 ms on the 100 %-CPU host). Changed to wait for the condition; `lanes.test.ts` then passed twice (4/4). **After merging `origin/main`: typecheck passed, 1136/1136.** New: `lanes.test.ts` (4), `events.test.ts` (7), `perf-gate.test.ts` (5), `event-queue-mysql.test.ts` (3, opt-in, skipped without `EVENTS_TEST_MYSQL_URL`) |
+| `event-queue-mysql.test.ts` against MySQL 8.0.46 (scratch database `arcus_event_test`, created and dropped) | **found 2 bugs** (below); the fixes were not re-run against MySQL: further use of the local database was not permitted in the session |
+| Stress, Small, stand-in 4 × 70 ms (`docs/performance-data/2026-12-04-stress-small`) | 10 agents held (targets missed, BFF `/health` p95 255 ms); **broke at 20 agents** (read p95 7.1 s) with the engine 30 % busy and BFF `/health` p95 1.4 s: the host starved the BFF. An earlier attempt broke at 50 the same way. Medium/Large not run (they would measure the host again); per-tier breaking points modelled instead |
+| Event storm, Small, stand-in (`docs/performance-data/2026-12-04-events-small`) | 22,000 events at 183/s accepted, 0 refused, 0 errors, ingest p95 506 ms; 50 faults → 50 incidents + 1,800 entries; worker drain ~40 events/s; agent list read p50 89 → 99 → 93 ms (before / during / after), p95 443 → 863 → 547 ms, 0 errors |
+| CI gate baseline (`scripts/load/ci-perf.mjs --update`) | first recording had 1 error (CSV export: the stand-in had no export script, now added); re-recorded: 1,150 calls at 6.2/s, **0 errors**, p95 read 3.5 s / write 4.1 s / dashboard 5.9 s (busy host). The gate against that run: PASS, exit 0. To be replaced by the first CI run's numbers |
+| Autoscaling test (`autoscale-test.mjs`) | **not run**: no cluster (script syntax-checked only) |
+
+Bugs found and fixed:
+
+- MySQL event queue read DATETIMEs back through the driver's local zone (laptop +5:30), so correlation windows were off by 5 h 30: times now formatted as UTC in SQL.
+- MySQL event queue: two concurrent workers claimed the same event with `SELECT … FOR UPDATE SKIP LOCKED` + UPDATE. A claim is now one `UPDATE … ORDER BY … LIMIT` with a token, then a SELECT by token.
+- Event worker wrote correlation groups one at a time (~15 events/s on the stand-in): now `EVENTS_WORKER_CONCURRENCY` groups at once (~40 events/s at 2).
+- `events-load.mjs` reported events in created groups as incidents; the worker now counts incidents and case-log entries separately.
+- `TenantScopedClient` lacked `laneStats`, so `/health/lanes` answered 500 in the full app (found by `lanes.test.ts`).
+
+Not covered: anything against the real engine or a real read replica; the MySQL queue fixes and the queue under load; stress for Medium and Large; the autoscaling test; the CI gate on a GitHub runner (first run will be on the PR).
+
+### 2026-12-04 — Readiness prep packs for people / outside firms (SEC-17, CMP-01/02/06/08, LEG-06/08/09/11/12, SUP-02/05/10, IMP-09, GTM-03/07)
+
+Branch `claude/readiness-people-prep-ddfe3d`. Documents only, plus one generated workbook; no product code changed, so no unit, build or browser tests were run.
+
+| Check | Result |
+|---|---|
+| `python docs/readiness/prep/tools/build_staffing.py` (build workbook + Python reference calculation) | ✅ wrote `SUP-10-staffing-calculator.xlsx`; defaults: 580 agents, 87 tickets/month, FTE L1 3 / L2 1 / L3 1 |
+| Workbook recalculated in Microsoft Excel (COM, `CalculateFull`) and compared with the Python figures | ✅ identical (Model: 87.0 tickets, L1 77.0 h, L2 51.9 h, L3 44.4 h, 5 FTE; Scenarios 1×/2×/4×/8× = 5/6/9/16 FTE; rota fills 13 weeks, no primary/secondary clash) |
+| Relative links in `docs/readiness/prep/*.md` | ✅ all resolve |
+| No mention of the upstream engine name in `docs/readiness/` (md and xlsx) | ✅ none |
+| CMP-01 SoA summary counts recounted from the table by script | ✅ 93 controls: 13 Met, 56 Partly, 23 Gap, 1 excluded (first draft of the summary was wrong; corrected before commit) |
+
+Not covered: no document has been reviewed by its owner; standard/regulator IDs (ISO, NCA ECC/CCC, SOC 2 TSC), Azure Marketplace limits and tax questions are from knowledge, not checked against official sources (flagged ⚑ in the files). The workbook was not opened in LibreOffice or Google Sheets.
 
 ### 2026-12-04 — Kubernetes deployment (ARC-01, ARC-03, ARC-11, INS-03, INS-11, INS-12, INS-13, INS-15, INS-16)
 

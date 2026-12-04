@@ -1,0 +1,60 @@
+{
+ "tier": "small",
+ "cores": 4,
+ "serviceMs": 70,
+ "external": null,
+ "steps": [
+  {
+   "agents": 10,
+   "portal": 4,
+   "rps": 2.47,
+   "errors": 0,
+   "errorRate": 0,
+   "readP50": 170,
+   "readP95": 1102,
+   "writeP95": 753,
+   "dashboardP95": 2101,
+   "engineBusyPct": 21,
+   "engineQueueP95": 0,
+   "bffHealthP95": 255,
+   "bffQueuedP95": 0,
+   "bffRssMb": 271,
+   "missed": [
+    "read",
+    "session",
+    "dashboard"
+   ],
+   "bottleneck": "bff event loop",
+   "broke": false,
+   "reasons": []
+  },
+  {
+   "agents": 20,
+   "portal": 8,
+   "rps": 3.76,
+   "errors": 0,
+   "errorRate": 0,
+   "readP50": 516,
+   "readP95": 7109,
+   "writeP95": 10309,
+   "dashboardP95": 13404,
+   "engineBusyPct": 30,
+   "engineQueueP95": 4,
+   "bffHealthP95": 1421,
+   "bffQueuedP95": 0,
+   "bffRssMb": 290,
+   "missed": [
+    "read",
+    "write",
+    "session",
+    "dashboard",
+    "search"
+   ],
+   "bottleneck": "bff process starved (event loop; on a shared host, the host CPU)",
+   "broke": true,
+   "reasons": [
+    "read p95 7.1 s"
+   ]
+  }
+ ]
+}

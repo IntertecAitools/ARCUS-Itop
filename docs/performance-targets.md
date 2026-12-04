@@ -117,6 +117,9 @@ grow with the size of the window they read, never with the whole history.
    [performance-load-test.md](performance-load-test.md).
 3. Page loads: the Playwright journeys (`npm run e2e`) record navigation
    timings; compare with the page table.
+4. Automatically on every PR and push to main: the CI **Performance gate**
+   fails when any API class's p95 is more than 20 % worse than the stored
+   baseline ([performance-regression-gate.md](performance-regression-gate.md)).
 
 A target that is missed blocks the release unless the release notes say why
 and when it will be fixed.

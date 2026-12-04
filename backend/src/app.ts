@@ -5,6 +5,8 @@ import type { Config } from "./config/env.js";
 import { publicText, setPublicName } from "./core/public-text.js";
 import { AppError } from "./core/errors.js";
 import { registerCors } from "./core/cors.js";
+import { enterLane } from "./core/request-context.js";
+import { laneOfRequest } from "./itop/lanes.js";
 import { registerSecurityHeaders } from "./core/security-headers.js";
 import { assertNoDuplicatePaths, modules } from "./config/modules.js";
 import { registerHealthRoutes } from "./platform/health/health.routes.js";
@@ -27,6 +29,7 @@ import { registerDataRightsRoutes } from "./platform/data-rights/data-rights.rou
 import { registerQueryRoutes } from "./platform/queries/queries.routes.js";
 import { registerInboxRoutes } from "./platform/inbox/inbox.routes.js";
 import { registerPortalRoutes } from "./platform/portal/portal.routes.js";
+import { registerEventRoutes } from "./platform/events/index.js";
 import { registerApprovalRoutes } from "./platform/approvals/approvals.routes.js";
 import { registerLicensing } from "./platform/licensing/index.js";
 import { registerStatusRoutes } from "./platform/status/status.routes.js";
@@ -101,6 +104,13 @@ export function buildApp(config: Config, options: BuildServicesOptions = {}): Bu
   // on, because every module is built on top of them.
   // First: the guard binds the signed-in user to every request after it.
   registerAuth(app, services);
+  // Then the lane (itop/lanes.ts): dashboards and exports use their own pool
+  // of engine calls, so reporting cannot slow agents (PRF-06).
+  app.addHook("onRequest", (request, _reply, done) => {
+    const lane = laneOfRequest(request.method, request.url);
+    if (lane !== "interactive") enterLane(lane);
+    done();
+  });
   app.addHook("onClose", async () => services.sessions.close());
   // Internal SLOs (HA-10): every answer's route, status and time.
   app.addHook("onResponse", async (request, reply) => {
@@ -154,6 +164,9 @@ export function buildApp(config: Config, options: BuildServicesOptions = {}): Bu
   registerInboxRoutes(app, services);
   registerPortalRoutes(app, services);
   registerApprovalRoutes(app, services);
+  if (services.events) {
+    registerEventRoutes(app, services.events, { worker: services.config.events?.worker !== false });
+  }
   registerLookupRoutes(app, services);
   registerAttachmentRoutes(app, services);
   registerIntegrations(app, services);

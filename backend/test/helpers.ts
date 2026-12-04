@@ -1,5 +1,5 @@
 import type { Config } from "../src/config/env.js";
-import { currentCaller } from "../src/core/request-context.js";
+import { currentCaller, currentLane } from "../src/core/request-context.js";
 import { resultToAppError, type ItopClient } from "../src/itop/client.js";
 import type { ItopResult, ItopVerb } from "../src/itop/types.js";
 import { Navigation } from "../src/platform/navigation/navigation.service.js";
@@ -78,6 +78,14 @@ export class FakeItopClient {
     return result;
   }
 
+  /** The lane (itop/lanes.ts) each recorded call ran in, same order as `calls`. */
+  readonly lanes: string[] = [];
+
+  laneStats() {
+    const idle = { active: 0, queued: 0, max: 0, engine: "primary" as const };
+    return { interactive: idle, reporting: idle, background: idle };
+  }
+
   /** Logins whose password check succeeds, for verifyCredentials. */
   readonly passwords = new Map<string, string>();
 
@@ -88,6 +96,7 @@ export class FakeItopClient {
   ): Promise<T> {
     const caller = options.asService ? undefined : currentCaller();
     this.calls.push({ verb, params, as: caller?.credentials?.user ?? "service" });
+    this.lanes.push(currentLane());
     return this.next(verb, params) as T;
   }
 

@@ -29,6 +29,14 @@ import { SlaService } from "./modules/sla/index.js";
 import { AutoCloseService } from "./modules/auto-close/index.js";
 import { BusinessHoursService } from "./modules/business-hours/index.js";
 import { ServiceLevelsService } from "./modules/service-levels/index.js";
+import {
+  DEFAULT_EVENTS,
+  EventIntakeService,
+  MemoryEventQueue,
+  MySqlEventQueue,
+  urgencyImpact,
+  type EventQueue,
+} from "./platform/events/index.js";
 import { createMailSource, type MailSource, MailIntakeService } from "./modules/mail-intake/index.js";
 import {
   type AssignmentRuleStore,
@@ -200,6 +208,8 @@ export interface Services {
   dispatch: DispatchService;
   /** Present when MAIL_INTAKE_SOURCE is set. */
   mailIntake?: MailIntakeService;
+  /** Present when EVENTS_TOKEN is set: monitoring events to incidents (ARC-17). */
+  events?: EventIntakeService;
   /** Resolved tickets that close by themselves, and the reminder before. */
   autoClose: AutoCloseService;
   requestForms: RequestFormsService;
@@ -281,6 +291,8 @@ export interface BuildServicesOptions {
   mailer?: Mailer;
   /** Stands in for the support mailbox in tests. */
   mailSource?: MailSource;
+  /** Stands in for the event queue in tests. */
+  eventQueue?: EventQueue;
   /** Stands in for the Claude API in tests. */
   rcaModel?: RcaModel;
   /** Staff-access grants for tests; otherwise in the BFF database, or memory. */
@@ -493,6 +505,27 @@ export function buildServices(config: Config, options: BuildServicesOptions = {}
     const hit = tenantOfEmail(email, await tenantStore.list());
     return hit ? String(hit.orgId) : undefined;
   });
+  // Monitoring events: a durable queue (the BFF database when there is one),
+  // drained in the background lane into incidents.
+  const events = config.events
+    ? new EventIntakeService(
+        { ...DEFAULT_EVENTS, ...config.events },
+        options.eventQueue ?? (stores?.pool ? new MySqlEventQueue(stores.pool) : new MemoryEventQueue()),
+        {
+          create: async ({ title, description, severity }) => {
+            const created = await incidents.create({ title, description, origin: "monitoring", ...urgencyImpact(severity) });
+            return { id: String(created.id), ref: created.ref };
+          },
+          addLogEntry: async (id, text) => {
+            await incidents.addLogEntry(id, text);
+          },
+        },
+        options.logger,
+      )
+    : undefined;
+  if (events && !stores?.pool) {
+    options.logger?.warn({}, "event intake: no BFF database (SESSION_STORE=mysql), so queued events are lost on restart");
+  }
   // One check per tenant, then one for the organisations no tenant owns.
   const autoClose = new AutoCloseService(
     client,
@@ -555,6 +588,7 @@ export function buildServices(config: Config, options: BuildServicesOptions = {}
     currentContact,
     incidents,
     ...(mailIntake ? { mailIntake } : {}),
+    ...(events ? { events } : {}),
     autoClose,
     ticketExtras,
     problems: new ProblemsService(objects, client, config.itop.timezone),

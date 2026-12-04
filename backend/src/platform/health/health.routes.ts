@@ -15,6 +15,16 @@ export function registerHealthRoutes(app: FastifyInstance, services: Services): 
   }));
 
   /**
+   * Engine calls in flight and queued per lane (itop/lanes.ts), and the
+   * event-intake queue's depth: what an autoscaler or an alert watches
+   * (PRF-06, PRF-09, ARC-17). No engine call, no personal data.
+   */
+  app.get("/health/lanes", async () => ({
+    lanes: services.client.laneStats(),
+    ...(services.events ? { events: await services.events.stats() } : {}),
+  }));
+
+  /**
    * Readiness: proves the BFF can actually reach iTop and authenticate.
    * Returns 503 rather than throwing so a load balancer gets a clean signal.
    */
