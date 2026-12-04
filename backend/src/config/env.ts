@@ -5,6 +5,7 @@ import { DEFAULT_ITOP_TIMEZONE } from "../shared/itop-time.js";
 import type { TenancyConfig } from "../platform/tenancy/resolve.js";
 import { DEFAULT_AI_BUDGET, type AiBudgetConfig } from "../platform/ai-budget/ai-budget.js";
 import { retentionPolicyFromEnv, type RetentionPolicy } from "../platform/data-rights/retention.js";
+import { productConfigFromEnv, type ProductConfig } from "./product-env.js";
 import { siemConfigFromEnv, type SiemConfig } from "../platform/siem/siem.config.js";
 import { statusFile } from "../platform/status/status.config.js";
 
@@ -182,6 +183,8 @@ export interface Config {
   retention?: RetentionPolicy;
   /** The licence module (platform/licensing). Absent: LICENSING=off, not loaded. */
   licensing?: LicensingConfig;
+  /** Feature flags, field encryption, orders, evaluations, AI notices (config/product-env.ts). Defaults when absent. */
+  product?: ProductConfig;
   /** Security events to SIEMs by syslog (platform/siem). Absent: SIEM_EXPORT=off, the default. */
   siem?: SiemConfig;
   /** The customer status page's incidents and maintenance file (platform/status), STATUS_FILE. */
@@ -1128,6 +1131,7 @@ export function loadConfig(envFile = resolve(PACKAGE_ROOT, ".env")): Config {
     aiBudget: aiBudgetConfig(),
     retention: retentionPolicyFromEnv(),
     ...(licensingConfig() ? { licensing: licensingConfig()! } : {}),
+    product: productConfigFromEnv(),
     ...siemPart(),
     statusFile: statusFile(optional("STATUS_FILE", ""), PACKAGE_ROOT),
     integrations: integrationsConfig(),

@@ -27,6 +27,8 @@ export type ErrorCode =
   | "LICENCE_FEATURE"
   /** A licence limit (seats, CIs, AI actions, storage) is used up, past its 10% allowance. */
   | "LICENCE_LIMIT"
+  /** The feature is switched off for this customer (per-tenant feature flags, PAT-07). */
+  | "FEATURE_OFF"
   | "upstream_unavailable"
   | "upstream_timeout"
   | "upstream_error"
@@ -46,6 +48,7 @@ const STATUS_BY_CODE: Record<ErrorCode, number> = {
   LICENCE_READ_ONLY: 403,
   LICENCE_FEATURE: 403,
   LICENCE_LIMIT: 403,
+  FEATURE_OFF: 403,
   upstream_unavailable: 502,
   upstream_timeout: 504,
   upstream_error: 502,
