@@ -389,10 +389,17 @@ export class AnthropicRcaModel implements RcaModel {
   }
 }
 
-/** The Claude API, with an Anthropic API key. */
-export function anthropicRcaModel(apiKey: string, model: string, effort: Effort): RcaModel {
-  const client = new Anthropic({ apiKey, timeout: 180_000, maxRetries: 2 });
-  return new AnthropicRcaModel(client, model, effort, { serverFallbacks: true, credentialHint: "ANTHROPIC_API_KEY" });
+/**
+ * The Claude API, with an Anthropic API key; or, with `baseUrl`
+ * (RCA_AI_BASE_URL), a Messages-API-compatible gateway in the customer's own
+ * network, which gets no server-side fallback request it may not understand.
+ */
+export function anthropicRcaModel(apiKey: string, model: string, effort: Effort, baseUrl?: string): RcaModel {
+  const client = new Anthropic({ apiKey, timeout: 180_000, maxRetries: 2, ...(baseUrl ? { baseURL: baseUrl } : {}) });
+  return new AnthropicRcaModel(client, model, effort, {
+    serverFallbacks: !baseUrl,
+    credentialHint: baseUrl ? "ANTHROPIC_API_KEY (the gateway's key) and RCA_AI_BASE_URL" : "ANTHROPIC_API_KEY",
+  });
 }
 
 /**

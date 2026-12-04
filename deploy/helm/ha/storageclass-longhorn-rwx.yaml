@@ -1,0 +1,25 @@
+# ReadWriteMany for the engine's files on-premises (HA-03): Longhorn keeps 3
+# replicas of the volume on nodes in different zones and serves it to every engine
+# pod over NFS (Longhorn's share manager). Losing a storage node leaves 2 replicas;
+# Longhorn rebuilds the third on another node.
+#   kubectl apply -f storageclass-longhorn-rwx.yaml
+#   engine.persistence: { accessMode: ReadWriteMany, storageClass: longhorn-rwx-3 }
+# Note: the share manager pod is a single pod per volume; Longhorn restarts it on
+# another node within about a minute if its node fails (measured by
+# deploy/ha-tests/storage-node-loss.sh, not yet run). For no gap at all use a
+# storage system with a highly available NFS/SMB front end (CephFS, NetApp,
+# Azure Files ZRS, Amazon EFS).
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: longhorn-rwx-3
+provisioner: driver.longhorn.io
+allowVolumeExpansion: true
+reclaimPolicy: Retain
+volumeBindingMode: Immediate
+parameters:
+  numberOfReplicas: "3"
+  dataLocality: disabled
+  replicaZoneSoftAntiAffinity: "false"
+  staleReplicaTimeout: "30"
+  nfsOptions: "vers=4.1,noresvport,timeo=600,retrans=5,softerr"

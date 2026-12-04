@@ -1,0 +1,31 @@
+# Redundant ingress (HA-05), Traefik chart values; the same four settings apply to
+# any controller (HAProxy, NGINX Gateway Fabric, Envoy Gateway, OpenShift routers):
+#   1. 3 replicas spread across zones and nodes, 2. a PodDisruptionBudget,
+#   3. a load balancer (cloud, MetalLB in BGP/L2 mode, or F5/keepalived VIP) in front
+#      that health-checks every node, 4. externalTrafficPolicy Local, so the LB only
+#      sends to nodes with a controller pod and the client address is kept.
+#   helm install traefik traefik/traefik -n ingress --create-namespace -f ingress-controller-values.yaml
+# Then: ingress.className=traefik, and bff.trustProxy stays "2" (controller + web).
+deployment:
+  replicas: 3
+podDisruptionBudget:
+  enabled: true
+  minAvailable: 2
+topologySpreadConstraints:
+  - maxSkew: 1
+    topologyKey: topology.kubernetes.io/zone
+    whenUnsatisfiable: ScheduleAnyway
+    labelSelector:
+      matchLabels: { app.kubernetes.io/name: traefik }
+  - maxSkew: 1
+    topologyKey: kubernetes.io/hostname
+    whenUnsatisfiable: DoNotSchedule
+    labelSelector:
+      matchLabels: { app.kubernetes.io/name: traefik }
+service:
+  spec:
+    externalTrafficPolicy: Local
+ingressClass:
+  enabled: true
+  isDefaultClass: false
+  name: traefik

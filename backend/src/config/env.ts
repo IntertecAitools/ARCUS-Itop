@@ -373,6 +373,12 @@ export interface RcaConfig {
     apiKey: string;
     /** Bedrock's AWS region; empty on the Claude API. */
     region: string;
+    /**
+     * RCA_AI_BASE_URL: a Messages-API-compatible gateway inside the customer's
+     * network instead of the Claude API (air-gapped sites,
+     * docs/deployment/air-gapped-install.md). Provider "anthropic" only.
+     */
+    baseUrl?: string;
     model: string;
     effort: (typeof RCA_AI_EFFORTS)[number];
     /** Send incidents' private logs too (RCA_AI_PRIVATE_LOGS=on). Public logs only by default. */
@@ -402,6 +408,19 @@ export function rcaConfig(): RcaConfig {
     if (!bedrockCredentials) return { lookbackHours };
     if (!region) throw new Error("RCA_AI_PROVIDER=bedrock needs AWS_REGION (e.g. us-east-1).");
   }
+  const baseUrl = optional("RCA_AI_BASE_URL", "");
+  if (baseUrl) {
+    if (provider !== "anthropic") throw new Error("RCA_AI_BASE_URL works with RCA_AI_PROVIDER=anthropic only.");
+    let parsed: URL;
+    try {
+      parsed = new URL(baseUrl);
+    } catch {
+      throw new Error(`RCA_AI_BASE_URL must be an http(s) address, got "${baseUrl}".`);
+    }
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+      throw new Error(`RCA_AI_BASE_URL must be an http(s) address, got "${baseUrl}".`);
+    }
+  }
   const effort = optional("RCA_AI_EFFORT", "high").toLowerCase();
   if (!(RCA_AI_EFFORTS as readonly string[]).includes(effort)) {
     throw new Error(`RCA_AI_EFFORT must be one of ${RCA_AI_EFFORTS.join(", ")}, not "${effort}".`);
@@ -416,6 +435,7 @@ export function rcaConfig(): RcaConfig {
       provider,
       apiKey,
       region,
+      ...(baseUrl ? { baseUrl } : {}),
       // On Bedrock, model ids carry an "anthropic." prefix (e.g. anthropic.claude-sonnet-5).
       model:
         provider === "bedrock"

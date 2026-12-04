@@ -147,4 +147,8 @@ The engine volume, the backup volume and the database volume stay (`helm.sh/reso
 
 ## High availability hooks
 
-The chart already carries what the HA work needs: replica counts and HPA minimums per component, PodDisruptionBudgets (created whenever two or more pods can run), `topologySpreadConstraints`, `affinity`, `nodeSelector`, `tolerations` and `priorityClassName` per component, rolling updates with no unavailable pod for `web` and `bff`, and a ReadWriteMany path for the engine with a setup lock so only one pod migrates at a time. [ha-install-runbook.md](ha-install-runbook.md) puts them together.
+The chart already carries what the HA work needs: replica counts and HPA minimums per component, PodDisruptionBudgets (created whenever two or more pods can run), `topologySpreadConstraints`, `affinity`, `nodeSelector`, `tolerations` and `priorityClassName` per component, rolling updates with no unavailable pod for `web` and `bff`, and a ReadWriteMany path for the engine with a setup lock so only one pod migrates at a time. [ha-install-runbook.md](ha-install-runbook.md) puts them together; [ha-architecture.md](ha-architecture.md) has the topology, the supported database and storage options and the single-point-of-failure review.
+
+## Proxy, CA certificates and air-gapped sites
+
+`outbound.proxy` and `outbound.caBundle` ([proxy-and-ca.md](proxy-and-ca.md)); `networkPolicy.egress.restrict` and `values-airgap.yaml` ([air-gapped-install.md](air-gapped-install.md)).

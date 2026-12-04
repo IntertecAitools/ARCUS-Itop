@@ -77,6 +77,9 @@ web:
   service:
     type: ClusterIP
     port: 80
+  # Seconds a stopping pod keeps serving so the Service and Ingress stop sending to
+  # it first (zero-downtime rolling updates). 0: off.
+  preStopSleepSeconds: 5
   podAnnotations: {}
   nodeSelector: {}
   tolerations: []
@@ -106,6 +109,8 @@ bff:
     minAvailable: 1
   service:
     port: 4000
+  # As for web: drain time before the BFF closes (it finishes requests in flight on SIGTERM).
+  preStopSleepSeconds: 5
   # Proxies in front of the BFF: the Ingress controller and web's nginx. Change only if
   # the chain differs (a cloud load balancer that adds X-Forwarded-For makes it 3).
   trustProxy: "2"
@@ -146,6 +151,7 @@ worker:
   pdb:
     enabled: false
     minAvailable: 1
+  preStopSleepSeconds: 0
   # Settings for the jobs only (MAIL_INTAKE_*, AUTO_CLOSE_CHECK_MINUTES, RETENTION_*).
   env: {}
   podAnnotations: {}
@@ -306,3 +312,44 @@ route:
 # the BFF and worker; the database only the components that use it.
 networkPolicy:
   enabled: true
+  # Air-gapped and locked-down sites (docs/deployment/air-gapped-install.md):
+  # restrict: true adds one egress policy for every pod of the release, allowing
+  # only DNS, the release's own pods and the addresses below. Anything else,
+  # the internet included, is refused by the cluster's network plugin.
+  egress:
+    restrict: false
+    # Where DNS answers. Empty: port 53 anywhere. Typical:
+    #   - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: kube-system } }
+    #     podSelector: { matchLabels: { k8s-app: kube-dns } }
+    dnsSelector: []
+    # One entry per outside address the release needs, e.g.
+    #   - { cidr: 10.20.30.40/32, ports: [3306] }   # external database
+    #   - { cidr: 10.20.30.50/32, ports: [587] }    # mail relay
+    #   - { cidr: 10.20.30.60/32, ports: [3128] }   # outbound proxy
+    #   - { cidr: 10.20.40.0/24, ports: [443] }     # identity provider, AI gateway
+    # On managed clusters the API server is not needed (no pod uses the
+    # Kubernetes API: automountServiceAccountToken is false everywhere).
+    allow: []
+
+# --- outbound proxy and customer CAs (ARC-15) ----------------------------------------------
+# Applied to every component that makes outbound calls: bff and worker (single
+# sign-on, AI drafting, licence activation and revocation list, Microsoft 365 mail
+# intake) and the engine (mail relay with TLS, database TLS). web, database and
+# backup make no outbound calls of their own.
+outbound:
+  proxy:
+    # e.g. http://proxy.corp.example:3128 (credentials in the URL are visible in
+    # the pod spec: prefer a proxy that authenticates by source address).
+    http: ""
+    # Empty: the same as http.
+    https: ""
+    # Added to the chart's own list (localhost, .svc, .cluster.local, the
+    # release's services and the database host), comma-separated.
+    noProxy: ""
+  # The customer's root/intermediate CAs (PEM, one or more certificates), for a
+  # TLS-inspecting proxy, an internal identity provider, mail relay or AI gateway.
+  # Either name a ConfigMap you manage, or paste the PEM and the chart makes one.
+  caBundle:
+    existingConfigMap: ""
+    key: ca-bundle.crt
+    pem: ""

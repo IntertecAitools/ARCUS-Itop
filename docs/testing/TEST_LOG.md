@@ -4,6 +4,29 @@ Every test run, newest last. Entries are appended automatically by `.claude/hook
 
 ## Sessions
 
+### 2026-12-04 — High availability and air-gapped support (ARC-04, ARC-13, ARC-14, ARC-15, HA-01..HA-07, HA-12)
+
+Branch `claude/readiness-ha-airgap-30e701` (on top of the Helm chart, PR #96). Windows laptop; Docker Desktop was down and no kind/cluster was available, so nothing was installed on Kubernetes.
+
+| What | Result |
+|---|---|
+| `helm lint --strict` + `helm template` (defaults, values-ha, values-openshift, values-external-db, new values-airgap, ha-tests/values-kind) | pass |
+| New chart guard: `networkPolicy.egress.allow[]` without `cidr` refused | pass |
+| Proxy/CA/egress render (env vars on bff/worker/engine, CA ConfigMap, init container, egress NetworkPolicy) | pass (inspected rendered YAML) |
+| `node deploy/airgap/test-node-proxy-ca.mjs` (Node 24.14): fetch and https via HTTPS_PROXY with NODE_USE_ENV_PROXY=1, ignored without it, NO_PROXY, NODE_EXTRA_CA_CERTS trusted/refused, Claude SDK via proxy and via RCA_AI_BASE_URL | 8/8 pass |
+| `node deploy/airgap/scan-outbound-urls.mjs --built frontend/dist` (after `npm run build`) | 18 hosts, 0 unexplained |
+| `bundle-images.sh --list-only` (image list from the chart) | 5 images, as expected |
+| `node --test scripts/check-expand-contract.test.mjs`; check against origin/main and over the whole repository history | 6/6 pass; no unmarked destructive changes |
+| shellcheck 0.12 on `deploy/airgap/*.sh`, `deploy/ha-tests/*.sh` | clean |
+| backend `npm run typecheck`; `npm test` (incl. 2 new RCA_AI_BASE_URL tests) | pass; 1060/1060 |
+| Index rebuild timing, MySQL 8.0.46 scratch server, 1 M-row synthetic ticket table (1.2 GB) | `ALTER TABLE ... FORCE` 134 s (~110 s/GB); FULLTEXT build stopped after 20 min (not used by Arcus) |
+
+Bugs found and fixed before commit: the first proxy test blocked its own servers (spawnSync), rewritten async; `helm` (scoop shim) hung when stdin was not a terminal, scripts now pass `</dev/null`; a failed `helm template` was hidden inside the image-list pipeline, now fatal; files written from Windows had CRLF endings (shellcheck SC1017), normalised to LF.
+
+Found by the scan: the PDF library (jsPDF) contains a CDN address used only by an output mode Arcus never calls (exports use `save()`); recorded in the scanner as explained.
+
+**Not tested (marked untested in the docs):** every failure test in `deploy/ha-tests/` (pod kill, node loss, zone loss, DB failover, storage-node loss, AI down, mail down, rolling upgrade under load, no-egress check); any real cluster install with values-ha or values-airgap; the MySQL InnoDB Cluster, Longhorn and ingress examples; building, mirroring and installing a real offline bundle; the engine side of the CA bundle (curl/OpenSSL with SSL_CERT_FILE); an AI gateway / local model behind RCA_AI_BASE_URL; the DR drill (procedure and template only).
+
 ### 2026-12-04 — Kubernetes deployment (ARC-01, ARC-03, ARC-11, INS-03, INS-11, INS-12, INS-13, INS-15, INS-16)
 
 Branch `claude/readiness-k8s-helm-b31d97`. Docker Desktop did not answer (`docker info` hung, as in the performance session), and no kind/k3d/kubeconform is installed, so **no cluster ran**: the chart was checked with Helm 4.2.2 locally, and kubeconform runs in the new CI job "Kubernetes chart".

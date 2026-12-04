@@ -1,0 +1,25 @@
+# Test-only values for the kind cluster (kind-up.sh). Never for a real install:
+# the secrets below are public placeholders.
+publicUrl: https://arcus.kind.test
+secrets:
+  serviceAccountPassword: Kind-Test-Only-1!
+  sessionSecret: kind-test-only-kind-test-only-kind-test-only
+  sessionDbPassword: kind-test-only
+  engineDbPassword: kind-test-only
+  engineAdminPassword: Kind-Test-Only-1!
+  databaseRootPassword: kind-test-only
+ingress: { enabled: false }
+backup: { enabled: false }
+bff:
+  env:
+    LOG_LEVEL: info
+    MFA_REQUIRED: "off"
+# kind's storage is ReadWriteOnce only: one engine pod (its loss is a measured
+# outage here; on RWX storage values-ha.yaml runs two).
+engine:
+  replicaCount: 1
+  autoscaling: { enabled: false }
+  persistence: { accessMode: ReadWriteOnce }
+database:
+  bundled: true
+  external: { host: "" }
