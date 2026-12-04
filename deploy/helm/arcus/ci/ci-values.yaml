@@ -3,11 +3,11 @@ publicUrl: https://helpdesk.ci.example
 global:
   imageRegistry: registry.example.com/arcus/
 secrets:
-  serviceAccountPassword: ci-placeholder
+  serviceAccountPassword: Ci-Placeholder-1!
   sessionSecret: ci-placeholder-ci-placeholder-ci-placeholder
   sessionDbPassword: ci-placeholder
   engineDbPassword: ci-placeholder
-  engineAdminPassword: ci-placeholder
+  engineAdminPassword: Ci-Placeholder-2!
   databaseRootPassword: ci-placeholder
 licence:
   acceptEula: true

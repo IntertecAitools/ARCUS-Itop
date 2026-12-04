@@ -410,6 +410,9 @@ jobs:
           }
           expect_fail "secrets.serviceAccountPassword is required"
           expect_fail "publicUrl must start with https" -f $CHART/ci/ci-values.yaml --set publicUrl=http://x
+          # The engine's password policy, checked before its setup would crash-loop on it
+          expect_fail "secrets.serviceAccountPassword must be at least 12 characters" -f $CHART/ci/ci-values.yaml --set-string secrets.serviceAccountPassword=ci-placeholder
+          expect_fail "secrets.engineAdminPassword must be at least 12 characters" -f $CHART/ci/ci-values.yaml --set-string secrets.engineAdminPassword=Longenough-but-no-digit
           expect_fail "run every scheduled job twice" -f $CHART/ci/ci-values.yaml --set worker.autoscaling.maxReplicas=2
           expect_fail "needs engine.persistence.accessMode ReadWriteMany" -f $CHART/ci/ci-values.yaml --set engine.replicaCount=2
           expect_fail "database.external.host is required" -f $CHART/ci/ci-values.yaml --set database.bundled=false

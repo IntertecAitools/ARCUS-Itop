@@ -53,6 +53,7 @@ jobs:
       NS: arcus
       # Test-only values for a throwaway cluster.
       ADMIN_PASSWORD: Ci-Admin-Passw0rd!
+      SERVICE_PASSWORD: Ci-Service-Passw0rd!
       ENGINE_DB_PASSWORD: ci-engine-db-pass
       SESSION_DB_PASSWORD: ci-session-db-pass
     steps:
@@ -144,6 +145,7 @@ jobs:
             --set web.image.tag=ci --set bff.image.tag=ci --set engine.image.tag=ci
             --set web.image.pullPolicy=Never --set bff.image.pullPolicy=Never --set engine.image.pullPolicy=Never
             --set-string secrets.engineAdminPassword="$ADMIN_PASSWORD"
+            --set-string secrets.serviceAccountPassword="$SERVICE_PASSWORD"
             --set-string secrets.engineDbPassword="$ENGINE_DB_PASSWORD"
             --set-string secrets.sessionDbPassword="$SESSION_DB_PASSWORD"
             --set ingress.enabled=false)

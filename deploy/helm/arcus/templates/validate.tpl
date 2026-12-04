@@ -13,6 +13,14 @@
 {{- if and .Values.database.bundled (not $s.databaseRootPassword) -}}
 {{- fail "secrets.databaseRootPassword is required with the bundled database" -}}
 {{- end -}}
+{{- /* Both become engine accounts: the engine refuses weaker passwords, and its
+  first-time setup would crash-loop on them instead of saying so here. */ -}}
+{{- range $k := list "serviceAccountPassword" "engineAdminPassword" -}}
+{{- $p := toString (index $s $k) -}}
+{{- if not (and (ge (len $p) 12) (regexMatch "[A-Z]" $p) (regexMatch "[a-z]" $p) (regexMatch "[0-9]" $p) (regexMatch "[^A-Za-z0-9]" $p)) -}}
+{{- fail (printf "secrets.%s must be at least 12 characters with upper case, lower case, a digit and a symbol (the engine's password policy)" $k) -}}
+{{- end -}}
+{{- end -}}
 {{- if lt (len $s.sessionSecret) 32 -}}
 {{- fail "secrets.sessionSecret must be at least 32 characters" -}}
 {{- end -}}

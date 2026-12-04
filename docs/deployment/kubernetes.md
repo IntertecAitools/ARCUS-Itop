@@ -44,6 +44,8 @@ Every container has requests and limits. Only `web` accepts traffic from outside
    kubectl -n arcus create secret generic arcus-secrets --from-literal=service-account-password=<...> --from-literal=session-secret=<32+ random characters> --from-literal=session-db-password=<...> --from-literal=engine-db-password=<...> --from-literal=engine-admin-password=<...> --from-literal=database-root-password=<...>
    ```
 
+   `service-account-password` and `engine-admin-password` become engine accounts: at least 12 characters with upper case, lower case, a digit and a symbol, or the engine's first-time setup fails. The chart checks this when it creates the Secret from values; with your own Secret, it cannot.
+
    Optional keys: `oidc-client-secret` (single sign-on), `smtp-password`, `engine-smtp-password`.
 
 2. Write your values file (`my-values.yaml`):

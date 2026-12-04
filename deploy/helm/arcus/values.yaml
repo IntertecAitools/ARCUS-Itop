@@ -48,7 +48,7 @@ licence:
 existingSecret: ""
 secrets:
   # The BFF's service account on the engine (also the engine's cron account).
-  serviceAccountPassword: ""      # key: service-account-password      REQUIRED
+  serviceAccountPassword: ""      # key: service-account-password      REQUIRED (an engine account; 12+ chars, mixed case, digit, symbol)
   sessionSecret: ""               # key: session-secret                REQUIRED, 32+ random characters
   sessionDbPassword: ""           # key: session-db-password           REQUIRED
   engineDbPassword: ""            # key: engine-db-password            REQUIRED
