@@ -5,7 +5,8 @@ import type { Config } from "./config/env.js";
 import { publicText, setPublicName } from "./core/public-text.js";
 import { AppError } from "./core/errors.js";
 import { registerCors } from "./core/cors.js";
-import { enterLane } from "./core/request-context.js";
+import { currentTenant, enterLane } from "./core/request-context.js";
+import { registerTracing, Tracer } from "./core/tracing.js";
 import { laneOfRequest } from "./itop/lanes.js";
 import { registerSecurityHeaders } from "./core/security-headers.js";
 import { assertNoDuplicatePaths, modules } from "./config/modules.js";
@@ -31,7 +32,7 @@ import { registerInboxRoutes } from "./platform/inbox/inbox.routes.js";
 import { registerPortalRoutes } from "./platform/portal/portal.routes.js";
 import { registerEventRoutes } from "./platform/events/index.js";
 import { registerApprovalRoutes } from "./platform/approvals/approvals.routes.js";
-import { registerLicensing } from "./platform/licensing/index.js";
+import { FileActivationOrders, NodeLimit, registerLicensing } from "./platform/licensing/index.js";
 import { registerStatusRoutes } from "./platform/status/status.routes.js";
 import { registerIntegrationGuard, registerIntegrations } from "./platform/integrations/index.js";
 import { buildServices, type BuildServicesOptions, type Services } from "./services.js";
@@ -86,6 +87,9 @@ export function buildApp(config: Config, options: BuildServicesOptions = {}): Bu
     // Avoid trusting client-supplied request ids, which end up in logs.
     requestIdHeader: false,
   });
+
+  // OpenTelemetry tracing (OPS-01, TRACING=on): first, so the span covers every other hook.
+  if (config.tracing) registerTracing(app, new Tracer(config.tracing, options.tracingFetch));
 
   registerCors(app, config.corsOrigins);
   registerSecurityHeaders(app);
@@ -142,6 +146,9 @@ export function buildApp(config: Config, options: BuildServicesOptions = {}): Bu
         ...(config.licensing!.names ? { company: config.licensing!.names.company } : {}),
         ...(options.licenceFetch ? { fetch: options.licenceFetch } : {}),
       },
+      ...(config.licensing!.activationService
+        ? { activationService: { orders: options.activationOrders ?? new FileActivationOrders(config.licensing!.activationService.ordersFile) } }
+        : {}),
     });
   }
 
@@ -165,7 +172,13 @@ export function buildApp(config: Config, options: BuildServicesOptions = {}): Bu
   registerPortalRoutes(app, services);
   registerApprovalRoutes(app, services);
   if (services.events) {
-    registerEventRoutes(app, services.events, { worker: services.config.events?.worker !== false });
+    const licensing = services.licensing;
+    const nodes = licensing ? new NodeLimit(licensing, options.licenceClock) : undefined;
+    registerEventRoutes(app, services.events, {
+      worker: services.config.events?.worker !== false,
+      // LIC-08: the licence's monitored-node limit, with the licence module on.
+      ...(licensing && nodes ? { admit: (batch) => nodes.admit(licensing.scopeFor(currentTenant()?.id), batch) } : {}),
+    });
   }
   registerLookupRoutes(app, services);
   registerAttachmentRoutes(app, services);

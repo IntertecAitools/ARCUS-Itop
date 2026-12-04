@@ -6,6 +6,7 @@ import type { TenancyConfig } from "../platform/tenancy/resolve.js";
 import { DEFAULT_AI_BUDGET, type AiBudgetConfig } from "../platform/ai-budget/ai-budget.js";
 import { retentionPolicyFromEnv, type RetentionPolicy } from "../platform/data-rights/retention.js";
 import { siemConfigFromEnv, type SiemConfig } from "../platform/siem/siem.config.js";
+import type { TracingConfig } from "../core/tracing.js";
 import { statusFile } from "../platform/status/status.config.js";
 
 /**
@@ -175,6 +176,8 @@ export interface Config {
   licensing?: LicensingConfig;
   /** Security events to SIEMs by syslog (platform/siem). Absent: SIEM_EXPORT=off, the default. */
   siem?: SiemConfig;
+  /** OpenTelemetry tracing (OPS-01): TRACING=on and a collector address. Absent: off. */
+  tracing?: TracingConfig;
   /** The customer status page's incidents and maintenance file (platform/status), STATUS_FILE. */
   statusFile?: string;
   /** Public API, webhooks and Microsoft Teams (platform/integrations). Off when absent. */
@@ -817,6 +820,13 @@ export interface LicensingConfig {
   clusterId?: string;
   activationUrl?: string;
   revocationUrl?: string;
+  /**
+   * The online activation service (LIC-06), on Intertec's platform server:
+   * LICENCE_ACTIVATION_SERVICE=on answers POST /api/licence/activate for the
+   * orders in LICENCE_ACTIVATION_ORDERS (a JSON file the licence desk keeps).
+   * Needs a signer. Off by default.
+   */
+  activationService?: { ordersFile: string };
   /** This release's date, ARCUS_RELEASE_DATE (set by the image build); perpetual licences refuse later releases. */
   releaseDate?: string;
   /** This release's version (package.json). */
@@ -878,6 +888,39 @@ function productNames(): { product: string; company: string } {
   return { product: optional("PRODUCT_NAME", "Arcus"), company: optional("COMPANY_NAME", "Intertec") };
 }
 
+/**
+ * TRACING=on (OPS-01): spans to an OpenTelemetry collector, in OTLP/HTTP.
+ * OTEL_EXPORTER_OTLP_TRACES_ENDPOINT (in full) or OTEL_EXPORTER_OTLP_ENDPOINT
+ * (+ /v1/traces); OTEL_SERVICE_NAME (default arcus-bff);
+ * OTEL_TRACES_SAMPLER_ARG (0..1, default 1); OTEL_EXPORTER_OTLP_HEADERS
+ * (k=v,k2=v2); OTEL_DEPLOYMENT_ENVIRONMENT.
+ */
+function tracingPart(): { tracing?: TracingConfig } {
+  if (oneOf("TRACING", "off", ["off", "on"] as const) === "off") return {};
+  const full = optional("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", "");
+  const base = optional("OTEL_EXPORTER_OTLP_ENDPOINT", "http://localhost:4318");
+  const endpoint = full || `${base.replace(/\/+$/, "")}/v1/traces`;
+  if (!/^https?:\/\//.test(endpoint)) throw new Error("OTEL_EXPORTER_OTLP_ENDPOINT must be an http(s):// address.");
+  const ratio = Number(optional("OTEL_TRACES_SAMPLER_ARG", "1"));
+  if (!Number.isFinite(ratio) || ratio < 0 || ratio > 1) throw new Error("OTEL_TRACES_SAMPLER_ARG must be between 0 and 1.");
+  const headers: Record<string, string> = {};
+  for (const pair of optional("OTEL_EXPORTER_OTLP_HEADERS", "").split(",")) {
+    const i = pair.indexOf("=");
+    if (i > 0) headers[decodeURIComponent(pair.slice(0, i).trim())] = decodeURIComponent(pair.slice(i + 1).trim());
+  }
+  const environment = optional("OTEL_DEPLOYMENT_ENVIRONMENT", "");
+  return {
+    tracing: {
+      endpoint,
+      serviceName: optional("OTEL_SERVICE_NAME", "arcus-bff"),
+      serviceVersion: packageVersion(),
+      sampleRatio: ratio,
+      headers,
+      ...(environment ? { environment } : {}),
+    },
+  };
+}
+
 function siemPart(): { siem?: SiemConfig } {
   const siem = siemConfigFromEnv(process.env, {
     appName: optional("SIEM_APP_NAME", productNames().product),
@@ -899,9 +942,15 @@ function licensingConfig(): LicensingConfig | undefined {
     ...(httpsUrl("LICENCE_ACTIVATION_URL") ? { activationUrl: httpsUrl("LICENCE_ACTIVATION_URL")! } : {}),
     ...(httpsUrl("LICENCE_REVOCATION_URL") ? { revocationUrl: httpsUrl("LICENCE_REVOCATION_URL")! } : {}),
     ...(releaseDate() ? { releaseDate: releaseDate()! } : {}),
+    ...activationServiceConfig(),
     version: packageVersion(),
     names: productNames(),
   };
+}
+
+function activationServiceConfig(): { activationService?: { ordersFile: string } } {
+  if (oneOf("LICENCE_ACTIVATION_SERVICE", "off", ["off", "on"] as const) === "off") return {};
+  return { activationService: { ordersFile: resolve(PACKAGE_ROOT, optional("LICENCE_ACTIVATION_ORDERS", ".licence-dev/activation-orders.json")) } };
 }
 
 /** The issuing CLI (`npm run licence`): how it signs and where the register is. */
@@ -1032,6 +1081,7 @@ export function loadConfig(envFile = resolve(PACKAGE_ROOT, ".env")): Config {
     retention: retentionPolicyFromEnv(),
     ...(licensingConfig() ? { licensing: licensingConfig()! } : {}),
     ...siemPart(),
+    ...tracingPart(),
     statusFile: statusFile(optional("STATUS_FILE", ""), PACKAGE_ROOT),
     integrations: integrationsConfig(),
     auth: {

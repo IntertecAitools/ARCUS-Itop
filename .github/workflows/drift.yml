@@ -1,0 +1,101 @@
+# ARC-08: infrastructure drift check. Every weekday it runs
+#   terraform plan -detailed-exitcode
+# against production's Terraform (deploy/aws/terraform) with a read-only role
+# and fails when the real infrastructure no longer matches the code (exit 2),
+# so a manual change in the console is found the next morning, not at the
+# next deploy. It never applies anything: the role cannot write, and the plan
+# runs with -lock=false so it does not even take the state lock.
+#
+# Off until an administrator sets the repository variable TF_DRIFT_ROLE_ARN
+# to the role made by deploy/aws/terraform/drift.tf (drift_check_enabled).
+# Until then the job only says so and succeeds. No credentials are stored in
+# GitHub: the job signs in with GitHub's OIDC token.
+# docs/operations/drift-detection.md
+name: Terraform drift
+
+on:
+  schedule:
+    # 03:30 UTC (07:30 GST), Monday to Friday.
+    - cron: "30 3 * * 1-5"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write # OIDC sign-in to AWS, read-only role
+
+concurrency:
+  group: drift
+  cancel-in-progress: false
+
+jobs:
+  aws:
+    name: Production (AWS) matches Terraform
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      ROLE: ${{ vars.TF_DRIFT_ROLE_ARN }}
+      AWS_REGION: us-east-1
+    defaults:
+      run:
+        working-directory: deploy/aws/terraform
+    steps:
+      - name: Configured?
+        id: configured
+        working-directory: .
+        run: |
+          if [ -z "$ROLE" ]; then
+            echo "::notice::Drift check not configured: set the repository variable TF_DRIFT_ROLE_ARN (docs/operations/drift-detection.md)."
+            echo "### Terraform drift: not configured" >> "$GITHUB_STEP_SUMMARY"
+            echo "on=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "on=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v4
+        if: steps.configured.outputs.on == 'true'
+      - uses: aws-actions/configure-aws-credentials@v4
+        if: steps.configured.outputs.on == 'true'
+        with:
+          role-to-assume: ${{ env.ROLE }}
+          role-session-name: terraform-drift-${{ github.run_id }}
+          aws-region: ${{ env.AWS_REGION }}
+      - uses: hashicorp/setup-terraform@v3
+        if: steps.configured.outputs.on == 'true'
+        with:
+          terraform_wrapper: false
+      - name: Init (state read only)
+        if: steps.configured.outputs.on == 'true'
+        run: terraform init -input=false -lock=false
+      - name: Plan
+        id: plan
+        if: steps.configured.outputs.on == 'true'
+        run: |
+          set +e
+          terraform plan -detailed-exitcode -lock=false -input=false -no-color -out=drift.tfplan > plan.txt 2>&1
+          code=$?
+          set -e
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          {
+            echo "### Terraform drift ($(date -u +%F))"
+            case $code in
+              0) echo "No drift: production matches the Terraform code." ;;
+              2) echo "**Drift found**: production differs from the Terraform code. The changes are below and in the artifact." ;;
+              *) echo "**The plan failed** (exit $code): see the log." ;;
+            esac
+            echo '```'
+            grep -E '^(  [#~+-]|Plan:|No changes)' plan.txt | head -100
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          cat plan.txt
+      - name: Keep the plan (90 days)
+        if: always() && steps.configured.outputs.on == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: terraform-drift-${{ github.run_id }}
+          # The text only: the binary plan can hold values Terraform redacts in text.
+          path: deploy/aws/terraform/plan.txt
+          retention-days: 90
+      - name: Fail on drift
+        if: steps.configured.outputs.on == 'true' && steps.plan.outputs.code != '0'
+        run: |
+          echo "::error::terraform plan exit ${{ steps.plan.outputs.code }} (2 = drift, 1 = error). docs/operations/drift-detection.md says what to do."
+          exit 1

@@ -4,6 +4,7 @@ import type { FastifyInstance, FastifyRequest } from "fastify";
 import { AppError } from "../../core/errors.js";
 import type { EventIntakeService } from "./events.service.js";
 import { parseEvents } from "./events.service.js";
+import type { InboundEvent } from "./event-queue.js";
 
 /** The ingest path: answered without a session (auth.routes.ts PUBLIC_PATHS), with the token instead. */
 export const EVENTS_INGEST_PATH = "/api/events/ingest";
@@ -22,12 +23,23 @@ function tokenMatches(request: FastifyRequest, token: string): boolean {
  * when the queue is full. GET /api/admin/events: the queue's state, for
  * administrators.
  */
-export function registerEventRoutes(app: FastifyInstance, events: EventIntakeService, options: { worker?: boolean } = {}): void {
+export function registerEventRoutes(
+  app: FastifyInstance,
+  events: EventIntakeService,
+  options: {
+    worker?: boolean;
+    /** The licence's monitored-node limit (LIC-08): keeps the events that may be taken. */
+    admit?: (events: InboundEvent[]) => Promise<{ events: InboundEvent[]; refusedNodes: string[] }>;
+  } = {},
+): void {
   app.post(EVENTS_INGEST_PATH, async (request, reply) => {
     if (!tokenMatches(request, events.config.token)) throw new AppError("unauthorized", "A valid event token is required.");
-    const result = await events.accept(parseEvents(request.body));
+    let batch = parseEvents(request.body);
+    let refusedNodes: string[] = [];
+    if (options.admit) ({ events: batch, refusedNodes } = await options.admit(batch));
+    const result = await events.accept(batch);
     reply.code(202);
-    return result;
+    return refusedNodes.length ? { ...result, refusedNodes } : result;
   });
 
   app.get("/api/admin/events", async () => events.stats());
