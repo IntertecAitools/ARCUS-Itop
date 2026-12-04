@@ -69,9 +69,9 @@ CAPABILITIES = [
      "with columns for the reviewer's decision. The quarterly review itself has not been run.",
      "docs/compliance/CMP-10-continuous-evidence.md", "Partly", "Security lead"),
     ("STAFF", "Operator (Intertec staff) access to customer data",
-     "Just-in-time grants with second-operator approval, expiry and logging are built in PR #93 "
-     "(STAFF_ACCESS=jit), off by default. Cloud-console JIT (AWS/Azure) proposed, not applied.",
-     "PR #93: docs/policies/DPP-11-staff-access.md", "Partly", "Cloud Ops lead"),
+     "Just-in-time grants with second-operator approval, expiry and logging are built "
+     "(STAFF_ACCESS=jit, backend/src/platform/tenancy/staff-access.ts), off by default. Cloud-console JIT (AWS/Azure) proposed, not applied.",
+     "docs/policies/DPP-11-staff-access.md; backend/src/platform/tenancy/staff-access.ts", "Partly", "Cloud Ops lead"),
     ("AUDIT", "Audit trail",
      "Sign-in audit log (sign-ins, refusals, MFA events, break-glass use), kept 365 days; field-level change "
      "history on every record; admin API GET /api/admin/sign-in-audit.",
@@ -89,7 +89,7 @@ CAPABILITIES = [
      "deploy/aws/terraform/server.tf (encrypted = true); docs/operations/backup-immutable.md; deploy/azure/terraform",
      "Met", "Cloud Ops lead"),
     ("CRYPT-TRANSIT", "Encryption in transit",
-     "TLS from the browser to the CDN (CloudFront / Front Door) and HSTS (PR #93). The CDN reaches the server "
+     "TLS from the browser to the CDN (CloudFront / Front Door) and HSTS (frontend/nginx/default.conf.template). The CDN reaches the server "
      "over plain HTTP on both installations (origin_protocol_policy http-only; Front Door HttpOnly). "
      "Only the CDN can reach the origin, but that hop is not encrypted.",
      "deploy/aws/terraform/cdn.tf; deploy/azure/terraform/frontdoor.tf; docs/policies/README.md finding 5",
@@ -102,12 +102,12 @@ CAPABILITIES = [
      "docs/policies/PAT-03-security-patch-targets.md", "Partly", "Security lead"),
     ("PENTEST", "Independent security testing",
      "Internal code security review (2026-10-21, docs/security-review.md) and an ASVS L2 self-assessment "
-     "(PR #93). No independent penetration test.",
-     "docs/security-review.md; PR #93: docs/security/SEC-11-asvs-api-assessment.md", "Gap", "Security lead"),
+     "(SEC-11). No independent penetration test.",
+     "docs/security-review.md; docs/security/SEC-11-asvs-api-assessment.md", "Gap", "Security lead"),
     ("SDLC", "Secure development and change control",
      "All changes by pull request with CI (unit tests, typecheck, build, browser journeys, scans); production "
      "release via CodePipeline with a manual approval; automatic rollback on a failed deploy. Release policy "
-     "drafted (PR #93, PAT-01). Image signing built, KMS key not applied.",
+     "drafted (docs/policies/PAT-01-release-policy.md). Image signing built, KMS key not applied.",
      ".github/workflows/ci.yml; deploy/aws/README.md; deploy/aws/server/deploy.sh; deploy/aws/terraform/image-signing.tf",
      "Met", "Engineering lead"),
     ("ENV", "Separation of environments",
@@ -126,7 +126,7 @@ CAPABILITIES = [
      "docs/operations/disaster-recovery.md; docs/operations/ransomware-recovery.md", "Partly", "Cloud Ops lead"),
     ("INC", "Incident and breach management",
      "Incident process for the service (severities, roles, communication) and personal data breach procedure "
-     "drafted; neither approved nor exercised. Security contact / disclosure policy in PR #93.",
+     "drafted; neither approved nor exercised. Security contact and disclosure policy drafted (SEC-21, /.well-known/security.txt).",
      "docs/operations/incident-process.md; docs/policies/DPP-13-breach-procedure.md", "Partly", "Security lead"),
     ("SUPPLIER", "Supplier and sub-processor management",
      "Sub-processor list drafted in the DPA (AWS, Microsoft, Amazon Bedrock, ...). No supplier risk assessment "
@@ -153,7 +153,7 @@ CAPABILITIES = [
      "Partly", "DPO"),
     ("AI", "AI processing",
      "One AI feature (Draft with AI on problems): emails/phones redacted, human review before saving, per-tenant "
-     "off switch, token budgets (PR #93). Processing in Amazon Bedrock us-east-1. Statement drafted (AI-08).",
+     "off switch, token budgets (backend/src/platform/ai-budget/). Processing in Amazon Bedrock us-east-1. Statement drafted (AI-08).",
      "docs/policies/AI-08-ai-data-statement.md; backend/src/modules/problems/rca-ai.ts", "Partly", "Product"),
     ("EVID", "Continuous control evidence",
      "This PR: security/evidence/collect-evidence.mjs and a monthly GitHub workflow writing a dated evidence "
