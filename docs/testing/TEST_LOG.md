@@ -16,7 +16,7 @@ Branch `claude/gaps-product-features-bf632d`, merged with `origin/main` at `7ab8
 | Frontend `tsc -b` | ❌ then ✅: `tests/journeys/mobile.spec.ts` used `document`/`window` in `page.evaluate` callbacks (the journeys' tsconfig has no DOM lib). Fixed by passing the expression as a string, like the other specs |
 | Playwright `mobile-android` + `mobile-iphone` projects (mock mode) | ✅ 6/6 (portal request through the menu, agent drawer to team queue and a ticket, approvals) |
 
-Bugs found and fixed on this branch: the in-memory test fake split OQL on `AND` inside quoted names (sticky-regex parser); `EventConsolePage` used a Badge tone that does not exist (`good`); the mobile agent journey looked for Incidents inside a folded module (now uses "My team’s queue"); the Sidebar test expected the old ServiceManagement page list (adds `report-schedules`); the mobile spec typecheck above.
+Bugs found and fixed on this branch: the in-memory test fake split OQL on `AND` inside quoted names (sticky-regex parser); `EventConsolePage` used a Badge tone that does not exist (`success`; now `good`); the mobile agent journey looked for Incidents inside a folded module (now uses "My team’s queue"); the Sidebar test expected the old ServiceManagement page list (adds `report-schedules`); the mobile spec typecheck above.
 
 Not covered (needs an owner or a live stack): a real Microsoft 365 tenant for the Graph mail path (FUN-08); a native Arabic reviewer for templates and content (FUN-06); `npm run practice:run` on a release candidate against a live stack (FUN-05); live `npm run e2e:events` and `e2e:data-import`; the 2027 Q3 native-app date (FUN-10) is proposed, not agreed; Hijri-calendar holidays are provisional and need a yearly check.
 
