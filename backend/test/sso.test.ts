@@ -53,6 +53,10 @@ describe("single sign-on: reading the ID token", () => {
     assert.equal(safeReturnTo("//evil.test/"), "/");
     assert.equal(safeReturnTo("/\\evil.test"), "/");
     assert.equal(safeReturnTo(undefined), "/");
+    // SEC-11: browsers drop tabs and newlines, so these would be "//evil.test".
+    assert.equal(safeReturnTo("/\t/evil.test"), "/");
+    assert.equal(safeReturnTo("/\n/evil.test"), "/");
+    assert.equal(safeReturnTo("/ /evil.test"), "/");
   });
 
   it("lands on the frontend, or on its sign-in page with the reason", () => {
