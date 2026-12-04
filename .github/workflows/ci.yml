@@ -417,7 +417,7 @@ jobs:
           expect_fail "licence.acceptedBy is required" -f $CHART/ci/ci-values.yaml --set licence.acceptedBy=
           expect_fail "licence.mode" -f $CHART/ci/ci-values.yaml --set licence.mode=off
           # values.schema.json refuses unknown keys (a typo fails instead of being ignored)
-          expect_fail "additional properties 'replicas' not allowed" -f $CHART/ci/ci-values.yaml --set bff.replicas=3
+          expect_fail "replicas.*not allowed" -f $CHART/ci/ci-values.yaml --set bff.replicas=3
       - name: GitOps examples and operator manifests
         run: |
           kubeconform -strict -summary \
