@@ -111,6 +111,12 @@ import { DefaultOrganization } from "./shared/default-organization.js";
 import { CurrentContact } from "./shared/current-contact.js";
 import { TenantScopedClient } from "./platform/tenancy/scoped-client.js";
 import { scopeOf, TenantResolver } from "./platform/tenancy/resolve.js";
+import {
+  MemoryStaffAccessStore,
+  MySqlStaffAccessStore,
+  StaffAccessService,
+  type StaffAccessStore,
+} from "./platform/tenancy/staff-access.js";
 import { TenantAdminService } from "./platform/tenancy/tenant-admin.service.js";
 import { tenantOfEmail } from "./platform/tenancy/tenant.store.js";
 import { RegistrationService } from "./platform/portal/registration.service.js";
@@ -200,6 +206,7 @@ export interface Services {
   defaultOrganization: DefaultOrganization;
   currentContact: CurrentContact;
   tenancy: TenantResolver;
+  staffAccess: StaffAccessService;
   tenantStore: TenantStore;
   /** A customer's own administration: organisations, teams, branding, email domains. */
   tenantAdmin: TenantAdminService;
@@ -249,6 +256,10 @@ export interface BuildServicesOptions {
   mailSource?: MailSource;
   /** Stands in for the Claude API in tests. */
   rcaModel?: RcaModel;
+  /** Staff-access grants for tests; otherwise in the BFF database, or memory. */
+  staffAccess?: StaffAccessStore;
+  /** The staff-access clock, for tests. */
+  staffAccessClock?: () => Date;
   /** AI usage counts for tests; otherwise in the BFF database, or memory. */
   aiUsage?: AiUsageStore;
   /** The AI budget's clock, for tests. */
@@ -345,7 +356,12 @@ export function buildServices(config: Config, options: BuildServicesOptions = {}
   const mfaStore = options.mfaStore ?? stores!.mfaStore;
   const signInAudit = options.signInAudit ?? stores!.signInAudit;
   const tenantStore = buildTenantStore(config, stores?.pool, options.tenants);
-  const tenancy = new TenantResolver(tenantStore, config.tenancy ?? { enabled: false, platformLogins: [] });
+  const staffAccess = new StaffAccessService(
+    config.tenancy?.staffAccess ?? { mode: "open", maxHours: 8 },
+    options.staffAccess ?? (stores?.pool ? new MySqlStaffAccessStore(stores.pool) : new MemoryStaffAccessStore()),
+    options.staffAccessClock,
+  );
+  const tenancy = new TenantResolver(tenantStore, config.tenancy ?? { enabled: false, platformLogins: [] }, staffAccess);
   const reset = config.auth.passwordReset;
   const mailer = options.mailer ?? (reset ? new SmtpMailer(reset) : undefined);
   const dashboards =
@@ -524,6 +540,7 @@ export function buildServices(config: Config, options: BuildServicesOptions = {}
     ),
     directory: new DirectoryService(objects),
     tenancy,
+    staffAccess,
     tenantStore,
     tenantAdmin: new TenantAdminService(client, tenantStore, tenancy),
     registration: new RegistrationService(client, tenancy, passwordReset, config.selfRegistration === true),

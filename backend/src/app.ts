@@ -22,6 +22,7 @@ import { registerTenantRoutes } from "./platform/tenancy/tenant.routes.js";
 import { registerNotificationRoutes } from "./platform/admin/notifications.routes.js";
 import { registerAuditRoutes } from "./platform/admin/audit.routes.js";
 import { registerAiBudgetRoutes } from "./platform/ai-budget/ai-budget.routes.js";
+import { registerStaffAccessRoutes } from "./platform/tenancy/staff-access.routes.js";
 import { registerQueryRoutes } from "./platform/queries/queries.routes.js";
 import { registerInboxRoutes } from "./platform/inbox/inbox.routes.js";
 import { registerPortalRoutes } from "./platform/portal/portal.routes.js";
@@ -131,6 +132,7 @@ export function buildApp(config: Config, options: BuildServicesOptions = {}): Bu
   registerNotificationRoutes(app, services);
   registerAuditRoutes(app, services);
   registerAiBudgetRoutes(app, services);
+  registerStaffAccessRoutes(app, services);
   registerQueryRoutes(app, services);
   registerInboxRoutes(app, services);
   registerPortalRoutes(app, services);

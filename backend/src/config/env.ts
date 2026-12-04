@@ -346,6 +346,10 @@ function tenancyConfig(sessionStore: SessionStoreConfig): TenancyConfig {
       .map((l) => l.trim())
       .filter(Boolean),
     ...(file ? { tenantsFile: resolve(PACKAGE_ROOT, file) } : {}),
+    staffAccess: {
+      mode: oneOf("STAFF_ACCESS", "open", ["open", "jit"]),
+      maxHours: integer("STAFF_ACCESS_MAX_HOURS", 8, 1, 72),
+    },
   };
 }
 

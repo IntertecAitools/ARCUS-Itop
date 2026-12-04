@@ -99,6 +99,20 @@ export function registerAuth(app: FastifyInstance, services: Services): void {
           try {
             if (caller?.signIn?.method === "break-glass") breakGlassByRequest.set(request, caller);
             guard(request, caller, resolution);
+            if (resolution.staffGrant && caller && !resolution.refused) {
+              // DPP-11: every request a platform operator makes inside a customer's data.
+              request.log.info(
+                {
+                  event: "staff_access_use",
+                  grant: resolution.staffGrant,
+                  tenant: resolution.tenant?.id,
+                  login: caller.login,
+                  method: request.method,
+                  route: request.routeOptions.url,
+                },
+                "Staff access used",
+              );
+            }
             done();
           } catch (error) {
             done(error as Error);
