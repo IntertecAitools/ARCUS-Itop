@@ -40,6 +40,35 @@ jobs:
       - name: Build
         run: npm run build
 
+  perf-gate:
+    # PRF-10: blocks the merge (and so the release built from main) when an
+    # API call class's p95 is more than 20 % worse than the stored baseline
+    # (docs/performance-data/baseline/ci-gate.json). Stand-in engine: it
+    # measures the BFF, not the real engine. docs/performance-regression-gate.md
+    name: Performance gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - run: npm ci
+      - name: Load run and gate
+        run: npm run perf:gate -- --out perf-out
+      - name: Upload the run (summary.json is the next baseline if accepted)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: perf-gate
+          path: backend/perf-out
+          retention-days: 30
+
   frontend:
     name: Frontend
     runs-on: ubuntu-latest
