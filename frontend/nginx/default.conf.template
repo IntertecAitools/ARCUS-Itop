@@ -73,6 +73,26 @@ server {
     return 200 "ok\n";
   }
 
+  # RFC 9116 security.txt (SEC-21): where to report a vulnerability. The
+  # contact, policy page and expiry are runtime settings (SECURITY_CONTACT,
+  # SECURITY_POLICY_URL, SECURITY_TXT_EXPIRES); renew the expiry within a
+  # year (docs/security/vulnerability-disclosure.md).
+  location = /.well-known/security.txt {
+    default_type text/plain;
+    charset utf-8;
+    add_header Cache-Control "public, max-age=86400" always;
+    add_header X-Content-Type-Options nosniff always;
+    return 200 "Contact: ${SECURITY_CONTACT}
+Expires: ${SECURITY_TXT_EXPIRES}
+Policy: ${SECURITY_POLICY_URL}
+Preferred-Languages: en, ar
+Canonical: https://$host/.well-known/security.txt
+";
+  }
+  location = /security.txt {
+    return 301 /.well-known/security.txt;
+  }
+
   # The installation's names, read by the page before anything else
   # (index.html, config/env.ts): one build runs as any product.
   location = /config.js {
