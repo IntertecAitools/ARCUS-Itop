@@ -29,6 +29,13 @@ Bugs found in this session's own code before commit, and fixed (`aebfe9ef`, `4a2
 - **OPS-01:** the dashboard's outside-check widget had no `Check` dimension, so it would have shown nothing.
 - Docs: a sample report and an exit code in the site-sender README did not match the code; both corrected after running it.
 
+CI on PR #107, first runs (Actions; `a8741062` and before). These failed and were fixed:
+- **Kubernetes chart (guard rails):** Helm 3 words the schema refusal differently from Helm 4. The check now matches both wordings (`a8741062`).
+- **Chart install (kind), both profiles, run 1:** the chart-created backup claim stayed Pending under `WaitForFirstConsumer` until the first nightly job, so `helm install --wait` never finished. A small holder pod now mounts the claim (`21d0917c`).
+- **Chart install (kind), single-node, run 2:** the bundled MySQL's first start exited 1. Its restart skipped the init scripts, so the `arcus_bff` and engine users were never created (BFF: "Access denied"; engine setup crash-looping). Cause: in the mysql:8.4.13 image the server's socket (`/var/lib/mysql/mysql.sock`) is not the client's default, and `01-databases.sh` used the default. The script now uses the server's configured socket, in Compose and in the chart (`21d0917c`). This affects any **fresh** Compose install with this image too; existing volumes are not affected.
+- **Chart install (kind), HA, run 2:** the engine's `volume-layout` init container got "Permission denied" on the shared volume, because hostPath ignores `fsGroup` (as NFS and EFS do). CI now gives the volume to 33:33. The HA runbook now asks for that ownership on real RWX volumes, and the init container's error says what to do (`21d0917c`).
+- **Frontend coverage gate:** 51.38 % measured against a threshold of 60 %. The threshold is unchanged, pending the owner's decision.
+
 Not covered here:
 - **Docker on this machine stopped responding** (C: at 99 %), so nothing ran in containers locally. The chart install on a real cluster (single-node and HA profiles, `helm test`, sign-in) and the no-network offline activation run now in CI (`chart-install.yml`, job `licence-offline` in `ci.yml`). Their first results are on PR #107.
 - The OpenTelemetry collector config and the Grafana dashboard have not been run against a collector.
