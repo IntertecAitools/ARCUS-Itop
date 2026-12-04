@@ -4,6 +4,22 @@ Every test run, newest last. Entries are appended automatically by `.claude/hook
 
 ## Sessions
 
+### 2026-12-04 — Support, implementation and sales documents (IMP-02/03/08, SUP-04/08/12, DOC-08, GTM-02/04)
+
+Branch `claude/readiness-sales-support-docs-b0e334`. Documents only, plus a new documentation site in `docs-portal/` (Docusaurus 3.10.2). No product code changed, so no unit, API or browser tests were run.
+
+| Check | Result |
+|---|---|
+| `docs-portal`: `npm run build` (English and Arabic locales, broken links fail the build) | passed, run 3 times; Arabic pages carry `lang="ar" dir="rtl"` |
+| Trial version cut (`docusaurus docs:version 0.1.0`) then build | passed: 0.1.0 served at `/`, "Next" at `/next/`, Arabic at `/ar/`; the cut was removed afterwards (pre-release product) |
+| MkDocs Material 9.8.2 build over the same guides (`--strict`) | passed, but the build prints Material's end of life (2027-05-05); not chosen |
+| Zensical 0.1.5 build | failed: refuses a docs folder outside its project root; not chosen |
+| Relative links in every new or changed Markdown file | all resolve |
+| Engine or vendor name in the new documents (`itop`, `combodo`, `oql`) | none found |
+| Package-day sums in IMP-02 (12 / 30 / 55, +8 per organisation) | checked by hand against each phase table |
+
+Bugs found: none. Not covered: the Arabic texts in SUP-04 and the portal home page have not been reviewed by a native speaker; competitor statements in GTM-02 are unverified by design (marked **[verify]**); the docs site is not hosted anywhere, and no CI job builds it yet.
+
 ### 2026-12-03/04 — Performance readiness (PRF-01, 02, 03, 05, 12): load, soak, large history, database tuning
 
 Branch `claude/readiness-performance-bb6b91`. Docker Desktop was down on 2026-12-03 (C: had ~200 MB free; Docker's disk image is on C:) and not running on 2026-12-04, and the laptop had 1–3 GB of free memory and 80–100 % CPU from other sessions. So **nothing ran against the real engine**: load and soak ran against the real BFF with a stand-in engine (`backend/scripts/load/fake-itop.mjs`, a queue model of 4 cores × 70 ms), and the large-history generator ran on a scratch MySQL 8.0.46 instance (data on D:, port 3399) with tables shaped like the engine's. Details and numbers: `docs/performance-load-test.md`, `docs/performance-db-tuning.md`.

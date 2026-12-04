@@ -28,6 +28,8 @@ checked again.
 | LEG-05 | [Service commitments schedule](LEG-05-service-commitments-schedule.md) | Customer | Legal, Support lead, Cloud Operations lead |
 | SUP-01 | [Support policy](SUP-01-support-policy.md) | Customer | Support lead, Product |
 | SUP-07 | [Hypercare and handover](SUP-07-hypercare-handover.md) | Customer / internal | Support lead, Delivery lead |
+| SUP-04 | [Support in English and Arabic](SUP-04-bilingual-support.md) (with Arabic templates) | Customer | Support lead, Product, native Arabic reviewer |
+| SUP-12 | [End-of-life policy for versions, editions and offerings](SUP-12-end-of-life-policy.md) | Customer | Product, Support lead, Finance, Legal |
 
 ## Findings that need a decision before launch
 
