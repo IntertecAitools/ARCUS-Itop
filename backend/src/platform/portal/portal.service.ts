@@ -109,6 +109,13 @@ export class PortalService {
     this.visibleFaqs = filter;
   }
 
+  /** Told when a requester rates a request, so the satisfaction report can tell a real "1" from the default. */
+  private recordRating?: (id: number, score: string) => Promise<void>;
+
+  useRatingRecorder(record: (id: number, score: string) => Promise<void>): void {
+    this.recordRating = record;
+  }
+
   /** The scope condition for this user's tickets. */
   private scope(caller: Caller): string {
     if (caller.contactId <= 0) {
@@ -383,6 +390,10 @@ export class PortalService {
       },
       { asService: true },
     );
+    if (typeof fields["user_satisfaction"] === "string" && this.recordRating) {
+      // The rating is on the request already; losing this mark only means a "1" may not be counted.
+      await this.recordRating(id, fields["user_satisfaction"]).catch(() => undefined);
+    }
     return this.getTicket(caller, id);
   }
 

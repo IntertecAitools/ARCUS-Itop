@@ -1,10 +1,11 @@
 import { z } from "zod";
 
+import { MAX_IMPORT_ROWS } from "./import-plan.js";
 import { MAX_UPLOAD_BYTES } from "./table.js";
 
 const target = z.string().max(128).regex(/^[A-Za-z_][A-Za-z0-9_]*(->[A-Za-z_][A-Za-z0-9_]*)?$/);
 const cell = z.string().max(65_535);
-const rows = z.array(z.array(cell).max(500)).max(20_000);
+const rows = z.array(z.array(cell).max(500)).max(MAX_IMPORT_ROWS);
 
 export const uploadSchema = z.object({
   fileName: z.string().min(1).max(255),
@@ -15,6 +16,7 @@ export const uploadSchema = z.object({
 export const classParamSchema = z.object({ class: z.string().regex(/^[A-Za-z][A-Za-z0-9_]*$/).max(64) });
 export const idParamSchema = z.object({ id: z.coerce.number().int().positive() });
 export const reportParamSchema = z.object({ id: z.string().uuid() });
+export const jobParamSchema = z.object({ id: z.string().uuid() });
 export const logParamSchema = z.object({
   id: z.coerce.number().int().positive(),
   logId: z.coerce.number().int().positive(),

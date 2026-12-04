@@ -23,7 +23,7 @@ import { runAs, runAsServiceAccount } from "../src/core/request-context.ts";
 import { ItopClient } from "../src/itop/client.ts";
 import { normalizeObjects } from "../src/itop/normalize.ts";
 import { AutoCloseService } from "../src/modules/auto-close/index.ts";
-import { SmtpMailer } from "../src/platform/auth/mailer.ts";
+import { createMailer } from "../src/platform/auth/mailer.ts";
 import { TenantScopedClient } from "../src/platform/tenancy/scoped-client.ts";
 import { CmdbSchema } from "../src/schema/load.ts";
 import { MemoryDocStore } from "../src/shared/doc-store.ts";
@@ -38,7 +38,7 @@ const schema = CmdbSchema.fromFile(config.schemaPath);
 const raw = new ItopClient(config);
 const client = new TenantScopedClient(raw, schema).asClient();
 const reset = config.auth.passwordReset;
-const mailer = reset ? new SmtpMailer(reset) : undefined;
+const mailer = reset ? createMailer(reset) : undefined;
 
 let passed = 0;
 const failures = [];

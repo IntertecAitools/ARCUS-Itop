@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { queryKeys } from '@/lib/query/keys';
 import {
+  applyRegionalCalendar,
   assignWindow,
   createCalendar,
   createHoliday,
@@ -40,3 +41,5 @@ export const useCreateHoliday = () => useWrite((input: HolidayInput) => createHo
 export const useDeleteHoliday = () => useWrite((id: string) => deleteHoliday(id));
 export const useAssignWindow = () =>
   useWrite(({ id, input }: { id: string; input: AssignmentInput }) => assignWindow(id, input));
+export const useApplyRegionalCalendar = () =>
+  useWrite(({ calendarId, year }: { calendarId: 'ae' | 'sa'; year?: number }) => applyRegionalCalendar(calendarId, year));

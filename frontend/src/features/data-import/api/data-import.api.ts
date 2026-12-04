@@ -1,6 +1,7 @@
 import { apiClient } from '@/lib/api-client';
 import type {
   ImportClass,
+  ImportJob,
   ImportPlan,
   ImportReport,
   ImportReportListItem,
@@ -28,6 +29,10 @@ export const previewImport = (className: string, request: ImportRequest) =>
   apiClient.post<ImportPlan>(`${BASE}/${className}/preview`, request);
 export const runImport = (className: string, request: ImportRequest) =>
   apiClient.post<ImportReport>(`${BASE}/${className}/run`, request);
+/** Starts the import in the background; poll getImportJob for its progress. */
+export const startImport = (className: string, request: ImportRequest) =>
+  apiClient.post<ImportJob>(`${BASE}/${className}/start`, request);
+export const getImportJob = (id: string) => apiClient.get<ImportJob>(`${BASE}/jobs/${id}`);
 
 export const getReports = () => apiClient.get<{ reports: ImportReportListItem[] }>(`${BASE}/reports`);
 export const getReport = (id: string) => apiClient.get<ImportReport>(`${BASE}/reports/${id}`);

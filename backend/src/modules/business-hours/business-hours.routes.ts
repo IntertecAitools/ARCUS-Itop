@@ -8,6 +8,9 @@ import {
   coverageWindowSchema,
   holidaySchema,
   idParamSchema,
+  regionalApplySchema,
+  regionalCalendarParamSchema,
+  regionalParamSchema,
 } from "./business-hours.schemas.js";
 import type { OpenInterval } from "./business-hours.types.js";
 
@@ -64,6 +67,20 @@ export function registerBusinessHoursRoutes(app: FastifyInstance, services: Serv
   app.delete(`${base}/holidays/:id`, async (request) => {
     await businessHours.deleteHoliday(id(request.params));
     return { ok: true };
+  });
+
+  // Shipped UAE / KSA working weeks and public-holiday calendars (FUN-07).
+  app.get(`${base}/regional`, async () => businessHours.regional());
+  app.post(`${base}/regional/presets/:presetId/apply`, async (request, reply) => {
+    const { presetId } = parse(regionalParamSchema, request.params, "path parameters");
+    const result = await businessHours.applyPreset(presetId);
+    reply.code(result.created ? 201 : 200);
+    return result;
+  });
+  app.post(`${base}/regional/calendars/:calendarId/apply`, async (request) => {
+    const { calendarId } = parse(regionalCalendarParamSchema, request.params, "path parameters");
+    const { year } = parse(regionalApplySchema, request.body ?? {}, "request body");
+    return businessHours.applyCalendar(calendarId, year);
   });
 
   app.put(`${base}/assignments/:id`, async (request) => {

@@ -5,7 +5,7 @@
  */
 export { registerMailIntakeRoutes } from "./mail-intake.routes.js";
 export { MailIntakeService } from "./mail-intake.service.js";
-export { createMailSource, ImapSource, MailpitSource } from "./sources.js";
+export { createMailSource, GraphSource, ImapSource, MailpitSource } from "./sources.js";
 export type {
   InboundMail,
   IntakeOutcome,

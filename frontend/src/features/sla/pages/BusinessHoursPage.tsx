@@ -6,6 +6,7 @@ import { EmptyState } from '@/components/feedback';
 import { Pagination, usePagedRows } from '@/components/data-display';
 import { longDate } from '@/lib/utils';
 import {
+  useApplyRegionalCalendar,
   useAssignWindow,
   useBusinessHours,
   useCreateCalendar,
@@ -268,9 +269,48 @@ function HolidaysCard({ data }: { data: BusinessHours }) {
             </Button>
           </form>
           <Problem error={createCalendar.error ?? deleteCalendar.error} />
+          <RegionalCalendars />
         </div>
       </CardBody>
     </Card>
+  );
+}
+
+/** One click adds the shipped UAE or KSA public holidays (FUN-07). */
+function RegionalCalendars() {
+  const apply = useApplyRegionalCalendar();
+  const [done, setDone] = useState<string>('');
+  const run = (calendarId: 'ae' | 'sa', label: string) =>
+    apply.mutate(
+      { calendarId },
+      {
+        onSuccess: (data) => {
+          const r = data as { added: number; skipped: number; provisional: number };
+          setDone(
+            `${label}: ${r.added} added, ${r.skipped} already there.` +
+              (r.provisional ? ` ${r.provisional} Islamic holiday date${r.provisional === 1 ? ' is' : 's are'} expected dates: move them if the official announcement differs.` : ''),
+          );
+        },
+      },
+    );
+  return (
+    <div className="mt-4">
+      <h3 className="mb-2 text-[13px] font-medium text-ink">Regional public holidays</h3>
+      <div className="flex flex-wrap gap-2">
+        <Button variant="secondary" size="sm" loading={apply.isPending} onClick={() => run('ae', 'UAE public holidays')}>
+          Add UAE public holidays
+        </Button>
+        <Button variant="secondary" size="sm" loading={apply.isPending} onClick={() => run('sa', 'KSA public holidays')}>
+          Add KSA public holidays
+        </Button>
+      </div>
+      {done ? (
+        <p role="status" className="mt-2 text-[12px] text-ink-secondary">
+          {done}
+        </p>
+      ) : null}
+      <Problem error={apply.error} />
+    </div>
   );
 }
 

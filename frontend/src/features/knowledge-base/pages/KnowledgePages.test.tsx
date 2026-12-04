@@ -84,3 +84,18 @@ describe('htmlToText', () => {
     expect(htmlToText('<p>One &amp; two</p><ul><li>a</li><li>b</li></ul>')).toBe('One & two\n• a\n• b');
   });
 });
+
+describe('Arabic version of an article (FUN-06)', () => {
+  it('shows the Arabic fields right to left and saves them', async () => {
+    const user = userEvent.setup();
+    articleAt('/knowledge/faq/1');
+    const form = await screen.findByRole('form', { name: 'Arabic version' });
+    const title = within(form).getByLabelText('Title');
+    expect(title).toHaveAttribute('dir', 'rtl');
+    expect(title).toHaveValue('كيف أعيد تعيين كلمة المرور؟');
+    await user.clear(within(form).getByLabelText('Text'));
+    await user.type(within(form).getByLabelText('Text'), 'افتح ملفي');
+    await user.click(within(form).getByRole('button', { name: 'Save Arabic version' }));
+    expect(await within(form).findByText('Saved.')).toBeInTheDocument();
+  });
+});

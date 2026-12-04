@@ -27,3 +27,10 @@ export const deleteHoliday = (id: string) => apiClient.delete<{ ok: true }>(`${B
 
 export const assignWindow = (id: string, input: AssignmentInput) =>
   apiClient.put<{ ok: true }>(`${BASE}/assignments/${id}`, input);
+
+/** Shipped UAE / KSA public-holiday calendars: creates the calendar if needed and adds the missing dates. */
+export const applyRegionalCalendar = (calendarId: 'ae' | 'sa', year?: number) =>
+  apiClient.post<{ id: string; added: number; skipped: number; provisional: number }>(
+    `${BASE}/regional/calendars/${calendarId}/apply`,
+    year ? { year } : {},
+  );

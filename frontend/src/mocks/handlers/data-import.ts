@@ -1,6 +1,7 @@
 import { http, HttpResponse } from 'msw';
 import { env } from '@/config/env';
 import type {
+  ImportJob,
   ImportPlan,
   ImportReport,
   ImportRequest,
@@ -17,6 +18,7 @@ const DI = (path = '') => `${env.bffUrl}/admin/data-import${path}`;
  * sources are kept in memory too (backend/src/modules/data-import).
  */
 const reports: ImportReport[] = [];
+const jobs = new Map<string, ImportJob>();
 const sources: SyncSourceDetail[] = [];
 let nextSource = 1;
 
@@ -44,13 +46,48 @@ function plan(className: string, request: ImportRequest): ImportPlan {
   };
 }
 
+/** Runs the mock import: the plan's rows as outcomes; the report is kept. */
+function makeReport(className: string, body: ImportRequest): ImportReport {
+  const p = plan(className, body);
+  const now = new Date().toISOString();
+  const report: ImportReport = {
+    id: crypto.randomUUID(),
+    className: p.className,
+    fileName: body.fileName ?? '',
+    startedAt: now,
+    finishedAt: now,
+    by: 'admin',
+    summary: { created: p.summary.create, updated: p.summary.update, unchanged: 0, error: p.summary.error },
+    total: p.rows.length,
+    batches: 1,
+    batchSize: 500,
+    rows: p.rows.map(({ action, ...r }) => ({
+      ...r,
+      outcome: action === 'create' ? 'created' : action === 'update' ? 'updated' : action === 'unchanged' ? 'unchanged' : 'error',
+      ...(action === 'create' ? { id: 500 + r.line } : {}),
+    })),
+  };
+  reports.unshift(report);
+  return report;
+}
+
 export const dataImportHandlers = [
   http.get(DI('/classes'), () =>
     HttpResponse.json({
       classes: [
-        { name: 'Person', label: 'Person', defaultKeys: ['email'] },
-        { name: 'Organization', label: 'Organization', defaultKeys: ['name'] },
-        { name: 'Server', label: 'Server', defaultKeys: ['name', 'org_id->name'] },
+        { name: 'Person', label: 'Person', kind: 'records', defaultKeys: ['email'], template: ['first_name', 'name', 'email', 'org_id->name'] },
+        { name: 'Organization', label: 'Organization', kind: 'records', defaultKeys: ['name'], template: ['name', 'code', 'parent_id->name'] },
+        { name: 'Server', label: 'Server', kind: 'records', defaultKeys: ['name', 'org_id->name'], template: ['name', 'org_id->name', 'status'] },
+        { name: 'FAQ', label: 'FAQ', kind: 'knowledge', defaultKeys: ['title'], template: ['title', 'summary', 'description', 'category_id->name'] },
+        {
+          name: 'UserRequest',
+          label: 'User Request',
+          kind: 'historical_tickets',
+          defaultKeys: ['legacy_ref'],
+          template: ['legacy_ref', 'title', 'description', 'caller_id->email', 'status'],
+          extraFields: [{ code: 'legacy_ref', label: 'Reference in the previous tool', required: true }],
+          allowedFields: ['title', 'description', 'caller_id', 'status'],
+        },
       ],
     }),
   ),
@@ -67,29 +104,40 @@ export const dataImportHandlers = [
     HttpResponse.json(plan(String(params['class']), (await request.json()) as ImportRequest)),
   ),
 
-  http.post(DI('/:class/run'), async ({ params, request }) => {
-    const body = (await request.json()) as ImportRequest;
-    const p = plan(String(params['class']), body);
-    const now = new Date().toISOString();
-    const report: ImportReport = {
+  // In the background: the mock job is done at once, its report kept.
+  http.post(DI('/:class/start'), async ({ params, request }) => {
+    const report = makeReport(String(params['class']), (await request.json()) as ImportRequest);
+    const job: ImportJob = {
       id: crypto.randomUUID(),
-      className: p.className,
-      fileName: body.fileName ?? '',
-      startedAt: now,
-      finishedAt: now,
-      by: 'admin',
-      summary: { created: p.summary.create, updated: p.summary.update, unchanged: 0, error: p.summary.error },
-      rows: p.rows.map(({ action, ...r }) => ({
-        ...r,
-        outcome: action === 'create' ? 'created' : action === 'update' ? 'updated' : action === 'unchanged' ? 'unchanged' : 'error',
-        ...(action === 'create' ? { id: 500 + r.line } : {}),
-      })),
+      className: report.className,
+      fileName: report.fileName,
+      status: 'done',
+      startedAt: report.startedAt,
+      total: report.rows.length,
+      processed: report.rows.length,
+      batchesDone: 1,
+      batches: 1,
+      summary: report.summary,
+      reportId: report.id,
     };
-    reports.unshift(report);
-    return HttpResponse.json(report, { status: 201 });
+    jobs.set(job.id, job);
+    return HttpResponse.json(job, { status: 202 });
+  }),
+  http.get(DI('/jobs/:id'), ({ params }) => {
+    const job = jobs.get(String(params['id']));
+    return job ? HttpResponse.json(job) : HttpResponse.json({ error: { code: 'not_found', message: 'No such import in progress.' } }, { status: 404 });
   }),
 
+  http.post(DI('/:class/run'), async ({ params, request }) =>
+    HttpResponse.json(makeReport(String(params['class']), (await request.json()) as ImportRequest), { status: 201 }),
+  ),
+
   http.get(DI('/reports'), () => HttpResponse.json({ reports: reports.map(({ rows: _rows, ...r }) => r) })),
+
+  http.get(DI('/reports/:id'), ({ params }) => {
+    const report = reports.find((r) => r.id === params['id']);
+    return report ? HttpResponse.json(report) : HttpResponse.json({ error: { code: 'not_found', message: 'No such import report.' } }, { status: 404 });
+  }),
   http.get(DI('/reports/:id/download'), ({ params }) => {
     const report = reports.find((r) => r.id === params['id']);
     const csv = ['Line,Outcome,Record id', ...(report?.rows ?? []).map((r) => `${r.line},${r.outcome},${r.id ?? ''}`)].join('\n');
