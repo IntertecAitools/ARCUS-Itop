@@ -74,6 +74,22 @@ Not covered:
 - AI-09 Claude run (`--llm`) not run: it is billed and needs the owner's go-ahead and an API key.
 - Nothing run against production or any cloud account.
 
+### 2026-12-04 — Readiness policy drafts (wave 1) and the portal privacy page
+
+Draft policies under `docs/policies/` (DPP-01/03/04/13/15, AI-08, CMP-09, PAT-03, LIC-16, LEG-03/05, SUP-01/07), a licence inventory script (`security/licence-inventory.mjs`), and a public `/privacy` page (privacy and cookie notice, marked draft) linked from the portal footer and the sign-in screens.
+
+| Check | Result |
+|---|---|
+| `node security/licence-inventory.mjs` | 881 components, 423 shipped; 6 flagged (engine AGPL, 5 Combodo AGPL extensions as one class, our 4 extensions, CKEditor 5 GPL, TCPDF LGPL, MySQL GPL image) |
+| Frontend vitest: legal, auth, portal | passed; 11/11 (4 new in `PrivacyPage.test.tsx`) |
+| Frontend typecheck | passed |
+| Frontend vitest, full suite | 330/331. The failure was `ProblemAnalysisPanel` "saves the analysis and raises a known error from it", which timed out under load on this machine; run alone it passed 6/6. Not touched by this change |
+| Frontend build | passed (4 min 48 s; the usual chunk-size warning) |
+
+Facts found while drafting (not fixed here, listed in `docs/policies/README.md`): SaaS data and AI processing are in AWS us-east-1; IRAOPS's AI also goes to us-east-1; CloudFront and Front Door reach the server over plain HTTP; container logs have no rotation; no scheduled image rescan.
+
+Not covered: the page was not looked at in a browser (tests only); backend tests not run (no backend change).
+
 ### 2026-12-03 — Product documentation (setup, testing, debugging): test counts
 
 Branch `claude/docs-d-setup-e09fff` (from 711c578a), documentation only; no product code changed. Tests were started only to get exact counts for `docs/product/13-testing-qa.md`, on a machine shared with several other sessions.

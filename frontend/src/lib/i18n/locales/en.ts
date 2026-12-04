@@ -44,6 +44,13 @@ export const en = {
     next: 'Next page',
     last: 'Last page',
   },
+  legal: {
+    privacyLink: 'Privacy and cookies',
+    privacyTitle: 'Privacy and cookie notice',
+    draftBanner: 'Draft for review: this notice has not been approved yet and may change.',
+    englishOnly: 'This notice is available in English only for now.',
+    back: 'Back',
+  },
   shell: {
     skipToContent: 'Skip to content',
     openMenu: 'Open menu',
