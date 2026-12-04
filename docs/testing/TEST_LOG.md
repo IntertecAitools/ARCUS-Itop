@@ -25,6 +25,84 @@ Bugs found and fixed in the test tools on the way (not in the product): the load
 
 Not covered: anything against the real engine and MySQL (Small run with the 50,000-ticket data, 24 h soak, 2,000,000-ticket history and screen times, the `arcus-perf-indexes` extension through the engine's setup, `ITOP_MAX_CONCURRENCY` under load); Medium and Large tiers (need a staging server per tier).
 
+### 2026-12-03 — Change impact view (Impact tab, CAB queue column, risk hint)
+
+New `GET /api/changes/:id/impact`: one `core/get_related` call from all the change's CIs (an OQL key), plus services, customers with contracts in force, open incidents and clashes (calendar plus changes on an affected CI). Screens: the change's Impact tab, an Impact column on Awaiting CAB, a suggested answer under the risk question "what is affected?". The CI impact graph was split into `ImpactGraph` so both tabs draw with the same code; `layoutGraph` now takes several roots.
+
+| Check | Result |
+|---|---|
+| Local iTop, by hand: `core/get_related` with key `SELECT FunctionalCI WHERE id IN (638,645)` | works: "Scope: 2", both roots returned. `SELECT Server` (43 roots) took over two minutes, hence the 50-CI cap and the two-minute cache |
+| Backend typecheck; new `backend/test/change-impact.test.ts` | passed; 9/9 (reach rules, clashes on an affected CI, a contract ended or obsolete is not a customer, cache per user and depth, refresh, no CIs means no impact lookup, 50-CI cap) |
+| Backend unit tests, full | passed; 1025/1025 |
+| Frontend typecheck | passed |
+| Frontend unit tests, full | 343/344 the first time; the one failure, `ProblemAnalysisPanel` "saves the analysis…", passes on its own (6/6), a timeout on a busy machine; new tests: 5 in `ChangeImpactPanel.test.tsx`, 2 in `graph-layout.test.ts` |
+| Frontend changes and records tests, after the last fix | passed; 39/39 |
+| Browser, mock mode (port 5197) | Awaiting CAB shows the reach and summary per change; change C-000012's Impact tab shows the reach, six figures, the graph from db01, services, customers, the open incident and the clashing change; the CAB & plans tab shows the hint and "Use this answer". Found and fixed: the Services card counted 2 but listed 4 (services and applications); now "Services and applications", 4 |
+| Browser journeys, mock API (`npm run e2e`) | 38 passed, 1 failed: `licence.spec.ts` LT-01. Run alone, LT-01 passed and LT-14 timed out instead (it passed in the full run): the licensing journeys are flaky on this machine, and this change does not touch licensing |
+
+Demo data: two normal changes (12, 13) added to the mock records, so a change's record screen opens in mock mode. Until now the CAB queue mock linked to changes that did not exist.
+
+Not covered: **the live check against the local iTop**. Drive C: is full (about 0.9 GB free), the local iTop stopped answering (every REST call timed out) and Docker Desktop returns 500, so the BFF could not be run against it. Also not covered: tenancy with the new call (it goes through the same scoped client as the CI impact graph), and the speed of `core/get_related` on a large CMDB with many CAB rows at once.
+
+Merged with main after PR #86 (react-router 7.18.7): checks re-run, results below this entry in the automatic log.
+
+### 2026-12-03 — Customer delivery pack (docs/delivery) and landing page claims
+
+Branch `claude/readiness-delivery-pack-3d1c21`. Mostly documents; one frontend copy change (landing page) and a small change to the demo-data scripts. The hook did not record these runs (they ran in the background), so they are listed here.
+
+| What ran | Result |
+|---|---|
+| Frontend typecheck (`npm run typecheck`) after the landing page copy change | ✅ no errors |
+| Frontend unit tests (`npx vitest run`) | ✅ 64 files, 337 passed, 0 failed |
+| Demo-data scripts: `node --check` on `content.mjs`, `seed.mjs`, `seed-app.mjs` after making provider / domain / tenant settable | ✅ all parse |
+| `content.mjs` imported with and without `DEMO_PROVIDER` / `DEMO_DOMAIN` | ✅ defaults still IRAOPS / iraops.ae; override renames locations and the staff-directory report |
+| GTM-06 quote workbook recalculated in Microsoft Excel (default inputs: Professional, SaaS, 50 agents, 3 years) | ✅ every total equals a hand calculation (total contract value 98,880.00 with placeholder prices) |
+| DOC-02 screenshots: production build on sample data (`VITE_API_MODE=mock`) served on :5183, 28 pages captured with Playwright | ✅ 28 / 28 after fixes below |
+
+Problems found and fixed
+- Screenshot script: the Vite dev server took over 30 s for a first page, so the first run timed out; switched to a production build + preview. Detail pages could not be opened by clicking list rows (rows are not links) and the incident list was empty: the script now sets the mock's `seeded` flag and the light theme, and opens records by their sample ids. (`docs/delivery/tools/shoot-guides.mjs`)
+- While checking claims: email to ticket creates **incidents**, not requests (guides and a UAT script corrected); SaaS has no separate staging platform and runs in N. Virginia, so "UAE cloud hosting" is a dedicated installation only (IMP-01, IMP-06, GTM-01 corrected; comparison workbook change proposed in FUN-02).
+
+Not covered
+- No browser journey (Playwright `npm run e2e`) after the landing page copy change; the change is text only and the typecheck and unit tests pass. The changed page was checked once in a browser (sample-data build): the editions, integrations and "Who it helps" sections show the new wording, and none of the removed claims (Teams, Slack, invented company names, "run a bridge", SSO under Enterprise) appear.
+- The demo-data seed was not run against an installation (needs an approved place: GTM-01).
+- The UAT scripts (IMP-05) were written from the screens and docs; they were not executed.
+
+CI on PR #87: Security scans failed on `react-router` 7.18.4 (the same CVE as above, not caused by this branch); resolved by merging `main`, which has 7.18.7. A local bump to 7.18.5 was dropped in favour of main's.
+
+### 2026-12-03 (later) — Non-production Terraform (ARC-09), security-scan fix
+
+Same branch, PR #86. Nothing applied in AWS; `nonprod_enabled` stays `false`.
+
+| What ran | Where | Result |
+|---|---|---|
+| GitHub CI on PR #86 (first push) | GitHub | ✅ Deployment files (incl. the new `terraform validate`, monitoring `test.sh`, Lambda tests, shellcheck), backend, frontend, images, signing; ❌ Security scans: new HIGH `react-router` CVE-2026-139995 (7.18.4), also on `main` |
+| `terraform fmt -check` with `nonprod.tf` | Windows | ✅ |
+| shellcheck `-S warning` on `deploy.sh`, `run-deploy.sh` after the stack changes; `bash -n deploy.sh` | Windows | ✅ |
+| The `WEB_PORT` read in `deploy.sh` against a sample `prod.env` (`'8089'` → 8089, missing → 8088) | Git Bash | ✅ |
+
+**Bugs found and fixed:**
+- Security scan failing on `react-router` 7.18.4: lock file moved to 7.18.7 (only those two entries), commit 2a86dd49.
+- `deploy.sh`'s final health check was fixed to port 8088, so a demo stack on 8089 would always roll back; it now reads the stack's `WEB_PORT` (production unchanged).
+
+**Not covered:** `terraform validate`/plan of `nonprod.tf` runs in CI only; the non-prod server, its boot script (`nonprod-user-data.sh`, `arcus-cdn-origin`), the start/stop schedule and a stack deploy were not run (nothing applied); frontend with react-router 7.18.7 checked only by CI's tests and build.
+
+### 2026-12-03 — Monitoring and alerts (BKP-06, HA-13, OPS-02, OPS-07), code only
+
+Branch `claude/readiness-ops-alerts-ffc9bb`. Nothing applied in AWS; `monitoring_enabled` stays `false`.
+
+| What ran | Where | Result |
+|---|---|---|
+| Ops-checks Lambda unit tests (`node --test deploy/aws/ops-checks/*.test.mjs`): synthetic page / sign-in / create-ticket checks against a fake site, daily backup report | Windows, Node 24 | ✅ 20 passed, 0 failed (after one fix, below) |
+| Server monitoring jobs (`bash deploy/aws/server/monitoring/test.sh`): memory, disk, MySQL connections, backup age, S3 copy age, failure count, with `aws` and `docker` stubbed | Git Bash | ✅ 12 checks passed |
+| shellcheck 0.11 on `deploy/aws/server/monitoring/*.sh` (all levels) and `deploy/aws/server/*.sh`, `deploy/aws/pipeline/*.sh` (`-S warning`) | Windows (shellcheck-py) | ✅ clean |
+| `terraform fmt -check` (deploy/aws/terraform) | Windows, Terraform 1.x | ✅ |
+| `terraform validate` | Windows | ⚠️ not run: the AWS provider (800 MB) takes about 3 minutes to start from this disk and Terraform stops waiting after 1 minute. Added to GitHub CI (Deployment files job) instead |
+
+**Bugs found:** one, in a test, not the code: the snapshot-age test expected 76 hours where the data gives 52 (fixed before commit).
+
+**Not covered:** no run on the real server or in AWS (the alarms, the Lambda's AWS calls, `install.sh` and the cron jobs are untested there); `deploy.sh` step 7 not run; Trivy IaC scan of `monitoring.tf` only in CI; the sign-in check against the real BFF (needs the monitoring portal account); email intake check not built (no mailbox).
+
 ### 2026-11-30 — Agent search by full name; two more bugs found behind it
 
 Bug: in the Assign dialog, typing an agent's full name found nobody. The search put the whole term in one `LIKE` per attribute, and no single attribute holds "first last". Since 97eee164 (2026-11-05). Fix: `searchCondition` in `backend/src/itop/oql.ts`: every word must match at least one attribute (AND of ORs, at most 8 words, each escaped as before). It is used by the team-members picker and by `buildOql`, so every picker and list search now handles several words. One word gives the same query as before.

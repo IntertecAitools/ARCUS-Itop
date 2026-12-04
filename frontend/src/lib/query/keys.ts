@@ -62,6 +62,7 @@ export const queryKeys = {
     riskModel: () => ['changes', 'risk-model'] as const,
     blackouts: () => ['changes', 'blackouts'] as const,
     pir: (id: string) => ['changes', 'pir', id] as const,
+    impact: (id: string, depth: number) => ['changes', 'impact', id, depth] as const,
     pirDue: () => ['changes', 'pir-due'] as const,
   },
 

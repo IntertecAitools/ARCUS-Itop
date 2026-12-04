@@ -7,6 +7,7 @@ import type {
   CalendarChange,
   ChangeCalendar,
   ChangePir,
+  ChangeImpact,
   PirDueItem,
   PirInput,
   PirQueue,
@@ -78,6 +79,95 @@ function changeOf(id: string): ChangeGovernance {
 
 const refused = (status: number, code: string, message: string) =>
   HttpResponse.json({ error: { code, message } }, { status });
+
+/**
+ * What a change affects. Change 77 (routine) has no CIs; every other change
+ * works on db01, which hosts the Payroll and HR applications used by two
+ * customers, with one open incident and one clashing change.
+ */
+function impactOf(id: string, depth: number): ChangeImpact {
+  const base = {
+    changeId: id,
+    ref: `C-${id.padStart(6, '0')}`,
+    depth,
+    cisTruncated: false,
+    incidentsTruncated: false,
+    scheduled: true,
+    computedAt: new Date().toISOString(),
+  };
+  if (id === ROUTINE) {
+    return {
+      ...base,
+      cis: [],
+      affected: [],
+      graph: { roots: [], nodes: [], edges: [] },
+      services: [],
+      applications: [],
+      businessProcesses: [],
+      customers: [],
+      openIncidents: [],
+      clashes: [],
+      reach: 'one-team',
+      reachReason: 'It has no CIs yet.',
+    };
+  }
+  const node = (cls: string, nid: number, label: string) => ({ key: `${cls}::${nid}`, class: cls, id: nid, label });
+  const nodes = [
+    node('Server', 10, 'db01'),
+    node('VirtualMachine', 20, 'vm-payroll'),
+    node('VirtualMachine', 21, 'vm-hr'),
+    node('PCSoftware', 30, 'PostgreSQL on db01'),
+    node('ApplicationSolution', 40, 'Payroll'),
+    node('ApplicationSolution', 41, 'HR portal'),
+  ];
+  return {
+    ...base,
+    cis: [{ id: '10', class: 'Server', name: 'db01' }],
+    affected: nodes.slice(1).map((n) => ({ id: String(n.id), class: n.class, name: n.label })),
+    graph: {
+      roots: [{ class: 'Server', id: 10 }],
+      nodes,
+      edges: [
+        { from: 'Server::10', to: 'VirtualMachine::20' },
+        { from: 'Server::10', to: 'VirtualMachine::21' },
+        { from: 'Server::10', to: 'PCSoftware::30' },
+        { from: 'VirtualMachine::20', to: 'ApplicationSolution::40' },
+        { from: 'VirtualMachine::21', to: 'ApplicationSolution::41' },
+        { from: 'PCSoftware::30', to: 'ApplicationSolution::40' },
+      ],
+    },
+    services: [
+      { id: '5', name: 'Payroll service', via: ['Payroll'] },
+      { id: '6', name: 'HR service', via: ['HR portal'] },
+    ],
+    applications: [
+      { id: '40', name: 'Payroll' },
+      { id: '41', name: 'HR portal' },
+    ],
+    businessProcesses: [],
+    customers: [
+      { id: '3', name: 'Acme', contracts: [{ id: '50', name: 'Acme gold' }], services: [{ id: '5', name: 'Payroll service' }] },
+      { id: '4', name: 'Globex', contracts: [{ id: '51', name: 'Globex standard' }], services: [{ id: '6', name: 'HR service' }] },
+    ],
+    openIncidents: [
+      { id: '300', ref: 'I-000300', title: 'Payroll run is slow', status: 'assigned', priority: '2', cis: ['PostgreSQL on db01'] },
+    ],
+    clashes: [
+      {
+        changeId: '88',
+        ref: 'C-000088',
+        title: 'Patch vm-hr',
+        type: 'normal',
+        status: 'planned',
+        start: '2026-12-10T21:00:00.000Z',
+        end: '2026-12-10T22:00:00.000Z',
+        on: [{ kind: 'affected', name: 'vm-hr' }],
+      },
+    ],
+    reach: 'business',
+    reachReason: 'It reaches 2 customers.',
+  };
+}
 
 export const changeHandlers = [
   http.get(url('/changes/cab'), () => {
@@ -377,6 +467,11 @@ changeHandlers.push(
           },
         ];
     return HttpResponse.json<PirQueue>({ items, lookbackDays: 90 });
+  }),
+
+  http.get(url('/changes/:id/impact'), ({ params, request }) => {
+    const depth = Number(new URL(request.url).searchParams.get('depth') ?? 5) || 5;
+    return HttpResponse.json(impactOf(String(params.id), depth));
   }),
 
   http.get(url('/changes/:id/pir'), ({ params }) => HttpResponse.json(pirOf(String(params.id)))),

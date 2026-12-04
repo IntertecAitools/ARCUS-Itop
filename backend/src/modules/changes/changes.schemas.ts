@@ -96,3 +96,16 @@ export const pirSchema = z.object({
     .max(50)
     .default([]),
 });
+
+/** How far the impact of a change is followed. */
+export const IMPACT_DEFAULT_DEPTH = 5;
+export const IMPACT_MAX_DEPTH = 10;
+
+export const impactQuerySchema = z.object({
+  depth: z.coerce.number().int().min(1).max(IMPACT_MAX_DEPTH).default(IMPACT_DEFAULT_DEPTH),
+  /** Work it out again instead of using the cached answer. */
+  refresh: z
+    .enum(["true", "false"])
+    .default("false")
+    .transform((v) => v === "true"),
+});

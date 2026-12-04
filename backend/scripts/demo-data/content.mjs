@@ -6,7 +6,13 @@
  * looks after.
  */
 
-export const PROVIDER_DOMAIN = 'iraops.ae';
+/**
+ * The provider the data is about: the installation's own organisation. IRAOPS by
+ * default; set DEMO_PROVIDER / DEMO_DOMAIN for another installation, such as the
+ * Arcus sales demo tenant (docs/delivery/GTM-01-demo-tenant-and-scripts.md).
+ */
+export const PROVIDER = process.env.DEMO_PROVIDER || 'IRAOPS';
+export const PROVIDER_DOMAIN = process.env.DEMO_DOMAIN || 'iraops.ae';
 
 /** Client companies: [name, short code, email domain, sector, staff count, home city]. */
 export const CLIENTS = [
@@ -24,9 +30,9 @@ export const CLIENTS = [
 
 /** Offices: [org code or 'IRA', name, address, city, postal code]. */
 export const LOCATIONS = [
-  ['IRA', 'IRAOPS HQ - Business Bay', 'Level 14, Bay Square Tower 7, Business Bay', 'Dubai', '125334'],
-  ['IRA', 'IRAOPS Operations Centre - Al Maryah', 'Floor 9, Al Sila Tower, Al Maryah Island', 'Abu Dhabi', '764521'],
-  ['IRA', 'IRAOPS Field Depot - Al Quoz', 'Warehouse 12, Al Quoz Industrial Area 3', 'Dubai', '391877'],
+  ['IRA', `${PROVIDER} HQ - Business Bay`, 'Level 14, Bay Square Tower 7, Business Bay', 'Dubai', '125334'],
+  ['IRA', `${PROVIDER} Operations Centre - Al Maryah`, 'Floor 9, Al Sila Tower, Al Maryah Island', 'Abu Dhabi', '764521'],
+  ['IRA', `${PROVIDER} Field Depot - Al Quoz`, 'Warehouse 12, Al Quoz Industrial Area 3', 'Dubai', '391877'],
   ['QAB', 'Qasr Al Bahr - Jumeirah Beach Resort', 'Jumeirah Beach Road, Umm Suqeim 3', 'Dubai', '213004'],
   ['QAB', 'Qasr Al Bahr - Corporate Office', 'Office 2104, Marina Plaza, Dubai Marina', 'Dubai', '211932'],
   ['QAB', 'Qasr Al Bahr - Saadiyat Hotel', 'Saadiyat Cultural District', 'Abu Dhabi', '761048'],
@@ -452,5 +458,5 @@ export const REPORTS = [
   ['Hardware warranty ending in 90 days', 'Devices whose warranty ends within 90 days.', "SELECT PhysicalDevice WHERE end_of_warranty BETWEEN NOW() AND DATE_ADD(NOW(), INTERVAL 90 DAY)", 'name,org_name,brand_name,model_name,end_of_warranty,location_name'],
   ['Servers and network devices', 'Infrastructure per client with location and criticality.', "SELECT FunctionalCI WHERE finalclass IN ('Server','NetworkDevice')", 'name,finalclass,org_name,business_criticity'],
   ['Contracts and service levels', 'Client contracts with their dates and value.', 'SELECT CustomerContract', 'name,org_name,start_date,end_date,cost,cost_unit,status'],
-  ['Staff directory', 'Everyone at each client and at IRAOPS, with function and office.', 'SELECT Person', 'first_name,name,org_name,function,email,phone,location_name'],
+  ['Staff directory', `Everyone at each client and at ${PROVIDER}, with function and office.`, 'SELECT Person', 'first_name,name,org_name,function,email,phone,location_name'],
 ];

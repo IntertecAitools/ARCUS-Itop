@@ -50,7 +50,8 @@ export interface GraphLayout {
 }
 
 /**
- * Lays an impact graph out in columns: the record itself first, then every
+ * Lays an impact graph out in columns: the record itself (or every root,
+ * when `roots` is set) first, then every
  * record one hop away, then two, and so on. Hops are counted ignoring edge
  * direction, so "depends on" (whose edges point INTO the record) lays out
  * the same way as "impacts"; the arrows still show the real direction.
@@ -63,14 +64,17 @@ export function layoutGraph(graph: RelationGraph, options: LayoutOptions = {}): 
   const threshold = options.groupThreshold ?? GROUP_THRESHOLD;
   const byKey = new Map(graph.nodes.map((n) => [n.key, n]));
 
-  // The record itself: iTop reports it under its real class, which can be a
-  // subclass of the one in the URL, so match on id among the graph's nodes.
-  const rootKey =
-    graph.nodes.find((n) => n.class === graph.root.class && n.id === graph.root.id)?.key ??
-    graph.nodes.find((n) => n.id === graph.root.id)?.key ??
-    `${graph.root.class}::${graph.root.id}`;
-  if (!byKey.has(rootKey)) {
-    byKey.set(rootKey, { key: rootKey, class: graph.root.class, id: graph.root.id, label: `#${graph.root.id}` });
+  // The record itself (or, for a change, each of its CIs): iTop reports it
+  // under its real class, which can be a subclass of the one asked for, so
+  // match on id among the graph's nodes.
+  const rootKeys = new Set<string>();
+  for (const root of graph.roots ?? [graph.root]) {
+    const key =
+      graph.nodes.find((n) => n.class === root.class && n.id === root.id)?.key ??
+      graph.nodes.find((n) => n.id === root.id)?.key ??
+      `${root.class}::${root.id}`;
+    if (!byKey.has(key)) byKey.set(key, { key, class: root.class, id: root.id, label: `#${root.id}` });
+    rootKeys.add(key);
   }
 
   const neighbours = new Map<string, Set<string>>();
@@ -84,8 +88,8 @@ export function layoutGraph(graph: RelationGraph, options: LayoutOptions = {}): 
     link(e.to, e.from);
   }
 
-  const level = new Map<string, number>([[rootKey, 0]]);
-  const queue = [rootKey];
+  const level = new Map<string, number>([...rootKeys].map((k) => [k, 0]));
+  const queue = [...rootKeys];
   while (queue.length > 0) {
     const current = queue.shift()!;
     for (const next of neighbours.get(current) ?? []) {
@@ -102,7 +106,7 @@ export function layoutGraph(graph: RelationGraph, options: LayoutOptions = {}): 
   // Fold: each record's box is its own, or its class-at-this-depth group's.
   const buckets = new Map<string, string[]>();
   for (const [key, l] of level) {
-    if (key === rootKey) continue;
+    if (rootKeys.has(key)) continue;
     const group = groupKey(l, byKey.get(key)!.class);
     if (!buckets.has(group)) buckets.set(group, []);
     buckets.get(group)!.push(key);
@@ -117,7 +121,7 @@ export function layoutGraph(graph: RelationGraph, options: LayoutOptions = {}): 
       level.set(group, level.get(keys[0]!)!);
     }
   }
-  boxOf.set(rootKey, rootKey);
+  for (const key of rootKeys) boxOf.set(key, key);
   const members = new Map<string, string[]>();
   for (const [key, box] of boxOf) {
     if (box === key) continue;
@@ -148,7 +152,7 @@ export function layoutGraph(graph: RelationGraph, options: LayoutOptions = {}): 
         level: l,
         x: PADDING + l * (NODE_WIDTH + COLUMN_GAP),
         y: PADDING + row * (NODE_HEIGHT + ROW_GAP),
-        isRoot: key === rootKey,
+        isRoot: rootKeys.has(key),
         ...(members.has(key) ? { members: members.get(key)! } : {}),
       });
     });

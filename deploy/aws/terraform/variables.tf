@@ -65,3 +65,65 @@ variable "backup_retention_days" {
   type    = number
   default = 90
 }
+
+# Monitoring and alerts (monitoring.tf). Off until set to true.
+variable "monitoring_enabled" {
+  type    = bool
+  default = false
+}
+
+# The capacity alarm levels, in percent.
+variable "capacity_alert_percents" {
+  type    = list(number)
+  default = [70, 85]
+}
+
+# Sign in every 5 minutes as a monitoring portal account. Its login and
+# password go in the SSM SecureString /<project>/monitor/synthetic-login
+# first (deploy/aws/README.md, "Monitoring and alerts").
+variable "synthetic_signin_enabled" {
+  type    = bool
+  default = false
+}
+
+# Also create (and withdraw) a ticket as that account once an hour.
+variable "synthetic_create_ticket" {
+  type    = bool
+  default = false
+}
+
+# The custom domain's ACM certificate (us-east-1), once there is one: alarms
+# at 30 and 7 days before expiry. Empty: the CloudFront default certificate.
+variable "certificate_arn" {
+  type    = string
+  default = ""
+}
+
+# Non-production server: staging and demo (nonprod.tf). Off until true.
+variable "nonprod_enabled" {
+  type    = bool
+  default = false
+}
+
+variable "nonprod_instance_type" {
+  type    = string
+  default = "t3.large"
+}
+
+variable "nonprod_disk_gb" {
+  type    = number
+  default = 80
+}
+
+# Stopped every evening at this time (UAE, HH:MM), whatever started it.
+variable "nonprod_stop_time" {
+  type    = string
+  default = "20:00"
+}
+
+# Also started 07:00 UAE Monday to Friday (option B). False: started by hand
+# only (option A, the cheapest).
+variable "nonprod_weekday_hours" {
+  type    = bool
+  default = false
+}
