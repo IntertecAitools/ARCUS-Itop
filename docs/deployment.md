@@ -139,7 +139,7 @@ run it again and restart `itop itop-cron bff`.
 
 ### Operator commands in the BFF container
 
-Two one-off commands ship with the BFF image (`backend/src/cli/`), run with
+One-off commands ship with the BFF image (`backend/src/cli/`), run with
 the same settings as the BFF:
 
 ```bash
@@ -151,6 +151,13 @@ docker compose -f docker/docker-compose.prod.yml --env-file docker/prod.env exec
 docker compose -f docker/docker-compose.prod.yml --env-file docker/prod.env exec bff node dist/cli/tenants.js list
 docker compose -f docker/docker-compose.prod.yml --env-file docker/prod.env exec bff node dist/cli/tenants.js set acme --name "Acme" --domain acme.servicedesk.example.com --org 12 --org 13
 ```
+
+Data rights (`dist/cli/data.js`): retention, a customer's full export, and
+the contract-end deletion with its certificate. Run with `run --rm -v
+/opt/arcus/exports:/exports bff node dist/cli/data.js ...` so the files land
+on the host. Procedures: `docs/operations/data-retention.md`,
+`data-export.md`, `contract-end.md`; a person's data (export, correction,
+erasure) is under `/api/admin/data-subjects`, `data-subject-requests.md`.
 
 Check:
 
