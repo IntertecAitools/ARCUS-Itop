@@ -1,0 +1,85 @@
+# The release package (SEC-04, PAT-06, PAT-10). When a release tag (v1.2.3) is
+# pushed, this builds the release's images as the AWS build does (not pushed
+# anywhere), scans them, and attaches to the GitHub release:
+#   arcus-<version>-sbom.tar.gz (+ .sha256)   the customer SBOM package (security/package-sbom.sh)
+#   coverage-<version>.tar.gz                 backend and frontend coverage reports (lcov, HTML, totals)
+#   component-register-<version>.md / .csv    the component version register
+# The same SBOM package is written by the AWS build next to each production
+# release (s3://<pipeline bucket>/bundles/<tag>/); docs/delivery/sbom-delivery.md
+# says how customers receive it.
+name: Release package
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing tag to (re)build the package for, e.g. v1.2.3
+        required: true
+
+permissions:
+  contents: write # attach the files to the release
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  package:
+    name: SBOMs, coverage, register
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
+      NODE_IMAGE: public.ecr.aws/docker/library/node:24.22.1-alpine3.24
+      NGINX_IMAGE: public.ecr.aws/docker/library/nginx:1.30.7-alpine3.24
+      PHP_IMAGE: public.ecr.aws/docker/library/php:8.4-apache
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Version
+        id: v
+        run: echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+      - name: Coverage (backend)
+        working-directory: backend
+        run: npm ci && npm run test:coverage
+      - name: Coverage (frontend)
+        working-directory: frontend
+        run: npm ci && npm run test:coverage
+      - name: Images, scans, SBOMs
+        run: |
+          docker build -f backend/Dockerfile --build-arg NODE_IMAGE="$NODE_IMAGE" -t arcus-bff:release .
+          docker build frontend --build-arg NODE_IMAGE="$NODE_IMAGE" --build-arg NGINX_IMAGE="$NGINX_IMAGE" \
+            --build-arg VITE_BFF_URL=/api --build-arg VITE_DEFAULT_LOCALE=en -t arcus-web:release
+          docker build -f docker/itop-prod/Dockerfile --build-arg PHP_IMAGE="$PHP_IMAGE" -t arcus-itop:release .
+          bash security/scan-image.sh arcus-bff arcus-bff:release
+          bash security/scan-image.sh arcus-web arcus-web:release
+          bash security/scan-image.sh arcus-itop arcus-itop:release
+          bash security/sbom-source.sh
+      - name: Package
+        run: |
+          V=${{ steps.v.outputs.version }}
+          mkdir -p dist
+          bash security/package-sbom.sh "$V" security-reports dist
+          tar -czf "dist/coverage-$V.tar.gz" backend/coverage frontend/coverage
+          node security/component-register.mjs --out "dist/component-register-$V"
+      - name: Attach to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "$TAG" --notes "Release $TAG. SBOM package, coverage and component register attached by the release workflow." --verify-tag
+          gh release upload "$TAG" dist/* --clobber
+      - name: Keep a copy (90 days)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-package-${{ steps.v.outputs.version }}
+          path: |
+            dist/
+            security-reports/
+          retention-days: 90

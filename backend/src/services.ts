@@ -97,6 +97,7 @@ import {
   buildUsage,
   LicenceLimitError,
   limitError,
+  type ActivationOrders,
   type LicenceDeskParts,
   type LicenceService,
   type LicenceStore,
@@ -326,6 +327,10 @@ export interface BuildServicesOptions {
   licenceRegister?: RegisterStore;
   /** Stands in for Intertec's activation and revocation addresses in tests. */
   licenceFetch?: typeof fetch;
+  /** The online activation service's orders, for tests; otherwise LICENCE_ACTIVATION_ORDERS. */
+  activationOrders?: ActivationOrders;
+  /** Stands in for the OpenTelemetry collector in tests. */
+  tracingFetch?: typeof fetch;
   /** Stands in for the network (webhook receivers, Microsoft), DNS and the clock of the integrations, in tests. */
   integrationFetch?: typeof fetch;
   integrationLookup?: (host: string) => Promise<string[]>;

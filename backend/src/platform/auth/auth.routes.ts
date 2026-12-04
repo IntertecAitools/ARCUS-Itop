@@ -23,6 +23,8 @@ const PUBLIC_PATHS = new Set([
   "/health/lanes",
   // Monitoring tools: the route checks EVENTS_TOKEN itself.
   "/api/events/ingest",
+  // Online licence activation (LICENCE_ACTIVATION_SERVICE=on): the request is signed by the installation.
+  "/api/licence/activate",
   "/api/auth/login",
   "/api/auth/me",
   "/api/auth/logout",

@@ -59,7 +59,7 @@ is released, minus the days already used.
 
 | Step | What | Who | Record |
 |---|---|---|---|
-| 1. Intake | Sources: the build's scans (every PR and push to `main`, and every AWS build); a **weekly scheduled rescan** of the images in production *[to add: today scans run only when code changes]*; vendor advisories (engine upstream, Node, PHP, nginx, MySQL, AWS and Azure bulletins); `security@` mailbox for researchers | On-call engineer | Issue in the security tracker, label `vuln`, with CVE, component, version, CVSS, source and **disclosure date** |
+| 1. Intake | Sources: the build's scans (every PR and push to `main`, and every AWS build); a **monthly scheduled rebuild and rescan** of the three images from fresh base-image packages (`.github/workflows/image-rebuild.yml`, 2nd of each month, records kept 400 days; PAT-04); a weekly rescan of the images in production *[still to add]*; vendor advisories (engine upstream, Node, PHP, nginx, MySQL, AWS and Azure bulletins); `security@` mailbox for researchers | On-call engineer | Issue in the security tracker, label `vuln`, with CVE, component, version, CVSS, source and **disclosure date** |
 | 2. Triage (Critical within 24 h; High within 3 working days) | Confirm it applies; set the Arcus severity (§2); assign an owner; set the **due date** from §3 | Security lead | Severity, due date, owner |
 | 3. Fix | Upgrade, patch or mitigate; normal PR with tests; the pipeline's scans must pass | Engineering | PR linked to the issue |
 | 4. Release | SaaS: pipeline release with approval (`deploy/aws/README.md`). IRAOPS: approval "ReleaseToIRAOPS". Deployed customers: release notes with a security section | Cloud Operations | Release tag, date deployed |

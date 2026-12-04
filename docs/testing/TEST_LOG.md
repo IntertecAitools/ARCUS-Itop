@@ -4,6 +4,47 @@ Every test run, newest last. Entries are appended automatically by `.claude/hook
 
 ## Sessions
 
+### 2026-12-04 — Platform, CI and operations gaps (PR #107: ARC-08, PAT-04/05/06/10, SEC-04/19/20, DPP-06, OPS-01/04/09, INS-01/04/05/06, LIC-06/08)
+
+| What ran | Result |
+|---|---|
+| Backend: `licence-activation`, `licence-limits`, `licence-online-activation`, `tracing` tests | 32/32 passed |
+| `node --test` site sender, component register, operator reconcile | 23/23 passed |
+| `bash security/package-sbom.test.sh` | passed |
+| `bash deploy/aws/pipeline/test-smoke.sh` (stubbed curl: healthy, 502, slow, overall outage, wrong page type, one component down) | passed |
+| Site sender `--print` against a local `arcus-sectest` deployment (earlier in the session), and against no server | correct report; "critical" when the app is down |
+| `helm lint --strict`, `helm template` with every example values file | clean |
+| Helm guard rails: missing secrets, http URL, 2 workers, 2 engines on RWO, external DB without host, EULA not accepted, no acceptedBy, bad licence.mode, misspelt key (`bff.replicas`) | all 9 refused with the right message |
+| `terraform validate` and `fmt -check` (deploy/aws/terraform) | valid |
+| `shellcheck -S warning` on the new shell scripts; PowerShell parser on `server-access.ps1`, `save-tfvars.ps1` | clean |
+| `setup-origin-tls.sh` dry run (config written; bad host name refused) | passed |
+| Link check of every new or changed doc | all links and paths resolve |
+| **DPP-06 TLS baseline**, production `d8nttgm4vi8r7.cloudfront.net` (openssl 3.2.1, client security level 0 so legacy versions are offered) | TLS 1.3 and 1.2 accepted; **TLS 1.0 also accepted** (default `*.cloudfront.net` certificate, expires 2027-03-10). The gap stays until a custom domain with `TLSv1.2_2021` is applied |
+
+Bugs found in this session's own code before commit, and fixed (`aebfe9ef`, `4a20cfff`):
+- **SEC-20:** the first JIT trust policy let a requester assume the role with any ticket tag, so they could approve themselves. Now the role trusts the account, limited to eligible principals. Access needs a time-limited grant that a second person attaches (`server-access.ps1 -Grant`, which refuses self-approval).
+- **DPP-06:** origin TLS opened port 443, but nothing on the server served HTTPS, so switching it on would have taken the site down. Added `setup-origin-tls.sh` (nginx and certbot over DNS) and a four-step cut-over with separate switches.
+- **ARC-08:** the drift check would have planned without production's uncommitted `terraform.tfvars` and reported false drift every day. It now loads the file from SSM (`save-tfvars.ps1`), and stops with a clear error if it isn't there.
+- **PAT-05:** the smoke test failed a release when any single component reported an outage; it now checks only the overall status.
+- **OPS-01:** the dashboard's outside-check widget had no `Check` dimension, so it would have shown nothing.
+- Docs: a sample report and an exit code in the site-sender README did not match the code; both corrected after running it.
+
+CI on PR #107, first runs (Actions; `a8741062` and before). These failed and were fixed:
+- **Kubernetes chart (guard rails):** Helm 3 words the schema refusal differently from Helm 4. The check now matches both wordings (`a8741062`).
+- **Chart install (kind), both profiles, run 1:** the chart-created backup claim stayed Pending under `WaitForFirstConsumer` until the first nightly job, so `helm install --wait` never finished. A small holder pod now mounts the claim (`21d0917c`).
+- **Chart install (kind), single-node, run 2:** the bundled MySQL's first start exited 1. Its restart skipped the init scripts, so the `arcus_bff` and engine users were never created (BFF: "Access denied"; engine setup crash-looping). Cause: in the mysql:8.4.13 image the server's socket (`/var/lib/mysql/mysql.sock`) is not the client's default, and `01-databases.sh` used the default. The script now uses the server's configured socket, in Compose and in the chart (`21d0917c`). This affects any **fresh** Compose install with this image too; existing volumes are not affected.
+- **Chart install (kind), HA, run 2:** the engine's `volume-layout` init container got "Permission denied" on the shared volume, because hostPath ignores `fsGroup` (as NFS and EFS do). CI now gives the volume to 33:33. The HA runbook now asks for that ownership on real RWX volumes, and the init container's error says what to do (`21d0917c`).
+- **Frontend coverage gate:** 51.38 % measured (53.49 % after merging `main`) against a threshold of 60 %. This session set the 60 % without measuring first. The owner chose to add tests rather than lower it. New `frontend/src/app/router/routes.test.tsx` opens 36 screens through the real route table, sign-in guard, staff shell and edition gate against the mock API. Each must show its heading and its data, stay on its address, and show neither "Page not found" nor a crash. Two more checks: a signed-out visitor is sent to sign-in, and an unknown address shows "Page not found". Locally: 38/38 pass in 55 s, and `tsc -b` is clean. CI's coverage combined with this file's: **53.50 % → 72.04 %** of lines. The full suite with coverage is too slow on this machine (three existing tests time out under load), so CI's run is the record.
+- **Chart install (kind), both profiles, run 3 (`6451e7aa`):** confirmed fixed: the backup claim binds, the HA shared volume is writable, and the bundled database's init script finds its socket and creates both users. The next failure was the engine's first-time setup: iTop refused to create the service account with CI's placeholder password `ci-placeholder` (policy: 12+ characters, upper, lower, digit, symbol), and the setup crash-looped. The chart now refuses a weak `serviceAccountPassword` or `engineAdminPassword` at install time with that message, and CI checks both refusals. CI's install uses a compliant service password, and the placeholders in `ci/ci-values.yaml` comply. The Kubernetes guide states the policy for people who bring their own Secret.
+- **Deployment files, server monitoring:** the SLO script timed its probe with the wall clock, and a clock step on the runner gave `ProbeLatencyMs=-820`. It now uses `/proc/uptime` and never reports below 0 (`bba8f57c`). `deploy/aws/server/monitoring/test.sh` passes locally.
+- Merged `main` again (`1f90acf2`). The conflicts were imports in `backend/src/app.ts` and this file; both sides kept. Backend `tsc --noEmit` is clean.
+
+Not covered here:
+- **Docker on this machine stopped responding** (C: at 99 %), so nothing ran in containers locally. The chart install on a real cluster (single-node and HA profiles, `helm test`, sign-in) and the no-network offline activation run now in CI (`chart-install.yml`, job `licence-offline` in `ci.yml`). Their first results are on PR #107.
+- The OpenTelemetry collector config and the Grafana dashboard have not been run against a collector.
+- None of the Terraform was planned against or applied to the AWS account. Staging and canary waves, the WAF, origin TLS, JIT access and the drift role are untested in AWS.
+- The full backend suite with coverage runs out of memory on this machine; CI runs it.
+
 ### 2026-12-04 — Product gaps (FUN-04, FUN-05, FUN-06, FUN-07, FUN-08, FUN-10, FUN-11, FUN-20, SUP-06)
 
 Branch `claude/gaps-product-features-bf632d`, merged with `origin/main` at `7ab83adf`. Long runs went to the background, so some are not in the hook section; all are listed here.

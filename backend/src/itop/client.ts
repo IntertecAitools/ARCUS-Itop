@@ -1,4 +1,5 @@
 import { AppError } from "../core/errors.js";
+import { traceClient } from "../core/tracing.js";
 import type { Config } from "../config/env.js";
 import { ItopCode, itopCodeToErrorCode, looksLikeAmbiguous, looksLikeNotFound } from "./codes.js";
 import { CallGate } from "./call-gate.js";
@@ -146,6 +147,18 @@ export class ItopClient {
     verb: ItopVerb,
     params: Record<string, unknown>,
     options: CallOptions = {},
+  ): Promise<T> {
+    // OPS-01: a CLIENT span per engine call when tracing is on (the verb and class only, never the data).
+    const cls = typeof params["class"] === "string" ? params["class"] : undefined;
+    return traceClient(`engine ${verb}`, { "rpc.system": "engine", "rpc.method": verb, ...(cls ? { "arcus.class": cls } : {}), "arcus.lane": currentLane() }, () =>
+      this.callRawUntraced<T>(verb, params, options),
+    );
+  }
+
+  private async callRawUntraced<T extends ItopResult = ItopResult>(
+    verb: ItopVerb,
+    params: Record<string, unknown>,
+    options: CallOptions,
   ): Promise<T> {
     const payload = { operation: verb, ...params };
     const credentials = this.credentialsFor(options);

@@ -17,7 +17,17 @@ SESSION_DB_USER=${SESSION_DB_USER:-arcus_bff}
 # Values go in as SQL string literals: double any single quote.
 q() { printf "%s" "${1//\'/\'\'}"; }
 
-mysql --protocol=socket -uroot -p"$MYSQL_ROOT_PASSWORD" <<SQL
+# The image's entrypoint runs this against a temporary server listening only on
+# the server's own socket, which is not always the mysql client's default (the
+# 8.4 images: server /var/lib/mysql/mysql.sock, client /var/run/mysqld/mysqld.sock).
+# Use the socket the server is configured with, as the entrypoint does.
+socket=$(mysqld --verbose --help 2>/dev/null | awk '$1 == "socket" { print $2; exit }' || true)
+for s in "$socket" /var/lib/mysql/mysql.sock /var/run/mysqld/mysqld.sock; do
+  if [ -n "$s" ] && [ -S "$s" ]; then socket=$s; break; fi
+done
+echo "01-databases: using socket $socket"
+
+mysql --protocol=socket --socket="$socket" -uroot -p"$MYSQL_ROOT_PASSWORD" <<SQL
 CREATE DATABASE IF NOT EXISTS \`$ITOP_DB_NAME\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 CREATE USER IF NOT EXISTS '$(q "$ITOP_DB_USER")'@'%' IDENTIFIED BY '$(q "$ITOP_DB_PASSWORD")';
 GRANT ALL PRIVILEGES ON \`$ITOP_DB_NAME\`.* TO '$(q "$ITOP_DB_USER")'@'%';

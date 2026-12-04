@@ -741,6 +741,8 @@ The step-by-step for Intertec's own production is in `docs/licensing-go-live.md`
 | `LICENCE_REVOCATION_URL` | unset | Deployed, online: Intertec's signed revocation list (https), fetched at start and daily. |
 | `ARCUS_RELEASE_DATE` | the build day, set by the pipeline | This release's date (YYYY-MM-DD), baked into the image. Perpetual licences refuse releases dated after their maintenance ends. Empty: no check. |
 | `LICENCE_INSTALLATION_KIND` | `production` on the production image | `production`, `nonprod` or `standby`. A non-production licence is refused on a `production` installation. |
+| `LICENCE_ACTIVATION_SERVICE` | `off` | **Intertec's platform server only.** `on` answers installations' online activation (`POST /api/licence/activate`) for the orders in `LICENCE_ACTIVATION_ORDERS`, and enforces each order's installation count (LIC-08). Needs `LICENCE_SIGNER`. |
+| `LICENCE_ACTIVATION_ORDERS` | `.licence-dev/activation-orders.json` | The orders waiting for activation (JSON, kept by the licence desk; read on every request, no restart). |
 
 The licence tables (`bff_installation`, `bff_licences`,
 `bff_licence_state`, `bff_licence_events`, `bff_usage_daily`, `bff_licence_rebind`) are created in the BFF database
@@ -749,6 +751,13 @@ is sealed with `SESSION_SECRET`. With `TENANCY=on` each tenant has its own
 licence, installed by a platform operator (`PLATFORM_LOGINS`); otherwise
 the installation has one, installed by an administrator. Without one, a
 deployed installation runs a 30-day evaluation from its first start.
+
+### Tracing (`TRACING`)
+
+Off by default. `TRACING=on` sends OpenTelemetry spans (one per API request,
+one per engine call) to a collector at `OTEL_EXPORTER_OTLP_ENDPOINT`; every
+answer then carries `x-trace-id`. No personal data is put on spans. All
+settings, the collector and the dashboard: `docs/operations/tracing.md`.
 
 ### Network and host
 
