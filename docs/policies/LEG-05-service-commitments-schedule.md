@@ -78,12 +78,13 @@ committed.]*
 
 4.1 **Planned maintenance** that may interrupt the Service is announced at
 least **[5] business days** in advance to the Customer's administrators, and
-scheduled in the maintenance window: **[Friday 22:00–Saturday 04:00 Gulf
-Standard Time]**. *[Proposed. Releases today go out when approved in the
+scheduled in the maintenance window: **[Saturday 22:00–Sunday 02:00 Gulf
+Standard Time]** (`docs/operations/maintenance-windows.md`). *[Proposed. Releases today go out when approved in the
 pipeline.]*
 4.2 Most releases cause no interruption, or one of a few minutes while
-services restart. They may happen outside the window with [24 hours'] notice
-in the Service.
+services restart. They still go in the maintenance window; maintenance
+outside the window needs [10 business days'] notice and the Customer's
+agreement in writing.
 4.3 **Emergency maintenance** (for example, to fix a critical vulnerability)
 may happen at any time, with as much notice as is practical.
 4.4 Intertec may improve and change the Service, but will not materially

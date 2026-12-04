@@ -118,7 +118,7 @@ resource "aws_cloudwatch_metric_alarm" "backup_missed" {
 resource "aws_cloudwatch_metric_alarm" "backup_copy_missed" {
   count               = local.mon
   alarm_name          = "${var.project}-backup-copy-missed"
-  alarm_description   = "No backup copied to S3 for more than 26 hours: the off-server copy is not happening"
+  alarm_description   = "No backup copied to S3 for more than 26 hours: the off-server copy is not happening. Runbook: deploy/aws/README.md, Monitoring and alerts; docs/operations/incident-process.md"
   namespace           = "Arcus/Backup"
   metric_name         = "BackupCopyAgeHours"
   dimensions          = local.server
@@ -135,7 +135,7 @@ resource "aws_cloudwatch_metric_alarm" "backup_copy_missed" {
 resource "aws_cloudwatch_metric_alarm" "backup_failed" {
   count               = local.mon
   alarm_name          = "${var.project}-backup-failed"
-  alarm_description   = "The nightly backup logged a failure (docker compose logs backup on the server)"
+  alarm_description   = "The nightly backup logged a failure (docker compose logs backup on the server). Runbook: deploy/aws/README.md, Monitoring and alerts; docs/operations/incident-process.md"
   namespace           = "Arcus/Backup"
   metric_name         = "BackupFailures"
   dimensions          = local.server
@@ -313,7 +313,7 @@ resource "aws_lambda_permission" "ops_checks" {
 resource "aws_cloudwatch_metric_alarm" "synthetic" {
   for_each            = var.monitoring_enabled ? local.synthetic_checks : {}
   alarm_name          = "${var.project}-synthetic-${lower(each.key)}"
-  alarm_description   = "Synthetic check ${each.key} failing from outside (Lambda ${var.project}-ops-checks, its log says why)"
+  alarm_description   = "Synthetic check ${each.key} failing from outside (Lambda ${var.project}-ops-checks, its log says why). Runbook: deploy/aws/README.md, Monitoring and alerts; docs/operations/incident-process.md"
   namespace           = "Arcus/Synthetic"
   metric_name         = "CheckSuccess"
   dimensions          = { Server = var.project, Check = each.key }
@@ -332,7 +332,7 @@ resource "aws_cloudwatch_metric_alarm" "synthetic" {
 resource "aws_cloudwatch_metric_alarm" "certificate" {
   for_each            = var.monitoring_enabled && var.certificate_arn != "" ? toset(["30", "7"]) : toset([])
   alarm_name          = "${var.project}-certificate-${each.key}-days"
-  alarm_description   = "The site's certificate expires in under ${each.key} days and ACM has not renewed it (check its DNS validation record)"
+  alarm_description   = "The site's certificate expires in under ${each.key} days and ACM has not renewed it (check its DNS validation record). Runbook: deploy/aws/README.md, Monitoring and alerts; docs/operations/incident-process.md"
   namespace           = "AWS/CertificateManager"
   metric_name         = "DaysToExpiry"
   dimensions          = { CertificateArn = var.certificate_arn }

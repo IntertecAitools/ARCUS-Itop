@@ -4,6 +4,21 @@ Every test run, newest last. Entries are appended automatically by `.claude/hook
 
 ## Sessions
 
+### 2026-12-04 — Verification of every Done readiness task (`docs/readiness/verification-2026-12.md`)
+
+Checked the 130 tracker rows marked Done against `main` (`90ec4d36`): 18 Verified, 24 Needs owner, 88 Partly, 0 Not found. Nothing run against AWS, Azure, production or Docker.
+
+| What ran | Result |
+|---|---|
+| Backend `npm run typecheck` + `npm test` | Pass, 1,120 / 1,120 |
+| Frontend `npm run typecheck` + `npm test` | 346 / 348; both failures in `ProblemAnalysisPanel.test.tsx` under a loaded machine (649 s run). Re-run alone: 6 / 6 pass, so a timing flake, no code change |
+| `backend/test/licence-format.test.ts` with the new 1/3/5-year subscription test (LIC-05) | Pass, 33 / 33; typecheck clean |
+| Evidence paths cited by the tracker exist in `main` | All exist except `frontend/e2e` (PAT-06; the journeys are in `frontend/tests/journeys`) |
+| Relative links in all repository Markdown (133 files) | No broken links |
+
+Bugs found and fixed: documentation mismatches only (incident report deadline, maintenance window in LEG-05, stale HSTS and buffer-pool notes, alarm runbook links); listed in the verification report, same PR.
+Not covered: live, cloud, browser-journey (`npm run e2e`) and Docker checks; the background test runs were not recorded by the hook, so they are logged here by hand.
+
 ### 2026-12-04 (late) — Performance leftovers (PRF-04, 06, 08, 09, 10, ARC-17): stress, reporting lane, event queue, gate
 
 Branch `claude/readiness-perf-leftovers-a920ea`. Docker Desktop still did not answer (`docker info` hung), so **every load number is from the stand-in engine** (`fake-itop.mjs`), with the real BFF, on the shared laptop at **100 % CPU** from other sessions. Details: `docs/performance-stress.md`, `performance-reporting.md`, `performance-events.md`, `performance-autoscaling.md`, `performance-regression-gate.md`.

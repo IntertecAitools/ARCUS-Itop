@@ -235,6 +235,15 @@ describe("issuing", () => {
     assert.equal(endOfTerm("2028-02-29", 1), "2029-02-28");
   });
 
+  it("issues 1, 3 and 5-year subscriptions, each ending the day before its anniversary (LIC-05)", () => {
+    const now = new Date("2026-12-04T09:00:00Z");
+    for (const [termYears, end] of [[1, "2027-11-30"], [3, "2029-11-30"], [5, "2031-11-30"]] as const) {
+      const fields = buildLicenceFields({ ...BASE_REQUEST, type: "subscription", termYears, validFrom: "2026-12-01" }, "ARC-1", now);
+      assert.equal(fields.term_years, termYears);
+      assert.equal(fields.expires_at, end);
+    }
+  });
+
   it("refuses orders the verifier would refuse", () => {
     const now = new Date();
     assert.throws(() => buildLicenceFields({ ...BASE_REQUEST, binding: "install:x" }, "ARC-1", now), IssueError);
