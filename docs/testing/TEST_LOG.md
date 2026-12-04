@@ -4,6 +4,35 @@ Every test run, newest last. Entries are appended automatically by `.claude/hook
 
 ## Sessions
 
+### 2026-12-04 — Security, AI and release readiness (SEC-11/21/23, DPP-11, AI-09/14/15, PAT-01/02/08)
+
+Branch `claude/readiness-sec-ai-release-2318be`, on `main` at `0c684403`. The
+automatic hook did not record these runs, so they are logged here by hand.
+
+| What ran | Result |
+|---|---|
+| `npm run typecheck` (backend; run as `tsc --noEmit` with a 4 GB heap: the default heap crashed on this machine) | ✅ clean |
+| `npm test` (backend), before the SEC-11 fixes | ✅ 1044 passed, 0 failed |
+| `npm test` (backend), final | ✅ 1046 passed, 0 failed |
+| `test/ai-budget.test.ts` (AI-15, new) | ✅ 9 passed |
+| `test/staff-access.test.ts` (DPP-11, new; platform-address test added after review) | ✅ 8 passed |
+| `test/eval-harness.test.ts` (AI-09, new) | ✅ 3 passed |
+| `test/auth.test.ts`, `test/sso.test.ts` (SEC-11 fixes) | ✅ 18 + all passed |
+| `npm run eval:ai` (AI-09 baseline, no model) | ✅ ran: category 68.8%, assignment 71.9% (ceiling 100%), root-cause top-1 87.5%, top-3 100%, MRR 0.938 (`backend/eval/results/2026-12-04-baseline.json`) |
+
+Bugs found and fixed (all in this branch):
+
+- **Medium:** with `STAFF_ACCESS=jit`, an operator on the platform address was unscoped and could read every customer without a grant. Found by the SEC-11 review of the new DPP-11 code before it was pushed; operators there now get only the platform routes.
+- **Low:** password change kept other sessions; SSO return path accepted control characters; `/health/upstream` leaked the engine address and socket error; `AUTH_REQUIRED=false` was accepted in production; security.txt echoed the Host header. All fixed with tests (details: `docs/security/SEC-11-asvs-api-assessment.md`).
+- Test arithmetic: one AI-budget test assumed the wrong reservation size; corrected the test.
+
+Not covered:
+
+- No live run: Docker Desktop was down (C: full), so no local stack, no `e2e:live`, and the nginx `security.txt` and HSTS changes were not served by a real container (template edited only).
+- No frontend tests run (no frontend code changed; only the nginx template and Dockerfile).
+- AI-09 Claude run (`--llm`) not run: it is billed and needs the owner's go-ahead and an API key.
+- Nothing run against production or any cloud account.
+
 ### 2026-12-03 — Change impact view (Impact tab, CAB queue column, risk hint)
 
 New `GET /api/changes/:id/impact`: one `core/get_related` call from all the change's CIs (an OQL key), plus services, customers with contracts in force, open incidents and clashes (calendar plus changes on an affected CI). Screens: the change's Impact tab, an Impact column on Awaiting CAB, a suggested answer under the risk question "what is affected?". The CI impact graph was split into `ImpactGraph` so both tabs draw with the same code; `layoutGraph` now takes several roots.

@@ -797,6 +797,11 @@ export function loadLicenceIssuerConfig(envFile = resolve(PACKAGE_ROOT, ".env"))
 export function loadConfig(envFile = resolve(PACKAGE_ROOT, ".env")): Config {
   loadDotEnv(envFile);
 
+  // SEC-11: a production image never starts with the sign-in guard off.
+  if (optional("NODE_ENV", "development").toLowerCase() === "production" && optional("AUTH_REQUIRED", "true").toLowerCase() === "false") {
+    throw new Error("AUTH_REQUIRED=false is refused with NODE_ENV=production: it turns sign-in off for the whole API.");
+  }
+
   const baseUrl = optional("ITOP_BASE_URL", "http://localhost:8080").replace(/\/+$/, "");
   if (!/^https?:\/\//i.test(baseUrl)) {
     throw new Error(`ITOP_BASE_URL must start with http:// or https://, got "${baseUrl}".`);

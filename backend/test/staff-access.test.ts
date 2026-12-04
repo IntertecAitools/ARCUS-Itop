@@ -136,6 +136,13 @@ describe("staff access routes", async () => {
     assert.equal((await call("GET", "/api/admin/ai-usage", root, "acme.test")).statusCode, 403);
   });
 
+  it("gives an operator on the platform address only the platform's routes, never customer data unscoped", async () => {
+    assert.equal((await call("GET", "/api/objects/UserRequest", root)).statusCode, 403);
+    assert.equal((await call("GET", "/api/admin/ai-usage", root)).statusCode, 403);
+    assert.equal((await call("GET", "/api/admin/staff-access", root)).statusCode, 200);
+    assert.equal((await call("GET", "/api/admin/tenants", root)).statusCode, 200);
+  });
+
   it("is closed to customers' administrators", async () => {
     assert.equal((await call("GET", "/api/admin/staff-access", ann)).statusCode, 403);
   });

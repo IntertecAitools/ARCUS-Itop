@@ -49,7 +49,25 @@ export interface Resolution {
   refused?: AppError;
   /** A platform operator inside a tenant on a just-in-time grant: its id, for the access log. */
   staffGrant?: string;
+  /**
+   * STAFF_ACCESS=jit, a platform operator on the platform's own address: no
+   * tenant is bound, so the guard allows only the platform's own routes
+   * (PLATFORM_ROUTE_PREFIXES), never customer data unscoped.
+   */
+  platformOnly?: boolean;
 }
+
+/** What a platform operator may use on the platform address with STAFF_ACCESS=jit. */
+export const PLATFORM_ROUTE_PREFIXES = [
+  "/api/auth/",
+  "/api/me/",
+  "/api/meta/",
+  "/api/branding",
+  "/api/platform/",
+  "/api/licence",
+  "/api/admin/tenants",
+  "/api/admin/staff-access",
+];
 
 /** Decides each request's tenant from its host name and its signed-in user. */
 export class TenantResolver {
@@ -100,7 +118,8 @@ export class TenantResolver {
     if (!user) return { ...(siteScope ? { tenant: siteScope } : {}) };
 
     if (this.platformLogins.has(user.login.toLowerCase())) {
-      if (!siteScope || !this.staffAccess?.required) return { ...(siteScope ? { tenant: siteScope } : {}) };
+      if (!this.staffAccess?.required) return { ...(siteScope ? { tenant: siteScope } : {}) };
+      if (!siteScope) return { platformOnly: true };
       // STAFF_ACCESS=jit: inside a customer's site only on an approved, unexpired grant.
       const grant = await this.staffAccess.activeGrant(siteScope.id, user.login);
       if (grant) return { tenant: siteScope, staffGrant: grant.id };
