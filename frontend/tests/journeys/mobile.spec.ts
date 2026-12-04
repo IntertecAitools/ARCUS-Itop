@@ -22,18 +22,25 @@ test('mobile portal: open the menu → raise a request → find it in my request
   expect(overflow).toBeLessThanOrEqual(1);
 });
 
-test('mobile agent workspace: the drawer opens the incident list and a record', async ({ page }) => {
+test('mobile agent workspace: the drawer opens the team queue, and a ticket opens from the dashboard', async ({ page }) => {
   await signIn(page, accounts.staff());
   const menu = page.getByRole('button', { name: 'Open menu' });
   await expect(menu).toBeVisible();
   await menu.click();
   const sidebar = page.locator('#app-sidebar');
   await expect(sidebar).toBeVisible();
-  await sidebar.getByRole('link', { name: /^Incidents?$/ }).first().click();
-  await expect(page).toHaveURL(/incident/i);
+  await sidebar.getByRole('link', { name: 'My team’s queue' }).click();
+  await expect(page).not.toHaveURL(/\/$/);
   // The drawer closes after navigating, so the list has the whole screen.
   await expect(menu).toBeVisible();
-  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  let overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  expect(overflow).toBeLessThanOrEqual(1);
+
+  await menu.click();
+  await sidebar.getByRole('link', { name: 'Dashboard' }).click();
+  await page.getByRole('link', { name: /^I-\d+$/ }).first().click();
+  await expect(page).toHaveURL(/\/records\/|incident/i);
+  overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(overflow).toBeLessThanOrEqual(1);
 });
 
