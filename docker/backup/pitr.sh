@@ -92,7 +92,7 @@ for db in $DBS; do
     [ -n "${DUMP[$db]}" ] || DUMP[$db]=$([ "$db" = "${ITOP_DB_NAME:-itop}" ] && echo itop.sql.gz || echo arcus_bff.sql.gz)
     [ -s "$BASE/${DUMP[$db]}" ] || { echo "pitr: $BASE/${DUMP[$db]} is missing" >&2; exit 1; }
     gzip -t "$BASE/${DUMP[$db]}"
-    log "$db: dump ${DUMP[$db]} at $file:$pos, then $(echo $chain | wc -w) binlog file(s) up to ${newest##*/}"
+    log "$db: dump ${DUMP[$db]} at $file:$pos, then $(echo "$chain" | wc -w) binlog file(s) up to ${newest##*/}"
 done
 
 if [ "$DRY" = 1 ]; then log "dry run: nothing changed"; exit 0; fi

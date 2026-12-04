@@ -36,6 +36,11 @@ Branch `claude/gaps-reliability-data-bd0565`. Backend checks were run by Claude;
 - An AI provider outage surfaced as a 500; it is now a 503 "try again later".
 - A password-reset test expected the old synchronous throw; updated for the async limiter.
 
+**PR #106 CI, first run:** three checks failed and were fixed in the follow-up commit.
+- *Deployment files*: the new scripts were committed without the executable bit (Windows checkout); set with `git update-index --chmod=+x`. Shellcheck info SC2086 in `docker/backup/pitr.sh` fixed. Local shellcheck over the CI file set then passed.
+- *Kubernetes chart*: the Helm chart's copies `deploy/helm/arcus/files/{backup,loop}.sh` were stale; copied from `docker/backup/`.
+- *Security scans*: Trivy DS-0002 (no non-root `USER`) on the restore-only `pitr-tools.Dockerfile`; recorded in `security/trivyignore.yaml` with an expiry of 2027-03-04, awaiting the owner's review.
+
 **Not covered:**
 - The three Docker tests above. Drive C: filled up and Docker Desktop stopped answering at about 13:05 UTC. They need a re-run once Docker works.
 - MySQL-backed stores were run against in-memory and fake pools only. The opt-in real-MySQL suite in `rate-limiter.test.ts` (`RATE_TEST_MYSQL_URL`) was not run.
