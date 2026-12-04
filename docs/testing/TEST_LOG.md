@@ -4,6 +4,20 @@ Every test run, newest last. Entries are appended automatically by `.claude/hook
 
 ## Sessions
 
+### 2026-12-04 — Deployed delivery pack and partner pack (DEP-01–06, 08–10, DPP-12, PAT-09/11, LEG-07, LEG-10, SUP-09)
+
+Documents only: `docs/delivery/deployed/` (10 files) and `docs/partners/` (3 files). No code changed, so no unit tests, typecheck or build were run.
+
+| Check | Result |
+|---|---|
+| Every relative link and every repository path named in the new files exists (small Python check over `](…)` links and `` `docs/…` ``, `` `backend/…` ``, `` `deploy/…` `` paths) | passed, 0 missing |
+| Engine name absent from the new customer- and partner-facing files (`grep -ri itop docs/delivery/deployed docs/partners`) | passed, 0 hits |
+| Effort totals in DEP-03 §4.1 added up by hand | two Premium totals were wrong (26.5 → 26, 42.5 → 40.5); fixed before commit |
+
+Facts found while writing (listed in `docs/delivery/deployed/README.md`, not fixed here): only one application server is supported, so the Large tier and automatic failover cannot be sold yet; Kubernetes is not a supported install until the Helm stream lands; there is no offline image bundle; AI accepts only the Anthropic API or Bedrock, so an on-premises model needs a new provider; SSO is OpenID Connect only (no SAML).
+
+Not covered: nothing was tried on a real customer-like installation (restore timings, DR RPO/RTO, alert tests in DEP-09 are design targets); GPU sizing in DEP-10 is from public specifications, not measured; legal and price items are drafts awaiting Legal and Finance.
+
 ### 2026-12-03/04 — Performance readiness (PRF-01, 02, 03, 05, 12): load, soak, large history, database tuning
 
 Branch `claude/readiness-performance-bb6b91`. Docker Desktop was down on 2026-12-03 (C: had ~200 MB free; Docker's disk image is on C:) and not running on 2026-12-04, and the laptop had 1–3 GB of free memory and 80–100 % CPU from other sessions. So **nothing ran against the real engine**: load and soak ran against the real BFF with a stand-in engine (`backend/scripts/load/fake-itop.mjs`, a queue model of 4 cores × 70 ms), and the large-history generator ran on a scratch MySQL 8.0.46 instance (data on D:, port 3399) with tables shaped like the engine's. Details and numbers: `docs/performance-load-test.md`, `docs/performance-db-tuning.md`.

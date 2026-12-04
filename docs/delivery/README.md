@@ -14,6 +14,11 @@ What we use to sell, implement, train and support an Arcus Service Desk customer
 | FUN-02 | [Claims register](FUN-02-claims-register.md) | Landing page corrected; comparison workbook changes proposed |
 | FUN-13 | [IT asset management options](FUN-13-asset-management-options.md) | For Product decision |
 
+**Deployed (on-premises) customers:** infrastructure readiness, remote access,
+managed operations, DR, operational acceptance, patching, on-premises AI and
+escrow are in [`deployed/`](deployed/README.md). **Partners:** reseller
+agreement and partner support model are in [`../partners/`](../partners/README.md).
+
 ## Generated files
 
 Edit the source, then rebuild:
