@@ -11,6 +11,11 @@
  *   - imports people keyed on email, one naming the other as manager by full
  *     name, and re-imports them unchanged;
  *   - keeps every run's report, downloadable as CSV;
+ *   - imports knowledge articles (FAQs, matched on title, category by name);
+ *   - imports historical tickets (closed user requests from a previous tool:
+ *     created directly closed with their old dates and the old reference in
+ *     the description), and re-runs the file to check nothing is duplicated;
+ *   - runs an import in the background (start + job progress);
  *   - defines a Data Synchro source for servers, simulates a run (nothing
  *     kept), runs it, then runs it with one row gone and checks the delete
  *     policy marked that server obsolete; reads the runs' SynchroLogs;
@@ -324,6 +329,8 @@ async function main() {
     csv.text.slice(0, 200),
   );
 
+  await knowledgeAndTickets(orgName);
+
   // --- A sync source ------------------------------------------------------------
   const sourceInput = {
     name: `${TAG} discovery`,
@@ -389,6 +396,67 @@ async function main() {
   if (process.env.E2E_TENANT_BFF) await tenancyChecks(orgName);
 }
 
+/** FAQs and historical tickets, then an import run in the background. */
+async function knowledgeAndTickets(orgName) {
+  const category = await request("POST", "/api/objects/FAQCategory", { fields: { name: `${TAG} category` }, comment: TAG });
+  if (category.status === 201) created.push(["FAQCategory", category.json.object.id]);
+  check("makes a FAQ category to file articles in", category.status === 201, `${category.status} ${category.text.slice(0, 200)}`);
+
+  const faqs = {
+    fileName: "kb.csv",
+    columns: ["title", "summary", "description", "category_id->name", "key_words"],
+    keys: ["title"],
+    rows: [
+      [`${TAG} reset a password`, "Use the portal", "<p>Open the portal and choose Reset.</p>", `${TAG} category`, "password"],
+      [`${TAG} map a printer`, "By floor", "<p>Settings, Printers.</p>", `${TAG} no such category`, ""],
+    ],
+  };
+  const faqPlan = await preview("FAQ", faqs);
+  check("previews FAQs: one create, one unknown category", faqPlan.summary.create === 1 && faqPlan.summary.error === 1, summary(faqPlan.summary));
+  const faqReport = await run("FAQ", faqs);
+  check("creates the FAQ", faqReport.summary.created === 1, summary(faqReport.summary));
+  const faqAgain = await preview("FAQ", faqs);
+  check("the FAQ is matched on its title the second time", faqAgain.rows[0]?.action === "unchanged", JSON.stringify(faqAgain.rows[0]));
+
+  const ref = `${TAG}-OLD-1`;
+  const tickets = {
+    fileName: "old-tickets.csv",
+    columns: ["legacy_ref", "title", "description", "org_id->name", "start_date", "resolution_date", "close_date", "status", "resolution_code", "solution"],
+    keys: [],
+    rows: [
+      [ref, `${TAG} laptop slow`, "Slow since the update", orgName, "2023-03-01 09:00:00", "2023-03-02 10:00:00", "2023-03-05 10:00:00", "closed", "software patch", "Rolled back the driver"],
+      [`${TAG}-OLD-2`, `${TAG} still open`, "Open", orgName, "2023-04-01", "", "", "assigned", "", ""],
+    ],
+  };
+  const ticketPlan = await preview("UserRequest", tickets);
+  check("previews historical tickets: one create, one refused (not closed)", ticketPlan.summary.create === 1 && ticketPlan.summary.error === 1, summary(ticketPlan.summary));
+  const ticketReport = await run("UserRequest", tickets);
+  const ticketId = ticketReport.rows[0]?.id;
+  check("creates the historical ticket", ticketReport.summary.created === 1 && ticketId > 0, JSON.stringify(ticketReport.rows[0]));
+  if (ticketId) {
+    const t = await fields("UserRequest", ticketId, "status,start_date,close_date,description,ref");
+    check("it is closed, with the old dates", t.status === "closed" && String(t.start_date).startsWith("2023-03-01") && String(t.close_date).startsWith("2023-03-05"), JSON.stringify(t).slice(0, 300));
+    check("the old reference is in its description", String(t.description).includes(`[Imported ticket ref: ${ref}]`), String(t.description).slice(0, 200));
+  }
+  const ticketAgain = await run("UserRequest", tickets);
+  check("re-running the file duplicates nothing", ticketAgain.summary.created === 0 && ticketAgain.rows[0]?.outcome === "unchanged" && ticketAgain.rows[0]?.id === ticketId, summary(ticketAgain.summary));
+
+  // In the background: start, then poll the job.
+  const bg = { ...faqs, rows: [[`${TAG} background article`, "x", "<p>x</p>", `${TAG} category`, ""]] };
+  const started = await request("POST", "/api/admin/data-import/FAQ/start", bg);
+  check("starts a background import", started.status === 202 && started.json?.id, `${started.status} ${started.text.slice(0, 200)}`);
+  let job = started.json;
+  for (let i = 0; i < 100 && job && job.status !== "done" && job.status !== "failed"; i += 1) {
+    await new Promise((r) => setTimeout(r, 200));
+    job = (await request("GET", `/api/admin/data-import/jobs/${started.json.id}`)).json;
+  }
+  check("the background import finishes with a report", job?.status === "done" && job.summary?.created === 1, JSON.stringify(job).slice(0, 300));
+  if (job?.reportId) {
+    const bgReport = await request("GET", `/api/admin/data-import/reports/${job.reportId}`);
+    for (const row of bgReport.json?.rows ?? []) if (row.outcome === "created" && row.id) created.push(["FAQ", row.id]);
+  }
+}
+
 /** On a TENANCY=on BFF: acme's admin cannot point a row at another organisation, or reach the sources. */
 async function tenancyChecks(foreignOrg) {
   const base = new URL(process.env.E2E_TENANT_BFF);
@@ -425,8 +493,8 @@ async function cleanup() {
     const res = await request("DELETE", `/api/admin/data-import/sync-sources/${id}`);
     if (res.status !== 200) console.log(`  could not delete sync source ${id}: ${res.status} ${res.text.slice(0, 160)}`);
   }
-  // People first (a manager is referenced), then servers, then the organisation.
-  const order = { Person: 0, Server: 1, Organization: 2 };
+  // People first (a manager is referenced), then servers, articles and tickets, then what they point at.
+  const order = { Person: 0, Server: 1, FAQ: 1, UserRequest: 1, FAQCategory: 2, Organization: 3 };
   const people = created.filter(([c]) => c === "Person").reverse();
   const rest = created.filter(([c]) => c !== "Person").sort((a, b) => order[a[0]] - order[b[0]]);
   for (const [className, id] of [...people, ...rest]) {

@@ -5,7 +5,7 @@ describe('business-hours helpers', () => {
   it('folds consecutive days with the same hours', () => {
     expect(summarise(PRESETS[0]!.intervals)).toBe('Mon–Fri 09:00–17:00');
     expect(summarise(PRESETS[1]!.intervals)).toBe('Mon–Fri 08:00–20:00 · Sat 09:00–13:00');
-    expect(summarise(PRESETS[2]!.intervals)).toBe('24x7');
+    expect(summarise(PRESETS[PRESETS.length - 1]!.intervals)).toBe('24x7');
     expect(
       summarise([
         { weekday: 'monday', start: '13:00', end: '17:00' },
@@ -16,8 +16,15 @@ describe('business-hours helpers', () => {
     expect(summarise([])).toBe('No open hours');
   });
 
+  it('ships the UAE (Mon–Fri) and KSA (Sun–Thu) working weeks', () => {
+    const by = (start: string) => PRESETS.find((p) => p.label.startsWith(start))!.intervals;
+    expect(summarise(by('UAE week'))).toBe('Mon–Fri 08:00–17:00');
+    expect(summarise(by('UAE government'))).toBe('Mon–Thu 07:30–15:30 · Fri 07:30–12:00');
+    expect(summarise(by('KSA week'))).toBe('Mon–Thu 08:00–17:00 · Sun 08:00–17:00');
+  });
+
   it('finds the same problems the BFF refuses', () => {
-    expect(intervalProblems(PRESETS[2]!.intervals)).toEqual([]);
+    for (const p of PRESETS) expect(intervalProblems(p.intervals)).toEqual([]);
     expect(intervalProblems([{ weekday: 'monday', start: '17:00', end: '09:00' }])).toEqual([
       'Monday 17:00–09:00: the end must be after the start.',
     ]);

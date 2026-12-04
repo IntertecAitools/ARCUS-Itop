@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Download, RefreshCw, Upload } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
+import { Download, FileSpreadsheet, RefreshCw, Upload } from 'lucide-react';
 
 import { PageHeader } from '@/components/layout';
 import { Badge, Button, buttonClasses, Card, CardBody, CardHeader, Select, Skeleton } from '@/components/ui';
@@ -21,8 +22,19 @@ import {
   useReadFile,
   useRunImport,
 } from '../api/useDataImport';
-import { ACTION_LABEL, defaultKeys, fileToBase64, LOOKUPS, OUTCOME_LABEL, TONE } from '../lib/wizard';
-import type { ImportPlan, ImportReport, ImportRequest, PlannedAction, UploadedTable } from '../types';
+import { ACTION_LABEL, defaultKeys, fileToBase64, importInfo, LOOKUPS, OUTCOME_LABEL, templateCsv, TONE } from '../lib/wizard';
+import type { ImportJob, ImportKind, ImportPlan, ImportReport, ImportRequest, PlannedAction, UploadedTable } from '../types';
+
+const KIND_LABEL: Record<ImportKind, string> = {
+  records: 'dataImport.kinds.records',
+  knowledge: 'dataImport.kinds.knowledge',
+  historical_tickets: 'dataImport.kinds.historical_tickets',
+};
+const KIND_HINT: Record<ImportKind, string> = {
+  records: 'dataImport.kindHint.records',
+  knowledge: 'dataImport.kindHint.knowledge',
+  historical_tickets: 'dataImport.kindHint.historical_tickets',
+};
 import { intlLocale } from '@/lib/i18n';
 
 const message = (error: unknown) => (error instanceof Error ? error.message : 'That did not work.');
@@ -43,10 +55,19 @@ function Problem({ error }: { error: unknown }) {
  * tenant's organisations apply; each run's report is kept to download.
  */
 export function DataImportPage() {
+  const { t } = useTranslation();
   const classes = useImportClasses();
   const [className, setClassName] = useState('');
   const cls = classes.data?.classes.find((c) => c.name === className);
-  const { data: info } = useClassInfo(className);
+  const historical = cls?.kind === 'historical_tickets';
+  const { data: classInfo } = useClassInfo(className);
+  const info = useMemo(
+    () =>
+      classInfo
+        ? importInfo(classInfo, cls, (code, fallback) => (code === 'legacy_ref' ? t('dataImport.legacyRef') : fallback))
+        : undefined,
+    [classInfo, cls, t],
+  );
 
   const read = useReadFile();
   const preview = usePreviewImport();
@@ -57,6 +78,7 @@ export function DataImportPage() {
   const [editedKeys, setEditedKeys] = useState<string[] | null>(null);
   const [plan, setPlan] = useState<ImportPlan | null>(null);
   const [report, setReport] = useState<ImportReport | null>(null);
+  const [job, setJob] = useState<ImportJob | null>(null);
 
   const suggested = useMemo(
     () => (info && table ? suggestMapping(info, table.headings, LOOKUPS) : []),
@@ -64,7 +86,8 @@ export function DataImportPage() {
   );
   const mapping = editedMapping ?? suggested;
   const columns = mappedColumns(mapping);
-  const keys = (editedKeys ?? defaultKeys(cls, columns)).filter((k) => columns.includes(k));
+  // A historical ticket is always matched on its previous reference, by the BFF.
+  const keys = historical ? [] : (editedKeys ?? defaultKeys(cls, columns)).filter((k) => columns.includes(k));
 
   const request = (): ImportRequest => ({
     fileName: table?.fileName ?? '',
@@ -77,6 +100,7 @@ export function DataImportPage() {
   const stale = () => {
     setPlan(null);
     setReport(null);
+    setJob(null);
     preview.reset();
     run.reset();
   };
@@ -117,7 +141,7 @@ export function DataImportPage() {
       <PageHeader
         breadcrumbs={[{ label: 'Home', to: '/' }, { label: 'Data import' }]}
         title="Data import"
-        description="Load people, organisations, teams and CIs from a CSV or Excel file. Preview first; nothing is written until you run it."
+        description="Load people, organisations, teams, CIs, knowledge articles and historical tickets from a CSV or Excel file. Preview first; nothing is written until you run it."
         actions={
           <Link to="/data-import/sync-sources" className={buttonClasses({ variant: 'secondary', size: 'sm' })}>
             <RefreshCw className="me-1.5 size-4" aria-hidden />
@@ -141,11 +165,25 @@ export function DataImportPage() {
                 onChange={(e) => chooseClass(e.target.value)}
                 options={[
                   { value: '', label: 'Choose…' },
-                  ...(classes.data?.classes ?? []).map((c) => ({ value: c.name, label: c.label })),
+                  ...(classes.data?.classes ?? []).map((c) => ({
+                    value: c.name,
+                    label: c.kind === 'records' ? c.label : `${c.label} (${t(KIND_LABEL[c.kind])})`,
+                  })),
                 ]}
               />
             )}
           </label>
+          {cls && cls.template.length > 0 ? (
+            <Button
+              variant="secondary"
+              size="sm"
+              title={t('dataImport.templateTitle')}
+              leadingIcon={<FileSpreadsheet className="size-4" />}
+              onClick={() => saveBlob(templateCsv(cls), `${cls.name}-template.csv`)}
+            >
+              {t('dataImport.template')}
+            </Button>
+          ) : null}
           <label className="flex flex-col gap-1 text-[13px] text-ink">
             File (CSV or .xlsx)
             <input
@@ -160,6 +198,7 @@ export function DataImportPage() {
             />
           </label>
           {read.isPending ? <span className="text-[13px] text-ink-muted">Reading…</span> : null}
+          {cls ? <p className="basis-full text-[12px] text-ink-muted">{t(KIND_HINT[cls.kind])}</p> : null}
           {table ? (
             <p className="text-[13px] text-ink-secondary">
               {table.fileName}
@@ -186,7 +225,13 @@ export function DataImportPage() {
         />
       ) : null}
 
-      {ready ? (
+      {ready && historical ? (
+        <p className="mb-4 rounded-card border border-line bg-surface-sunken px-4 py-3 text-[13px] text-ink-secondary">
+          {t('dataImport.historicalKeys')}
+        </p>
+      ) : null}
+
+      {ready && !historical ? (
         <Card className="mb-4">
           <CardHeader
             title="Match existing records on"
@@ -220,12 +265,21 @@ export function DataImportPage() {
             leadingIcon={<Upload className="size-4" />}
             disabled={!plan || toWrite === 0 || Boolean(report)}
             loading={run.isPending}
-            onClick={() => run.mutate({ className, request: request() }, { onSuccess: setReport })}
+            onClick={() => run.mutate({ className, request: request(), onProgress: setJob }, { onSuccess: setReport })}
           >
             Run import
           </Button>
-          <span className="text-[12px] text-ink-muted">
-            {!plan
+          <span className="text-[12px] text-ink-muted" role="status">
+            {run.isPending && job
+              ? job.status === 'planning'
+                ? t('dataImport.planning', { total: job.total.toLocaleString(intlLocale()) })
+                : t('dataImport.progress', {
+                    processed: job.processed.toLocaleString(intlLocale()),
+                    total: job.total.toLocaleString(intlLocale()),
+                    done: job.batchesDone,
+                    batches: job.batches,
+                  })
+              : !plan
               ? 'Preview first.'
               : toWrite === 0
                 ? 'Nothing to write.'

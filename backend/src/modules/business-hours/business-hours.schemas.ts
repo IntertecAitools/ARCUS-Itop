@@ -45,3 +45,7 @@ export const holidaySchema = z.object({
 export const assignmentSchema = z.object({
   coverageWindowId: z.union([z.string().regex(/^\d+$/), z.literal("")]),
 });
+
+export const regionalParamSchema = z.object({ presetId: z.string().regex(/^[a-z0-9-]{1,40}$/) });
+export const regionalCalendarParamSchema = z.object({ calendarId: z.string().regex(/^[a-z]{2}$/) });
+export const regionalApplySchema = z.object({ year: z.number().int().min(2000).max(2100).optional() });
