@@ -5,6 +5,7 @@ import { ArrowLeft } from 'lucide-react';
 import { Logo } from '@/components/layout';
 import { Chip, PublicTheme, PublicThemeToggle } from '@/components/public';
 import { useProductName } from '@/features/branding';
+import { PrivacyLink } from '@/features/legal';
 import { LanguagePicker } from './LanguagePicker';
 
 /**
@@ -95,10 +96,13 @@ export function AuthCard({
           </form>
         </div>
 
-        <Link to="/" className="relative inline-flex items-center gap-1.5 self-start text-[13px] text-ink-secondary hover:text-ink">
-          <ArrowLeft className="size-4 rtl:-scale-x-100" aria-hidden />
-          {t('auth.card.backHome')}
-        </Link>
+        <div className="relative flex flex-wrap items-center justify-between gap-3 text-[13px] text-ink-secondary">
+          <Link to="/" className="inline-flex items-center gap-1.5 hover:text-ink">
+            <ArrowLeft className="size-4 rtl:-scale-x-100" aria-hidden />
+            {t('auth.card.backHome')}
+          </Link>
+          <PrivacyLink />
+        </div>
       </div>
     </PublicTheme>
   );
