@@ -4,6 +4,22 @@ Every test run, newest last. Entries are appended automatically by `.claude/hook
 
 ## Sessions
 
+### 2026-12-04 — CI on PRs #89 to #93
+
+| PR | Failure | Fix |
+|---|---|---|
+| #89 `docs/product-documentation` | No CI: conflict with `main` in `docs/testing/TEST_LOG.md` (both sides added entries) | Merged `main`, kept both entries (840d6a08); dompurify bump (a365246f) |
+| #90 `claude/readiness-policy-drafts-9cd7bb` | Security scans: `dompurify` 3.4.17, CVE-2026-144292 (HIGH) | dompurify 3.5.0 (e25b2ab8) |
+| #91 `claude/readiness-dr-backup-1c8b18` | Already fixed by its own session (7580264a); green apart from a running job | none |
+| #92 `claude/readiness-performance-bb6b91` | Security scans (same CVE); E2E cancelled at the 10-minute job limit while installing Chromium's system libraries (runner, not a test) | dompurify 3.5.0 (53f02dd2); the push re-runs E2E |
+| #93 (this branch) | Security scans (same CVE) | dompurify 3.5.0 (4256d1a9) |
+
+Fixes were made in temporary detached worktrees (`D:\Arcus_ITOPix-tmp-89/90/92`)
+and pushed to each branch; the owning sessions' folders were not touched, so
+they are behind their remote branches until pulled. `main` still has
+dompurify 3.4.17: any other branch fails the scan until one of these merges.
+Results: CI on the new pushes (see the PRs).
+
 ### 2026-12-04 — PR #93 CI: dependency scan (dompurify)
 
 | What | Result |
