@@ -4,6 +4,20 @@ Every test run, newest last. Entries are appended automatically by `.claude/hook
 
 ## Sessions
 
+### 2026-12-04 — Readiness prep packs for people / outside firms (SEC-17, CMP-01/02/06/08, LEG-06/08/09/11/12, SUP-02/05/10, IMP-09, GTM-03/07)
+
+Branch `claude/readiness-people-prep-ddfe3d`. Documents only, plus one generated workbook; no product code changed, so no unit, build or browser tests were run.
+
+| Check | Result |
+|---|---|
+| `python docs/readiness/prep/tools/build_staffing.py` (build workbook + Python reference calculation) | ✅ wrote `SUP-10-staffing-calculator.xlsx`; defaults: 580 agents, 87 tickets/month, FTE L1 3 / L2 1 / L3 1 |
+| Workbook recalculated in Microsoft Excel (COM, `CalculateFull`) and compared with the Python figures | ✅ identical (Model: 87.0 tickets, L1 77.0 h, L2 51.9 h, L3 44.4 h, 5 FTE; Scenarios 1×/2×/4×/8× = 5/6/9/16 FTE; rota fills 13 weeks, no primary/secondary clash) |
+| Relative links in `docs/readiness/prep/*.md` | ✅ all resolve |
+| No mention of the upstream engine name in `docs/readiness/` (md and xlsx) | ✅ none |
+| CMP-01 SoA summary counts recounted from the table by script | ✅ 93 controls: 13 Met, 56 Partly, 23 Gap, 1 excluded (first draft of the summary was wrong; corrected before commit) |
+
+Not covered: no document has been reviewed by its owner; standard/regulator IDs (ISO, NCA ECC/CCC, SOC 2 TSC), Azure Marketplace limits and tax questions are from knowledge, not checked against official sources (flagged ⚑ in the files). The workbook was not opened in LibreOffice or Google Sheets.
+
 ### 2026-12-04 — Kubernetes deployment (ARC-01, ARC-03, ARC-11, INS-03, INS-11, INS-12, INS-13, INS-15, INS-16)
 
 Branch `claude/readiness-k8s-helm-b31d97`. Docker Desktop did not answer (`docker info` hung, as in the performance session), and no kind/k3d/kubeconform is installed, so **no cluster ran**: the chart was checked with Helm 4.2.2 locally, and kubeconform runs in the new CI job "Kubernetes chart".
