@@ -30,6 +30,9 @@ looser figure; it should never quote a tighter one.
 | Medium | 250 | 250 | 10,000 | 250,000 | 8 vCPU, 16 GB, SSD (or app + DB on two 4 vCPU VMs) |
 | Large | 1,000 | 1,000 | 50,000 | 1,000,000 | App: 2 × 8 vCPU behind the load balancer, DB: 8 vCPU / 32 GB, managed MySQL |
 
+BOQ line items per tier, with the evidence for each number and the open
+conflict on the Large layout: [performance-boq-crossref.md](performance-boq-crossref.md) (PRF-11).
+
 "Active at once" is the worst case the load test models: every agent signed in
 and working with think time between actions (see the mix in
 [performance-load-test.md](performance-load-test.md)).

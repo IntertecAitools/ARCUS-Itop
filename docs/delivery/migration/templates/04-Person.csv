@@ -1,0 +1,4 @@
+first_name,name,email,org_id->name,location_id->name,function,employee_number,phone,mobile_phone,manager_id->email
+Layla,Example Haddad,layla.haddad@example.com,Example Trading LLC,Example HQ Dubai,IT Manager,E1001,+971 4 000 1001,+971 50 000 1001,
+Omar,Example Saeed,omar.saeed@example.com,Example Trading LLC,Example HQ Dubai,Service Desk Agent,E1002,+971 4 000 1002,+971 50 000 1002,layla.haddad@example.com
+Priya,Example Nair,priya.nair@example.com,Example Trading LLC,Example Warehouse Jebel Ali,Warehouse Supervisor,E1003,+971 4 000 1003,,layla.haddad@example.com
