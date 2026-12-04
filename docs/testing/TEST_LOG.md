@@ -15,11 +15,29 @@ Branch `claude/readiness-compliance-27bee6`. Documents and a read-only collector
 | Collector, `--bff` against a stand-in BFF (scratch script, 205 accounts, 1,201 audit entries) | passed: users paged (2 pages), audit paged past 500, flagged accounts first, `=cmd` in a detail defused; a wrong session gives "not collected: HTTP 401" |
 | `build_matrix.py`, then `--check`, then again | tables written into 7 markdown files; `--check` clean; second run changes nothing; workbook opens (11 sheets); no mention of the engine product in the docs or the workbook |
 
-After merging `main` (#89–#93) into the branch: TEST_LOG conflict resolved keeping both sides; capability sources that pointed at PR #93 now point at the merged files; unit tests 11/11 again; `build_matrix.py --check` clean; collector run on the merged tree: 38 documents (34 draft), 7 base images, 0 expired acceptances, 109 test sessions.
+After merging `main` (#89–#93, then #97) into the branch: TEST_LOG conflict resolved keeping both sides; capability sources that pointed at PR #93 now point at the merged files; unit tests 11/11 again; `build_matrix.py --check` clean; collector run on the merged tree: 38 documents (34 draft), 7 base images, 0 expired acceptances, 109 test sessions.
 
 Bugs found and fixed on the way (in this PR's own code): wrapped `**Status: ...**` lines were missed (14 of 29 documents had "no status line"); the collector took scan reports from a CI run that had been cancelled; the table markers did not match an empty section.
 
 Not covered: `--aws` (day logic unit-tested only); `--bff` against the real service with SSO/MFA; the `Evidence` workflow itself (runs after merge, or by hand); the control texts themselves (to be checked against the official sources, as each document says).
+
+### 2026-12-04 — Support, implementation and sales documents (IMP-02/03/08, SUP-04/08/12, DOC-08, GTM-02/04)
+
+Branch `claude/readiness-sales-support-docs-b0e334`. Documents only, plus a new documentation site in `docs-portal/` (Docusaurus 3.10.2). No product code changed, so no unit, API or browser tests were run.
+
+| Check | Result |
+|---|---|
+| `docs-portal`: `npm run build` (English and Arabic locales, broken links fail the build) | passed, run 3 times; Arabic pages carry `lang="ar" dir="rtl"` |
+| Trial version cut (`docusaurus docs:version 0.1.0`) then build | passed: 0.1.0 served at `/`, "Next" at `/next/`, Arabic at `/ar/`; the cut was removed afterwards (pre-release product) |
+| MkDocs Material 9.8.2 build over the same guides (`--strict`) | passed, but the build prints Material's end of life (2027-05-05); not chosen |
+| Zensical 0.1.5 build | failed: refuses a docs folder outside its project root; not chosen |
+| Relative links in every new or changed Markdown file | all resolve |
+| Engine or vendor name in the new documents (`itop`, `combodo`, `oql`) | none found |
+| Package-day sums in IMP-02 (12 / 30 / 55, +8 per organisation) | checked by hand against each phase table |
+
+CI on the PR (head `9e85d8dd`): every job passed except **Security scans**: the dependency scan (Trivy) found 9 HIGH/CRITICAL in `docs-portal/package-lock.json`, all from Docusaurus's own dependencies: `serialize-javascript` 6.0.2, `tinypool` 1.1.1, `websocket-driver` 0.7.5. Fixed with npm `overrides` in `docs-portal/package.json` (7.1.4, 2.2.0, 0.8.3); after that `npm run build` passed again (both locales) and `npm start` served `/agent-guide` (200). Trivy was not run locally (not installed here); the re-run on the PR is the check.
+
+Bugs found: the docs-portal dependency vulnerabilities above. Not covered: the Arabic texts in SUP-04 and the portal home page have not been reviewed by a native speaker; competitor statements in GTM-02 are unverified by design (marked **[verify]**); the docs site is not hosted anywhere, and no CI job builds it yet.
 
 ### 2026-12-04 (later) — PR #93 merged with `main` after #92 (performance)
 
