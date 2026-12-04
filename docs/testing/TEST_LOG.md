@@ -25,6 +25,25 @@ Bugs found and fixed in the test tools on the way (not in the product): the load
 
 Not covered: anything against the real engine and MySQL (Small run with the 50,000-ticket data, 24 h soak, 2,000,000-ticket history and screen times, the `arcus-perf-indexes` extension through the engine's setup, `ITOP_MAX_CONCURRENCY` under load); Medium and Large tiers (need a staging server per tier).
 
+### 2026-12-03 — Product documentation (setup, testing, debugging): test counts
+
+Branch `claude/docs-d-setup-e09fff` (from 711c578a), documentation only; no product code changed. Tests were started only to get exact counts for `docs/product/13-testing-qa.md`, on a machine shared with several other sessions.
+
+| What ran | Result |
+|---|---|
+| Backend `npm test` (under `timeout 590`, while `npm ci` ran in `frontend/`) | inconclusive: stopped by the timeout after 579 s; 888 tests reported, 880 passed, 8 files marked failed only because the timeout cut them off (problems, request-forms, routes, service-levels, sla, tenancy, tenant-admin, trust-proxy). Not a product failure |
+| Backend `npm test`, then frontend `npx vitest run`, in the background | did not run: drive C: filled up (spawn `UNKNOWN` errors) and the session's process crashed |
+| Playwright `test --list` (a listing, not a run), mock target | 39 tests in 12 files |
+
+The counts in the document are therefore counted from the code (backend 65 files and 1,004 `test(`/`it(` calls; frontend 64 files and 317 calls plus 2 `.each`; 13 journey specs with 35 `test(` and 1 `test.fixme`), next to the last full runs recorded here (backend 1016/1016 on 2026-11-30, frontend 337/337 on 2026-11-24).
+
+Found about the recording hook (not fixed; documented in `docs/product/13-testing-qa.md`, section 10):
+
+- It writes to `$CLAUDE_PROJECT_DIR/docs/testing/TEST_LOG.md`. From a worktree session that is the **main checkout's** log (`C:\Users\Venkatesh.V\Arcus_ITOP`, on `main@f5b5c708` with uncommitted changes), not the worktree's, so none of this session's runs reached this file automatically.
+- It classifies by command text: a `grep` of this file that mentioned "api-check" was logged in the main checkout's log as "Live API check ✅ 213 passed, 0 failed" (2026-12-03 07:24 UTC). That entry is not a test run. `npm run e2e:<name>` scripts also match the Playwright pattern and are labelled "Browser journeys, mock API".
+
+Not covered: no suite completed in this session; the counts were not confirmed by a run.
+
 ### 2026-12-03 — Change impact view (Impact tab, CAB queue column, risk hint)
 
 New `GET /api/changes/:id/impact`: one `core/get_related` call from all the change's CIs (an OQL key), plus services, customers with contracts in force, open incidents and clashes (calendar plus changes on an affected CI). Screens: the change's Impact tab, an Impact column on Awaiting CAB, a suggested answer under the risk question "what is affected?". The CI impact graph was split into `ImpactGraph` so both tabs draw with the same code; `layoutGraph` now takes several roots.
