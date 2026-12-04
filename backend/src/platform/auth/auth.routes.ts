@@ -18,6 +18,8 @@ export { SESSION_COOKIE };
 const PUBLIC_PATHS = new Set([
   "/health",
   "/health/upstream",
+  "/health/slo",
+  "/api/status",
   "/api/auth/login",
   "/api/auth/me",
   "/api/auth/logout",

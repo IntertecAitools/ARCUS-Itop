@@ -27,6 +27,7 @@ import { registerInboxRoutes } from "./platform/inbox/inbox.routes.js";
 import { registerPortalRoutes } from "./platform/portal/portal.routes.js";
 import { registerApprovalRoutes } from "./platform/approvals/approvals.routes.js";
 import { registerLicensing } from "./platform/licensing/index.js";
+import { registerStatusRoutes } from "./platform/status/status.routes.js";
 import { buildServices, type BuildServicesOptions, type Services } from "./services.js";
 
 export interface BuildAppResult {
@@ -98,6 +99,15 @@ export function buildApp(config: Config, options: BuildServicesOptions = {}): Bu
   // First: the guard binds the signed-in user to every request after it.
   registerAuth(app, services);
   app.addHook("onClose", async () => services.sessions.close());
+  // Internal SLOs (HA-10): every answer's route, status and time.
+  app.addHook("onResponse", async (request, reply) => {
+    services.slo.record(request.routeOptions.url, reply.statusCode, reply.elapsedTime);
+  });
+  // SIEM export (SEC-16): send what is still queued before the process ends.
+  if (services.siem) {
+    const siem = services.siem;
+    app.addHook("onClose", async () => siem.close());
+  }
   // Then the licence guard (LICENSING=warn|enforce; not loaded when off):
   // read-only mode needs the caller and tenant the sign-in guard bound.
   if (services.licensing) {
@@ -120,6 +130,7 @@ export function buildApp(config: Config, options: BuildServicesOptions = {}): Bu
   }
 
   registerHealthRoutes(app, services);
+  registerStatusRoutes(app, services);
   registerMetaRoutes(app, services);
   registerNavigationRoutes(app, services);
   registerDashboardRoutes(app, services);

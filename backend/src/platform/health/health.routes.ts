@@ -2,6 +2,7 @@ import type { FastifyInstance } from "fastify";
 
 import { AppError } from "../../core/errors.js";
 import type { Services } from "../../services.js";
+import { summaryLines } from "../slo/slo.recorder.js";
 
 export function registerHealthRoutes(app: FastifyInstance, services: Services): void {
   /** Liveness: does not touch iTop, so it stays up when the backend is down. */
@@ -41,5 +42,23 @@ export function registerHealthRoutes(app: FastifyInstance, services: Services): 
       const message = error instanceof AppError ? error.message : (error as Error).message;
       return { status: "unreachable", latencyMs: Date.now() - startedAt, error: message };
     }
+  });
+
+  /**
+   * The internal SLO figures (HA-10) for the last `minutes` complete minutes
+   * (1-60, default 1): request count, 5xx, response-time percentiles. Like
+   * the two above, not published to the internet (nginx passes /api/ only);
+   * the server's arcus-slo job reads it inside the container every minute.
+   * `format=lines` answers `name value` lines for shell scripts.
+   */
+  app.get("/health/slo", async (request, reply) => {
+    const query = request.query as { minutes?: string; format?: string };
+    const minutes = Math.min(60, Math.max(1, Number.parseInt(query.minutes ?? "1", 10) || 1));
+    const summary = services.slo.summary(minutes);
+    if (query.format === "lines") {
+      reply.type("text/plain; charset=utf-8");
+      return summaryLines(summary);
+    }
+    return summary;
   });
 }

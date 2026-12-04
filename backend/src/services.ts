@@ -1,6 +1,9 @@
 import type { Config } from "./config/env.js";
 import { ItopClient, type Logger } from "./itop/client.js";
 import { CmdbSchema } from "./schema/load.js";
+import { ForwardingSignInAudit, SiemExporter } from "./platform/siem/exporter.js";
+import { SloRecorder } from "./platform/slo/slo.recorder.js";
+import { StatusService } from "./platform/status/status.service.js";
 import { AttachmentsService } from "./modules/attachments/attachments.service.js";
 import { DashboardService } from "./modules/dashboard/index.js";
 import { DirectoryService } from "./modules/directory/index.js";
@@ -218,6 +221,12 @@ export interface Services {
   customerExport: CustomerExportService;
   /** Contract-end deletion and its certificate (BKP-14). */
   contractEnd: ContractEndService;
+  /** Security events to SIEMs (SEC-16); absent with SIEM_EXPORT=off. */
+  siem?: SiemExporter;
+  /** Request counts and response times for the internal SLOs (HA-10). */
+  slo: SloRecorder;
+  /** The customer status page's incidents and maintenance (OPS-06). */
+  status: StatusService;
 }
 
 export interface BuildServicesOptions {
@@ -354,7 +363,10 @@ export function buildServices(config: Config, options: BuildServicesOptions = {}
   const sessions = options.sessions ?? stores!.sessions;
   const resetTokens = options.resetTokens ?? stores!.resetTokens;
   const mfaStore = options.mfaStore ?? stores!.mfaStore;
-  const signInAudit = options.signInAudit ?? stores!.signInAudit;
+  const storedSignInAudit = options.signInAudit ?? stores!.signInAudit;
+  // SIEM_EXPORT=on: every sign-in audit entry also goes to the SIEM(s).
+  const siem = config.siem ? new SiemExporter(config.siem, options.logger) : undefined;
+  const signInAudit = siem ? new ForwardingSignInAudit(storedSignInAudit, siem) : storedSignInAudit;
   const tenantStore = buildTenantStore(config, stores?.pool, options.tenants);
   const tenancy = new TenantResolver(tenantStore, config.tenancy ?? { enabled: false, platformLogins: [] });
   const reset = config.auth.passwordReset;
@@ -472,6 +484,9 @@ export function buildServices(config: Config, options: BuildServicesOptions = {}
     mfa: new MfaService(mfaStore, policy),
     ...(policy.sso ? { sso: new SsoService(policy.sso, new Sealer(config.auth.secret, "sso-state")) } : {}),
     signInAudit,
+    ...(siem ? { siem } : {}),
+    slo: new SloRecorder(),
+    status: new StatusService(config.statusFile, Date.now, options.logger),
     passwordReset,
     notifications: new NotificationsService(
       client,

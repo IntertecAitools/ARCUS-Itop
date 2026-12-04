@@ -4,6 +4,8 @@ import { fileURLToPath } from "node:url";
 import { DEFAULT_ITOP_TIMEZONE } from "../shared/itop-time.js";
 import type { TenancyConfig } from "../platform/tenancy/resolve.js";
 import { retentionPolicyFromEnv, type RetentionPolicy } from "../platform/data-rights/retention.js";
+import { siemConfigFromEnv, type SiemConfig } from "../platform/siem/siem.config.js";
+import { statusFile } from "../platform/status/status.config.js";
 
 /**
  * Relative paths in .env resolve against the package root (the directory
@@ -153,6 +155,10 @@ export interface Config {
   retention?: RetentionPolicy;
   /** The licence module (platform/licensing). Absent: LICENSING=off, not loaded. */
   licensing?: LicensingConfig;
+  /** Security events to SIEMs by syslog (platform/siem). Absent: SIEM_EXPORT=off, the default. */
+  siem?: SiemConfig;
+  /** The customer status page's incidents and maintenance file (platform/status), STATUS_FILE. */
+  statusFile?: string;
   auth: {
     /**
      * When true (the default) every /api route except sign-in needs a session,
@@ -715,6 +721,14 @@ function productNames(): { product: string; company: string } {
   return { product: optional("PRODUCT_NAME", "Arcus"), company: optional("COMPANY_NAME", "Intertec") };
 }
 
+function siemPart(): { siem?: SiemConfig } {
+  const siem = siemConfigFromEnv(process.env, {
+    appName: optional("SIEM_APP_NAME", productNames().product),
+    version: packageVersion(),
+  });
+  return siem ? { siem } : {};
+}
+
 function licensingConfig(): LicensingConfig | undefined {
   const mode = oneOf("LICENSING", "off", ["off", "warn", "enforce"] as const);
   if (mode === "off") return undefined;
@@ -840,6 +854,8 @@ export function loadConfig(envFile = resolve(PACKAGE_ROOT, ".env")): Config {
     rca: rcaConfig(),
     retention: retentionPolicyFromEnv(),
     ...(licensingConfig() ? { licensing: licensingConfig()! } : {}),
+    ...siemPart(),
+    statusFile: statusFile(optional("STATUS_FILE", ""), PACKAGE_ROOT),
     auth: {
       required: optional("AUTH_REQUIRED", "true").toLowerCase() !== "false",
       sessionIdleMs: integer("SESSION_IDLE_MINUTES", 60, 5, 24 * 60) * 60_000,

@@ -58,7 +58,7 @@ locals {
   synthetic_login_param = "/${var.project}/monitor/synthetic-login"
 }
 
-# --- The server may write its own metrics (two namespaces only).
+# --- The server may write its own metrics (three namespaces only; Arcus/SLO: slo.tf).
 
 resource "aws_iam_role_policy" "server_metrics" {
   count = local.mon
@@ -70,7 +70,7 @@ resource "aws_iam_role_policy" "server_metrics" {
       Effect    = "Allow"
       Action    = "cloudwatch:PutMetricData"
       Resource  = "*"
-      Condition = { StringEquals = { "cloudwatch:namespace" = ["Arcus/Server", "Arcus/Backup"] } }
+      Condition = { StringEquals = { "cloudwatch:namespace" = ["Arcus/Server", "Arcus/Backup", "Arcus/SLO"] } }
     }]
   })
 }

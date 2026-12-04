@@ -237,15 +237,23 @@ jobs:
           shellcheck -x security/*.sh
           # The AWS deploy scripts and the server's monitoring jobs.
           shellcheck deploy/aws/server/monitoring/*.sh
+          # Operator tools: diagnostic bundle, capacity report, status page file.
+          shellcheck ops/diag/*.sh ops/capacity/*.sh ops/status/*.sh
           shellcheck -S warning deploy/aws/server/*.sh deploy/aws/pipeline/*.sh
           # The backup and MySQL scripts are bind-mounted and run as they are.
-          for f in docker/itop-prod/*.sh docker/backup/*.sh docker/mysql-init/*.sh deploy/aws/server/monitoring/*.sh; do
+          for f in docker/itop-prod/*.sh docker/backup/*.sh docker/mysql-init/*.sh deploy/aws/server/monitoring/*.sh ops/diag/*.sh ops/capacity/*.sh ops/status/*.sh; do
             test -x "$f" || { echo "::error file=$f::not executable (git update-index --chmod=+x $f)"; exit 1; }
           done
       - name: Server monitoring jobs (stubbed aws and docker)
         run: bash deploy/aws/server/monitoring/test.sh
       - name: Ops-checks Lambda (synthetic checks, backup report)
         run: node --test deploy/aws/ops-checks/*.test.mjs
+      - name: Diagnostic bundle and masking (stubbed docker)
+        run: bash ops/diag/test.sh
+      - name: Capacity report (stubbed database)
+        run: bash ops/capacity/test.sh
+      - name: Status page file tool
+        run: node --test ops/status/*.test.mjs
       - name: PHP syntax
         run: php -l docker/itop-prod/configure.php
       - uses: hashicorp/setup-terraform@v3
