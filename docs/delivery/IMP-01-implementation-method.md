@@ -269,4 +269,4 @@ R = does it · A = accountable · C = consulted · I = informed
 
 ## Templates still to make
 
-The charter, status report, RAID log, solution design and configuration workbook templates are not in the repository yet; this method names them so they can be made as one piece of follow-up work.
+The charter and plan, workshop agendas, solution design, RACI, RAID log and status report templates are now in [IMP-03](templates/README.md); the fixed packages are in [IMP-02](IMP-02-implementation-packages.md) and work outside them follows [IMP-08](IMP-08-change-requests.md). The configuration workbook template is still to make.

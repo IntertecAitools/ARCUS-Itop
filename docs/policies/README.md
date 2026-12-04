@@ -35,6 +35,8 @@ checked again.
 | PAT-01 | [Release policy](PAT-01-release-policy.md) (wave 2) | Internal | Engineering lead, Product (Cloud Operations lead for §5) |
 | PAT-02 | [Versioning and support window](PAT-02-versioning-and-support-window.md) (wave 2) | Customer | Product, Support lead |
 | PAT-08 | [Release and upgrade notes](PAT-08-release-and-upgrade-notes.md) (wave 2) | Internal; release notes go to customers | Product |
+| SUP-04 | [Support in English and Arabic](SUP-04-bilingual-support.md) (with Arabic templates) | Customer | Support lead, Product, native Arabic reviewer |
+| SUP-12 | [End-of-life policy for versions, editions and offerings](SUP-12-end-of-life-policy.md) | Customer | Product, Support lead, Finance, Legal |
 
 ## Findings that need a decision before launch
 
