@@ -27,6 +27,7 @@ import { registerInboxRoutes } from "./platform/inbox/inbox.routes.js";
 import { registerPortalRoutes } from "./platform/portal/portal.routes.js";
 import { registerApprovalRoutes } from "./platform/approvals/approvals.routes.js";
 import { registerLicensing } from "./platform/licensing/index.js";
+import { registerProductRoutes } from "./platform/product-routes.js";
 import { buildServices, type BuildServicesOptions, type Services } from "./services.js";
 
 export interface BuildAppResult {
@@ -137,6 +138,9 @@ export function buildApp(config: Config, options: BuildServicesOptions = {}): Bu
   registerApprovalRoutes(app, services);
   registerLookupRoutes(app, services);
   registerAttachmentRoutes(app, services);
+  // Feature flags, configuration packages, field encryption, orders,
+  // evaluations, migration, AI notices, tenant restore (platform/product-routes.ts).
+  registerProductRoutes(app, services);
 
   // Business modules come from the registry — this file never names one.
   // Adding a module is one entry in src/config/modules.ts and nothing here.

@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { DEFAULT_ITOP_TIMEZONE } from "../shared/itop-time.js";
 import type { TenancyConfig } from "../platform/tenancy/resolve.js";
 import { retentionPolicyFromEnv, type RetentionPolicy } from "../platform/data-rights/retention.js";
+import { productConfigFromEnv, type ProductConfig } from "./product-env.js";
 
 /**
  * Relative paths in .env resolve against the package root (the directory
@@ -153,6 +154,8 @@ export interface Config {
   retention?: RetentionPolicy;
   /** The licence module (platform/licensing). Absent: LICENSING=off, not loaded. */
   licensing?: LicensingConfig;
+  /** Feature flags, field encryption, orders, evaluations, AI notices (config/product-env.ts). Defaults when absent. */
+  product?: ProductConfig;
   auth: {
     /**
      * When true (the default) every /api route except sign-in needs a session,
@@ -840,6 +843,7 @@ export function loadConfig(envFile = resolve(PACKAGE_ROOT, ".env")): Config {
     rca: rcaConfig(),
     retention: retentionPolicyFromEnv(),
     ...(licensingConfig() ? { licensing: licensingConfig()! } : {}),
+    product: productConfigFromEnv(),
     auth: {
       required: optional("AUTH_REQUIRED", "true").toLowerCase() !== "false",
       sessionIdleMs: integer("SESSION_IDLE_MINUTES", 60, 5, 24 * 60) * 60_000,

@@ -118,6 +118,11 @@ import { SubjectRequestService } from "./platform/data-rights/subject-requests.j
 import { CustomerExportService } from "./platform/data-rights/customer-export.js";
 import { ContractEndService } from "./platform/data-rights/contract-end.js";
 import type { SignInPolicy } from "./config/env.js";
+import { DEFAULT_PRODUCT } from "./config/product-env.js";
+import { FeatureFlags } from "./platform/feature-flags/feature-flags.js";
+import { encryptingClient } from "./platform/field-encryption/encrypting-client.js";
+import { FieldCipher, keyProviderFromConfig } from "./platform/field-encryption/field-crypto.js";
+import { FieldEncryptionService } from "./platform/field-encryption/field-encryption.service.js";
 
 /** No MFA, no single sign-on: what a Config without a sign-in policy (tests) means. */
 const PASSWORD_ONLY: SignInPolicy = {
@@ -218,6 +223,12 @@ export interface Services {
   customerExport: CustomerExportService;
   /** Contract-end deletion and its certificate (BKP-14). */
   contractEnd: ContractEndService;
+  /** The platform's own small documents (risk answers, rules, flags...). */
+  documents: DocStore;
+  /** Per-tenant feature flags (PAT-07). */
+  featureFlags: FeatureFlags;
+  /** Sensitive fields encrypted before they reach iTop (DPP-08). */
+  fieldEncryption: FieldEncryptionService;
 }
 
 export interface BuildServicesOptions {
@@ -260,6 +271,8 @@ export interface BuildServicesOptions {
   bffRecords?: BffRecords;
   /** The licence module's clock, for tests. */
   licenceClock?: () => Date;
+  /** Stands in for the key-encryption key of field encryption, for tests. */
+  fieldKeyProvider?: import("./platform/field-encryption/field-crypto.js").KeyProvider;
   /** Agent and CI counts for the licence limits, for tests. */
   usageCounters?: UsageCounters;
   /** The licence register, for tests; otherwise the BFF database, or memory. */
@@ -334,7 +347,14 @@ export function buildServices(config: Config, options: BuildServicesOptions = {}
     options.navigation ?? Navigation.fromFile(config.navigationPath, schema);
   // Every service talks to iTop through the tenant guard: the one place
   // tenancy is enforced (platform/tenancy/scoped-client.ts).
-  const client = new TenantScopedClient(options.client ?? new ItopClient(config, options.logger), schema).asClient();
+  // Above the guard: sensitive fields are encrypted for the request's tenant
+  // on the way in and decrypted on the way out (DPP-08). Bound below, once
+  // the document store exists.
+  let fieldEncryption: FieldEncryptionService | undefined;
+  const client = encryptingClient(
+    new TenantScopedClient(options.client ?? new ItopClient(config, options.logger), schema).asClient(),
+    () => fieldEncryption,
+  );
   const objects = new ObjectsService(client, schema, config.itop.defaultComment, config.itop.timezone);
   const currentContact = new CurrentContact(client, config.itop.user);
   const defaultOrganization = new DefaultOrganization(
@@ -369,6 +389,10 @@ export function buildServices(config: Config, options: BuildServicesOptions = {}
     config.itop.timezone,
   );
   const documents = options.documents ?? (stores?.pool ? new MySqlDocStore(stores.pool) : new MemoryDocStore());
+  const product = config.product ?? DEFAULT_PRODUCT;
+  const featureFlags = new FeatureFlags(documents, product.featureFlags);
+  const keyProvider = options.fieldKeyProvider ?? keyProviderFromConfig(product.fieldEncryption);
+  fieldEncryption = new FieldEncryptionService(schema, documents, keyProvider ? new FieldCipher(keyProvider, documents) : undefined);
   const changeRisk = new ChangeRiskService(client, documents);
   changes.addGateCheck((id, type, gate) => changeRisk.check(id, type, gate));
   // Every action on a change, from any screen, meets the plan, risk and CAB rules.
@@ -537,6 +561,9 @@ export function buildServices(config: Config, options: BuildServicesOptions = {}
     subjectRequests: new SubjectRequestService(client, bffRecords, sessions, mfaStore),
     customerExport: new CustomerExportService(client, bffRecords),
     contractEnd: new ContractEndService(client, bffRecords),
+    documents,
+    featureFlags,
+    fieldEncryption,
   };
   wireUsage(services, options);
   return services;
