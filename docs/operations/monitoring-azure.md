@@ -19,6 +19,7 @@ one alert (the VM's availability).
 | **BKP-06** daily report | Lambda reading S3 | an **Azure Function** (consumption plan) or a **Logic App** listing the `daily` container and the vault's jobs, emailing the action group's addresses | < USD 1 |
 | **OPS-02** synthetic checks | Lambda every 5 min | **Application Insights standard availability test** (page, every 5 min, from 2–3 regions; the sign-in flow needs a small Function like the Lambda, sharing `deploy/aws/ops-checks/checks.mjs`) | ≈ USD 5–8 (standard tests are billed per run) |
 | **OPS-07** certificates | ACM `DaysToExpiry` alarms (with a domain) | Front Door **managed certificates renew themselves**; with a custom domain on Front Door, a Key Vault certificate needs a Key Vault *near expiry* event → action group | ≈ free |
+| **HA-10** internal SLOs | `arcus-slo` job → `Arcus/SLO`, dashboard + two burn alarms (`slo.tf`) | the same job → custom metrics; an Azure Monitor **workbook** for the dashboard; two metric alerts | ≈ USD 2–3 |
 
 Total roughly **USD 7–12 a month**. The server scripts in
 `deploy/aws/server/monitoring/` are written so the readings are separate

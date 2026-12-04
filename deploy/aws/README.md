@@ -141,6 +141,8 @@ when one arrives: [`docs/operations/incident-process.md`](../../docs/operations/
 | `synthetic-createticket` | (with `synthetic_create_ticket`) the hourly create-and-withdraw ticket failed | OPS-02 |
 | `certificate-30-days`, `certificate-7-days` | (with `certificate_arn`) the custom domain's certificate expires within 30 / 7 days | OPS-07 |
 | `server-status` (always on, `server.tf`) | the server fails EC2's status checks | |
+| `slo-availability-burn` | availability (server probe) below 93 % over an hour: the month's SLO budget burning fast | HA-10 |
+| `slo-latency-burn` | under 80 % of API requests within 1 s for 30 minutes | HA-10 |
 
 Plus a **daily backup report** email at 07:00 UAE (Lambda
 `arcus-servicedesk-ops-checks`): the newest backup in S3 with its three
@@ -151,7 +153,10 @@ firing. Its subject ends in `OK` or `PROBLEM`.
 connections from `arcus-metrics` on the server, every minute; backup age and
 failures from `arcus-backup-check`, every hour (both in
 `deploy/aws/server/monitoring/`, installed by the deploy while monitoring is
-on: `/etc/cron.d/arcus-monitoring`). The synthetic checks run in the Lambda,
+on: `/etc/cron.d/arcus-monitoring`). The internal SLO readings (HA-10) from
+`arcus-slo`, every minute, into `Arcus/SLO`, shown on the dashboard
+`arcus-servicedesk-slo` (`terraform/slo.tf`, [`docs/operations/slo.md`](../../docs/operations/slo.md)).
+The synthetic checks run in the Lambda,
 from outside, every 5 minutes; its log (`/aws/lambda/arcus-servicedesk-ops-checks`)
 says what failed.
 
@@ -164,7 +169,18 @@ alarms in case it does not. Also watch: the SSO client secret's expiry date
 
 **Cost:** about USD 5 a month (CloudWatch: about 10 custom metrics, up to 17
 alarms, the server's metric calls; the Lambda and its logs stay under
-USD 1).
+USD 1), plus about USD 6 for the SLO readings (8 more custom metrics, two
+alarms) and USD 3 for the SLO dashboard beyond the account's first three.
+
+**Operator tools** (installed on the PATH by every deploy, whatever
+`monitoring_enabled` says): `arcus-diag` (diagnostic bundle, masked —
+[`docs/operations/diagnostic-bundle.md`](../../docs/operations/diagnostic-bundle.md)),
+`arcus-capacity-report` (monthly review —
+[`capacity-review.md`](../../docs/operations/capacity-review.md)) and
+`arcus-status` (the customer status page's file —
+[`status-page.md`](../../docs/operations/status-page.md)). SIEM export of
+security events: [`siem-export.md`](../../docs/operations/siem-export.md),
+off by default.
 
 ### Turning it on
 

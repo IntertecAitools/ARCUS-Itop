@@ -45,6 +45,10 @@ PREV_REL=$ROOT/releases/$PREV_APP
 export ARCUS_REGISTRY=$IMAGE_BASE
 export ARCUS_ENV_FILE=$SHARED/prod.env
 export ITOP_ENV_FILE=$SHARED/itop.env
+# The status page's incidents file (OPS-06) and the SIEM export's files
+# (SEC-16: SIEM_TENANTS_FILE, SIEM_TLS_CA_FILE), kept across releases.
+export STATUS_DIR=$ROOT/status SIEM_DIR=$SHARED/siem
+mkdir -p "$STATUS_DIR" "$SIEM_DIR"
 
 # docker compose for a release folder, with that release's image tags.
 dc() {
@@ -177,11 +181,17 @@ docker image prune -af --filter "until=168h" >/dev/null || true
 # alarms). A problem here never fails a deploy that is already live.
 PROJECT=$(echo "$PARAM_PATH" | cut -d/ -f2)
 if [ "$MONITORING" = on ]; then
-  bash "$REL/deploy/aws/server/monitoring/install.sh" on "$REGION" "$PROJECT" "$BACKUP_BUCKET" ||
+  bash "$REL/deploy/aws/server/monitoring/install.sh" on "$REGION" "$PROJECT" "$BACKUP_BUCKET" "${WEB_PORT:-8088}" ||
     log "WARNING: could not turn the monitoring jobs on"
 else
   bash "$REL/deploy/aws/server/monitoring/install.sh" off || true
 fi
+
+# Operator tools on the PATH, pointing at this release (docs/operations/):
+# arcus-diag (OPS-10), arcus-capacity-report (OPS-08), arcus-status (OPS-06).
+ln -sfn "$REL/ops/diag/arcus-diag.sh" /usr/local/bin/arcus-diag || true
+ln -sfn "$REL/ops/capacity/arcus-capacity-report.sh" /usr/local/bin/arcus-capacity-report || true
+ln -sfn "$REL/ops/status/status.sh" /usr/local/bin/arcus-status || true
 
 dc "$REL" "$APP_TAG" "$ITOP_TAG" ps --format "table {{.Service}}\t{{.Status}}"
 log "DONE: $APP_TAG is live"
