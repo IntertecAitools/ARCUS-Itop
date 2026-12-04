@@ -50,6 +50,16 @@ describe("field encryption (DPP-08): the cipher", () => {
     await assert.rejects(cipher.decrypt(token.replace("acme.d1", "globex.d1")));
   });
 
+  it("refuses a value whose authentication tag was cut short", async () => {
+    const cipher = new FieldCipher(kek(), new MemoryDocStore());
+    const token = await cipher.encrypt("acme", "secret");
+    const [head, b64] = [token.slice(0, token.lastIndexOf(":") + 1), token.slice(token.lastIndexOf(":") + 1)];
+    const raw = Buffer.from(b64, "base64url");
+    // Drop 12 of the 16 tag bytes: a 4-byte tag must not be accepted.
+    await assert.rejects(cipher.decrypt(head + raw.subarray(0, raw.length - 12).toString("base64url")));
+    await assert.rejects(cipher.decrypt(head + Buffer.alloc(4).toString("base64url")), /damaged/);
+  });
+
   it("rotation: new values use the new key, old ones still open", async () => {
     const cipher = new FieldCipher(kek(), new MemoryDocStore());
     const old = await cipher.encrypt("acme", "one");

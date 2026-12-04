@@ -3,6 +3,9 @@ import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import type { FieldEncryptionKeyConfig } from "../../config/product-env.js";
 import type { DocStore } from "../../shared/doc-store.js";
 
+/** GCM authentication tag: always the full 16 bytes, fixed on both sides so a shortened tag is refused. */
+const TAG_BYTES = 16;
+
 /**
  * Envelope encryption for sensitive fields (DPP-08).
  *
@@ -47,7 +50,7 @@ export class LocalKeyProvider implements KeyProvider {
 
   async wrap(dek: Buffer, scope: string): Promise<string> {
     const iv = randomBytes(12);
-    const cipher = createCipheriv("aes-256-gcm", this.kek, iv);
+    const cipher = createCipheriv("aes-256-gcm", this.kek, iv, { authTagLength: TAG_BYTES });
     cipher.setAAD(Buffer.from(`dek:${scope}`));
     const body = Buffer.concat([cipher.update(dek), cipher.final(), cipher.getAuthTag()]);
     return `${iv.toString("base64url")}.${body.toString("base64url")}`;
@@ -59,10 +62,11 @@ export class LocalKeyProvider implements KeyProvider {
     const [iv, body] = wrapped.split(".");
     if (!iv || !body) throw new Error("A wrapped data key is damaged.");
     const raw = Buffer.from(body, "base64url");
-    const decipher = createDecipheriv("aes-256-gcm", kek, Buffer.from(iv, "base64url"));
+    if (raw.length <= TAG_BYTES) throw new Error("A wrapped data key is damaged.");
+    const decipher = createDecipheriv("aes-256-gcm", kek, Buffer.from(iv, "base64url"), { authTagLength: TAG_BYTES });
     decipher.setAAD(Buffer.from(`dek:${scope}`));
-    decipher.setAuthTag(raw.subarray(raw.length - 16));
-    return Buffer.concat([decipher.update(raw.subarray(0, raw.length - 16)), decipher.final()]);
+    decipher.setAuthTag(raw.subarray(raw.length - TAG_BYTES));
+    return Buffer.concat([decipher.update(raw.subarray(0, raw.length - TAG_BYTES)), decipher.final()]);
   }
 }
 
@@ -196,7 +200,7 @@ export class FieldCipher {
     const id = ring.keys.at(-1)?.id ?? (await this.rotate(tenantId));
     const key = await this.dek(scope, id);
     const iv = randomBytes(12);
-    const cipher = createCipheriv("aes-256-gcm", key, iv);
+    const cipher = createCipheriv("aes-256-gcm", key, iv, { authTagLength: TAG_BYTES });
     cipher.setAAD(Buffer.from(`${scope}.${id}`));
     const body = Buffer.concat([cipher.update(plain, "utf8"), cipher.final(), cipher.getAuthTag()]);
     return `${TOKEN_PREFIX}${scope}.${id}:${iv.toString("base64url")}:${body.toString("base64url")}`;
@@ -210,10 +214,11 @@ export class FieldCipher {
     const [, scope, id, iv, b64] = m as unknown as [string, string, string, string, string];
     const key = await this.dek(scope, id);
     const raw = Buffer.from(b64, "base64url");
-    const decipher = createDecipheriv("aes-256-gcm", key, Buffer.from(iv, "base64url"));
+    if (raw.length < TAG_BYTES) throw new Error("An encrypted value is damaged.");
+    const decipher = createDecipheriv("aes-256-gcm", key, Buffer.from(iv, "base64url"), { authTagLength: TAG_BYTES });
     decipher.setAAD(Buffer.from(`${scope}.${id}`));
-    decipher.setAuthTag(raw.subarray(raw.length - 16));
-    return Buffer.concat([decipher.update(raw.subarray(0, raw.length - 16)), decipher.final()]).toString("utf8");
+    decipher.setAuthTag(raw.subarray(raw.length - TAG_BYTES));
+    return Buffer.concat([decipher.update(raw.subarray(0, raw.length - TAG_BYTES)), decipher.final()]).toString("utf8");
   }
 
   /** The scope (tenant, "_" for none) a token was written for. */
