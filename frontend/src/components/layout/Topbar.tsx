@@ -8,6 +8,7 @@ import { useUiStore } from '@/stores/ui.store';
 import { useSessionStore } from '@/stores/session.store';
 import { ChangePasswordDialog, LanguagePicker, useSignOut } from '@/features/auth';
 import { NotificationBell } from '@/features/inbox';
+import { useHelpToggle } from '@/features/help';
 import { isModuleRegistered } from '@/config/modules';
 
 function ThemeToggle() {
@@ -88,7 +89,7 @@ function UserMenu() {
   if (!user) return null;
 
   return (
-    <div className="relative" ref={ref}>
+    <div className="relative" ref={ref} data-tour="user-menu">
       <button
         ref={buttonRef}
         type="button"
@@ -163,6 +164,7 @@ export function Topbar() {
   const setCommandPaletteOpen = useUiStore((s) => s.setCommandPaletteOpen);
   const mobileNavOpen = useUiStore((s) => s.mobileNavOpen);
   const setMobileNavOpen = useUiStore((s) => s.setMobileNavOpen);
+  const help = useHelpToggle();
 
   // Ctrl/⌘-K opens search from anywhere — the hint chip in the field is the
   // discoverability half of this; the handler is the other half.
@@ -200,6 +202,7 @@ export function Topbar() {
       <button
         type="button"
         onClick={() => setCommandPaletteOpen(true)}
+        data-tour="search"
         className={cn(
           'flex h-9 w-full min-w-0 max-w-3xl items-center gap-2.5 rounded-control border border-line bg-surface-sunken px-3',
           'text-start transition-colors duration-150 hover:border-line-strong hover:bg-surface-hover',
@@ -224,7 +227,15 @@ export function Topbar() {
             r.type === 'Incident' && isModuleRegistered('/incidents') ? `/incidents/${r.id}` : `/records/${r.type}/${r.id}`
           }
         />
-        <IconButton label={t('shell.help')} icon={<CircleHelp className="size-[18px]" />} className="max-sm:hidden" />
+        {help.enabled ? (
+          <IconButton
+            label={t('shell.help')}
+            icon={<CircleHelp className="size-[18px]" />}
+            className="max-sm:hidden"
+            onClick={help.open}
+            data-tour="help"
+          />
+        ) : null}
         <div className="mx-1 h-6 w-px bg-line max-sm:hidden" aria-hidden />
         <UserMenu />
       </div>

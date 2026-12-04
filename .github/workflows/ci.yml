@@ -246,6 +246,8 @@ jobs:
         run: bash deploy/aws/server/monitoring/test.sh
       - name: Ops-checks Lambda (synthetic checks, backup report)
         run: node --test deploy/aws/ops-checks/*.test.mjs
+      - name: Release gate (PAT-12) and its register
+        run: node --test deploy/release/*.test.mjs
       - name: PHP syntax
         run: php -l docker/itop-prod/configure.php
       - uses: hashicorp/setup-terraform@v3
