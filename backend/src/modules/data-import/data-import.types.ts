@@ -3,12 +3,34 @@
  * frontend/src/features/data-import/types.ts -- keep the two identical.
  */
 
+/**
+ * What an import loads: records (people, organisations, CIs: matched on keys,
+ * created or updated), knowledge articles (FAQs and known errors, matched on
+ * their title), or historical tickets (closed and resolved tickets from a
+ * previous tool, created once each and skipped when already imported).
+ */
+export type ImportKind = "records" | "knowledge" | "historical_tickets";
+
+/** A column an import takes that is not a field of the class. */
+export interface ImportExtraField {
+  code: string;
+  label: string;
+  required: boolean;
+}
+
 /** A class the import wizard loads, with the keys it matches on by default. */
 export interface ImportClass {
   name: string;
   label: string;
+  kind: ImportKind;
   /** Column targets that identify an existing record, e.g. ["email"] or ["name", "org_id->name"]. */
   defaultKeys: string[];
+  /** The headings of a template file to fill in. */
+  template: string[];
+  /** Columns that are not fields of the class (historical tickets: `legacy_ref`). */
+  extraFields?: ImportExtraField[];
+  /** When set, the only fields a column may fill (codes, without `->lookup`). */
+  allowedFields?: string[];
 }
 
 /** A spreadsheet or CSV read into rows of text. */
@@ -102,10 +124,43 @@ export interface ImportReport {
   finishedAt: string;
   by: string;
   summary: ImportReportSummary;
+  /** Rows the file had. */
+  total?: number;
+  /** Write batches the rows were run in, and their size. */
+  batches?: number;
+  batchSize?: number;
+  /**
+   * A large import keeps no per-field changes for the rows it created (the
+   * file has them); every row still has its line, outcome, id and errors.
+   */
+  compact?: boolean;
   rows: ReportRow[];
 }
 
 export type ImportReportListItem = Omit<ImportReport, "rows">;
+
+export type ImportJobStatus = "planning" | "writing" | "done" | "failed";
+
+/** An import running in the background: its progress, then its report. */
+export interface ImportJob {
+  id: string;
+  className: string;
+  fileName: string;
+  status: ImportJobStatus;
+  startedAt: string;
+  /** Rows in the file. */
+  total: number;
+  /** Rows written (or skipped) so far. */
+  processed: number;
+  /** Batches finished, of how many. */
+  batchesDone: number;
+  batches: number;
+  summary?: ImportReportSummary;
+  /** Set when done: GET /reports/:id has every row. */
+  reportId?: string;
+  /** Set when failed. */
+  error?: string;
+}
 
 // ---------------------------------------------------------------------------
 // Sync sources: iTop's Data Synchro (SynchroDataSource)

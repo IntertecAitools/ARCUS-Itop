@@ -3,6 +3,8 @@ export { DataImportPage } from './pages/DataImportPage';
 export { SyncSourcesPage, SyncSourcePage } from './pages/SyncSourcesPage';
 export type {
   ImportClass,
+  ImportJob,
+  ImportKind,
   ImportPlan,
   ImportReport,
   ImportRequest,

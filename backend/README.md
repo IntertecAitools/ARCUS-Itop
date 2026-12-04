@@ -1720,23 +1720,49 @@ The screens are **Data import** and **Sync sources** in the Administration
 menu. Admins never need iTop's CSV import or Synchro screens.
 
 **Import wizard** (Person, Organization, Team, Location, Server, PC,
-NetworkDevice, ApplicationSolution, the software instances and Software):
+NetworkDevice, ApplicationSolution, the software instances and Software;
+knowledge articles: FAQ and KnownError; historical tickets: UserRequest and
+Incident). `GET /classes` gives each class's `kind` (`records`, `knowledge`,
+`historical_tickets`) and the `template` columns the screen offers as a CSV:
 
 | Route | Does |
 | ----- | ---- |
 | `POST /read` | `{ fileName, content: base64 }` → headings and rows. CSV (separator guessed, BOM dropped) or `.xlsx` (first sheet; dates as `YYYY-MM-DD[ HH:MM:SS]`). Read in the BFF, no library. Nothing is kept. |
 | `POST /:class/preview` | The dry run: `{ columns, rows, keys }` → per row `create` / `update` (with each field's old → new value) / `unchanged` / `error` (why). Writes nothing. |
-| `POST /:class/run` | Plans again against iTop as it is now, then writes with REST `core/create` / `core/update` (changed fields only), four at a time. One failing row never stops the others. |
+| `POST /:class/run` | Plans again against iTop as it is now, then writes with REST `core/create` / `core/update` (changed fields only) in batches of 500, four at a time. One failing row never stops the others. Within the request: for small files and scripts. |
+| `POST /:class/start`, `GET /jobs/:id` | The same run in the background (what the screen uses): `202` with a job, then its progress (`planning` / `writing`, rows processed, batches done) and, when `done`, its `reportId`. At most two run at once; jobs live in the BFF process's memory for an hour after they finish. |
 | `GET /reports`, `/reports/:id`, `/reports/:id/download` | The last 50 runs per tenant, kept in `bff_import_reports` (memory without MySQL); the download is CSV. |
 
 A column target is an attribute code, `org_id` by id, or a reference matched
 on a field of its target (`org_id->name`, `manager_id->friendlyname`,
-`manager_id->email`). References are looked up in batches of 50; a value no
+`manager_id->email`). References are looked up in batches of 100, four
+queries at a time; a value no
 record has, or several have, is that row's error. Keys default to email for
 people, name for organisations, name + organisation for the rest (name +
 system for a software instance); a key that differs only in case matches
 and is not an update. An empty cell leaves the field as it is. Most rows per
-import: 2,000 (one REST call per written row).
+import: 50,000 (one REST call per written row, so ~20-60 min for the largest
+file against a real iTop). A report of more than 5,000 rows keeps no
+per-field changes for created rows (line, outcome, id and errors stay).
+
+Knowledge articles are FAQs (matched on `title`, category by
+`category_id->name`, which must exist) and known errors (matched on `name`):
+the same records the knowledge module reads. iTop keeps no language on
+them. An imported article never went through the editorial workflow, so it
+counts as published.
+
+Historical tickets (closed and resolved user requests and incidents from a
+previous tool) are created once each, directly in their final state:
+`status` is `closed` (default) or `resolved`, with the previous tool's
+`start_date`, `resolution_date` and `close_date` (a stimulus would stamp
+today's date and could notify the caller, so none is applied; iTop takes the
+state on insert as its own CSV import does). The column `legacy_ref` (the
+previous tool's reference) is required: iTop gives the ticket its own `ref`,
+so the old one is written into the description as
+`[Imported ticket ref: <ref>]`, and a re-run finds that marker and skips the
+ticket (`unchanged`, with its id) instead of duplicating it. A private log
+entry says it was imported and that no transitions ran. Only fields a
+closed ticket has can be mapped (no SLA flags, no `ref`).
 
 Rights and tenancy: every call runs as the signed-in admin through the
 tenant guard, so iTop's profiles apply and a tenant's admin finds only their
