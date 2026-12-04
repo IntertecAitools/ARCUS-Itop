@@ -4,6 +4,22 @@ Every test run, newest last. Entries are appended automatically by `.claude/hook
 
 ## Sessions
 
+### 2026-12-04 — Readiness policy drafts (wave 1) and the portal privacy page
+
+Draft policies under `docs/policies/` (DPP-01/03/04/13/15, AI-08, CMP-09, PAT-03, LIC-16, LEG-03/05, SUP-01/07), a licence inventory script (`security/licence-inventory.mjs`), and a public `/privacy` page (privacy and cookie notice, marked draft) linked from the portal footer and the sign-in screens.
+
+| Check | Result |
+|---|---|
+| `node security/licence-inventory.mjs` | 881 components, 423 shipped; 6 flagged (engine AGPL, 5 Combodo AGPL extensions as one class, our 4 extensions, CKEditor 5 GPL, TCPDF LGPL, MySQL GPL image) |
+| Frontend vitest: legal, auth, portal | passed; 11/11 (4 new in `PrivacyPage.test.tsx`) |
+| Frontend typecheck | passed |
+| Frontend vitest, full suite | 330/331. The failure was `ProblemAnalysisPanel` "saves the analysis and raises a known error from it", which timed out under load on this machine; run alone it passed 6/6. Not touched by this change |
+| Frontend build | passed (4 min 48 s; the usual chunk-size warning) |
+
+Facts found while drafting (not fixed here, listed in `docs/policies/README.md`): SaaS data and AI processing are in AWS us-east-1; IRAOPS's AI also goes to us-east-1; CloudFront and Front Door reach the server over plain HTTP; container logs have no rotation; no scheduled image rescan.
+
+Not covered: the page was not looked at in a browser (tests only); backend tests not run (no backend change).
+
 ### 2026-11-30 — Agent search by full name; two more bugs found behind it
 
 Bug: in the Assign dialog, typing an agent's full name found nobody. The search put the whole term in one `LIKE` per attribute, and no single attribute holds "first last". Since 97eee164 (2026-11-05). Fix: `searchCondition` in `backend/src/itop/oql.ts`: every word must match at least one attribute (AND of ORs, at most 8 words, each escaped as before). It is used by the team-members picker and by `buildOql`, so every picker and list search now handles several words. One word gives the same query as before.

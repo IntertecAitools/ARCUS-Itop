@@ -11,6 +11,7 @@ import { LanguagePicker, useSignOut } from '@/features/auth';
 import { NotificationBell } from '@/features/inbox';
 import { usePendingApprovalCount } from '@/features/approvals';
 import { LicenceBanners } from '@/features/licensing';
+import { PrivacyLink } from '@/features/legal';
 
 const LINKS = [
   { to: '/portal', label: 'portal.nav.home', end: true },
@@ -151,6 +152,7 @@ export function PortalLayout() {
           <span>
             {productName}
           </span>
+          <PrivacyLink />
           <span>{t('portal.signedInAs', { name: user?.name ?? '' })}</span>
         </div>
       </footer>
