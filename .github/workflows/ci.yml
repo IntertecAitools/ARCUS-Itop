@@ -35,8 +35,16 @@ jobs:
       - run: npm ci
       - name: Typecheck
         run: npm run typecheck
-      - name: Unit tests
-        run: npm test
+      # PAT-06: the unit tests with coverage; below backend/coverage-thresholds.json fails.
+      - name: Unit tests (coverage gate)
+        run: npm run test:coverage
+      - name: Upload the coverage report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-backend
+          path: backend/coverage/
+          retention-days: 30
       - name: Build
         run: npm run build
 
@@ -86,8 +94,16 @@ jobs:
       - run: npm ci
       - name: Typecheck
         run: npm run typecheck
-      - name: Unit tests
-        run: npm test
+      # PAT-06: the unit tests with coverage; below the thresholds in vite.config.ts fails.
+      - name: Unit tests (coverage gate)
+        run: npm run test:coverage
+      - name: Upload the coverage report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-frontend
+          path: frontend/coverage/
+          retention-days: 30
       - name: Build
         run: npm run build
 
@@ -148,6 +164,17 @@ jobs:
           fetch-depth: 0
       - name: Scan
         run: bash security/scan-source.sh
+      # PAT-10: the component version register; a gated component past its
+      # vendor's end-of-life (or off the line we track) fails.
+      - name: Component version register
+        if: success() || failure()
+        run: |
+          node --test security/component-register.test.mjs
+          node security/component-register.mjs --check --out security-reports/component-register
+      # SEC-04: the customer SBOM package.
+      - name: SBOM package tool
+        if: success() || failure()
+        run: bash security/package-sbom.test.sh
       - name: Upload the reports
         if: always()
         uses: actions/upload-artifact@v4
@@ -188,6 +215,9 @@ jobs:
       - name: SBOMs of the backend and the frontend
         if: success() || failure()
         run: bash security/sbom-source.sh
+      - name: Customer SBOM package (SEC-04)
+        if: success() || failure()
+        run: bash security/package-sbom.sh "ci-${GITHUB_SHA::8}"
       - name: Upload the reports and SBOMs
         if: always()
         uses: actions/upload-artifact@v4
