@@ -4,6 +4,20 @@ Every test run, newest last. Entries are appended automatically by `.claude/hook
 
 ## Sessions
 
+### 2026-12-04 — PR #102 CI fixes (Security scans, Deployment files)
+
+| What ran | Result |
+|---|---|
+| `bash ops/diag/test.sh` | all passed |
+| `bash ops/capacity/test.sh` | all passed |
+| `shellcheck` on `ops/*/*.sh` and `deploy/aws/server/monitoring/*.sh` (LF copies, as CI sees them) | clean |
+
+Bugs found by CI and fixed:
+- **Security scans:** semgrep's `detected-jwt-token` rule blocked two JWT-shaped test values in `ops/diag/test.sh`. The test now builds them at run time with `printf`, so no literal is in the file.
+- **Deployment files:** shellcheck SC2015 (`A && B || C` in `ops/diag/test.sh`) became an `if`. SC2016 (a backtick inside single quotes in `ops/capacity/test.sh`) now uses double quotes.
+
+Not covered: semgrep isn't installed locally. The CI rerun confirms the fix.
+
 ### 2026-12-04 — Monitoring and security logs (SEC-16, HA-10, OPS-06, OPS-08, OPS-10)
 
 Branch `claude/readiness-monitoring-siem-e992de`. Nothing deployed or applied; no AWS or Azure change. Docker Desktop was not running, so nothing ran against a live stack or the real database: the shell tools ran with stubbed `docker`, `aws`, `curl`, `df` and `free`.

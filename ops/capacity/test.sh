@@ -48,7 +48,7 @@ has "tenant line adds its organisations" '| Acme Group | 2 | 80 | 15 | 50 | 67 |
 has "organisation without a tenant on its own line" '| Globex (no tenant) | 1 | 20 | 5 | 50 | 60 | 100.0 | 35.0 % | 140.00 |' "$out"
 has "totals" '| **Total** | 3 | 100 | 20 | 100 | 127 | 200.0 | 100 % | 400.00 |' "$out"
 has "cost basis explained" '50 % new tickets, 25 % accounts, 25 % attachment storage.' "$out"
-has "database sizes" '- Database `itop`: 812 MB' "$out"
+has "database sizes" "- Database \`itop\`: 812 MB" "$out"
 has "disk" 'Server disk: 21G of 50G (42%)' "$out"
 has "memory" 'Server memory: 5100 MB of 7800 MB in use' "$out"
 has "reviewer sections kept" '## Findings — *to fill in*' "$out"
