@@ -4,6 +4,19 @@ Every test run, newest last. Entries are appended automatically by `.claude/hook
 
 ## Sessions
 
+### 2026-12-04 — PR #93 CI: dependency scan (dompurify)
+
+| What | Result |
+|---|---|
+| CI "Security scans" on `2f8aa164` (GitHub Actions run 47264819960) | **Failed**: dependencies — `dompurify` 3.4.17 in `frontend/package-lock.json`, CVE-2026-144292 (HIGH), fixed in 3.5.0. All other scans (secrets, IaC, semgrep) passed |
+| `npm ci --dry-run` (frontend) after the lockfile change | Lockfile valid |
+
+**Cause:** a newly published advisory, not this branch's code. `dompurify` is an
+optional dependency of `jspdf` (graph export); range `^3.3.1` allows 3.5.0.
+**Fix:** lockfile entry moved to 3.5.0 (only that entry; `npm update` also
+rewrote unrelated bundled entries, so it was edited by hand). Frontend and E2E
+are verified by CI on the new push; not run locally.
+
 ### 2026-12-04 — Security, AI and release readiness (SEC-11/21/23, DPP-11, AI-09/14/15, PAT-01/02/08)
 
 Branch `claude/readiness-sec-ai-release-2318be`, on `main` at `0c684403`. The
