@@ -4,6 +4,18 @@ Every test run, newest last. Entries are appended automatically by `.claude/hook
 
 ## Sessions
 
+### 2026-12-04 (later) — PR #98 merged with `main` after #89–#93
+
+Merged `origin/main` (JIT staff access, AI budgets, data rights, performance) into `claude/readiness-public-api-b7734b`. Conflicts only in `backend/package.json` (kept `api:openapi` and `eval:ai`) and this log (kept both sides); `app.ts`, `env.ts`, `services.ts` and `auth.routes.ts` merged cleanly. The public API's `/api/public/` exemption in the sign-in guard sits before the new staff-access checks, which apply to signed-in people only.
+
+| Check | Result |
+|---|---|
+| Backend typecheck, build | passed |
+| Backend unit tests (`npm test`) | passed, 1120/1120 |
+| `test/integrations.test.ts` | passed, 41/41 |
+
+Not covered: the same gaps as the entry below (no real engine, no live Teams tenant).
+
 ### 2026-12-04 — Public API, webhooks, Teams (FUN-17, SEC-14, FUN-09, PAT-13)
 
 Branch `claude/readiness-public-api-b7734b`. Unit and route tests only: Docker Desktop was not running, so nothing ran against a real engine, and no Microsoft tenant exists for the bot. The automatic hook did not record these runs from this worktree, so they are listed here by hand.
@@ -20,6 +32,120 @@ What the new tests cover: the OAuth token endpoint (Basic and form credentials, 
 Bugs found and fixed before the commit: the Teams handler returned un-awaited reply promises inside `try`, so a failed reply escaped as a 500 (now the whole dispatch is awaited); delivery-log keys made in the same millisecond sorted at random (a sequence number now keeps them in order).
 
 Not covered: the public API against the real engine (field validation of real creates, lifecycle actions, polymorphic CI and change reads); webhooks to a real receiver over the internet (and the production egress rules, which do not allow it yet); the Teams bot against a real Azure Bot and Teams client (single-tenant token issuer, card rendering, Action.Submit payloads); MySQL-backed stores for clients, webhooks and links (memory store only in tests).
+### 2026-12-04 — Support, implementation and sales documents (IMP-02/03/08, SUP-04/08/12, DOC-08, GTM-02/04)
+
+Branch `claude/readiness-sales-support-docs-b0e334`. Documents only, plus a new documentation site in `docs-portal/` (Docusaurus 3.10.2). No product code changed, so no unit, API or browser tests were run.
+
+| Check | Result |
+|---|---|
+| `docs-portal`: `npm run build` (English and Arabic locales, broken links fail the build) | passed, run 3 times; Arabic pages carry `lang="ar" dir="rtl"` |
+| Trial version cut (`docusaurus docs:version 0.1.0`) then build | passed: 0.1.0 served at `/`, "Next" at `/next/`, Arabic at `/ar/`; the cut was removed afterwards (pre-release product) |
+| MkDocs Material 9.8.2 build over the same guides (`--strict`) | passed, but the build prints Material's end of life (2027-05-05); not chosen |
+| Zensical 0.1.5 build | failed: refuses a docs folder outside its project root; not chosen |
+| Relative links in every new or changed Markdown file | all resolve |
+| Engine or vendor name in the new documents (`itop`, `combodo`, `oql`) | none found |
+| Package-day sums in IMP-02 (12 / 30 / 55, +8 per organisation) | checked by hand against each phase table |
+
+CI on the PR (head `9e85d8dd`): every job passed except **Security scans**: the dependency scan (Trivy) found 9 HIGH/CRITICAL in `docs-portal/package-lock.json`, all from Docusaurus's own dependencies: `serialize-javascript` 6.0.2, `tinypool` 1.1.1, `websocket-driver` 0.7.5. Fixed with npm `overrides` in `docs-portal/package.json` (7.1.4, 2.2.0, 0.8.3); after that `npm run build` passed again (both locales) and `npm start` served `/agent-guide` (200). Trivy was not run locally (not installed here); the re-run on the PR is the check.
+
+Bugs found: the docs-portal dependency vulnerabilities above. Not covered: the Arabic texts in SUP-04 and the portal home page have not been reviewed by a native speaker; competitor statements in GTM-02 are unverified by design (marked **[verify]**); the docs site is not hosted anywhere, and no CI job builds it yet.
+### 2026-12-04 (later) — PR #93 merged with `main` after #92 (performance)
+
+TEST_LOG conflict only (kept both); #92's changes to `env.ts` and
+`services.ts` merged cleanly. Backend typecheck ✅ clean; backend `npm test`
+✅ 1079/1079.
+
+### 2026-12-04 (later) — PR #93 merged with `main` after #91 (data rights)
+
+| What ran | Result |
+|---|---|
+| Merge: `app.ts`, `env.ts` (both sides added a feature), TEST_LOG | Kept both sides |
+| Backend typecheck | ✅ clean |
+| `staff-access.test.ts` + `data-rights.test.ts` | ✅ 36/36 |
+| Backend `npm test`, full | ✅ 1074/1074 |
+
+**Bug found and fixed (interaction of the two PRs):** #91's
+`POST /api/admin/retention/run` needs the unscoped platform operator, but with
+`STAFF_ACCESS=jit` the platform address allowed only `PLATFORM_ROUTE_PREFIXES`,
+so retention could not be run. Added `/api/admin/retention` (rules and counts,
+no record content); data-subject routes stay behind a grant. Test added in
+`staff-access.test.ts`; `backend/README.md` says which routes the platform
+address keeps.
+
+### 2026-12-04 (later) — Merge conflicts on PRs #90 to #93 after #89 merged
+
+| PR | Conflict | Resolution |
+|---|---|---|
+| #90 | `docs/testing/TEST_LOG.md` (both sides added entries) | Merged `main`, kept both (ff972c7d) |
+| #91 | TEST_LOG as above; `frontend/package-lock.json`: the branch had dompurify 3.5.1, `main` 3.5.0 | Kept both log entries and 3.5.1 (newer, same range; `npm ci --dry-run` valid) (c2d38a83) |
+| #92 | none: already contained `main` | — |
+| #93 | TEST_LOG | Merged `main`, kept both (c44c4642) |
+
+Only documents came in from `main` (#89), so no local test run; CI re-runs on
+each push.
+
+Then #90 merged and #91, #92 and #93 conflicted again, on TEST_LOG only:
+merged `main` again, kept both sides (#91 8cc85e3f, #92 490b6fc1, #93
+320df7ac). Every open readiness PR adds its entry at the top of `## Sessions`,
+so each merge makes the others conflict there; resolved the same way each time.
+
+### 2026-12-04 — CI on PRs #89 to #93
+
+| PR | Failure | Fix |
+|---|---|---|
+| #89 `docs/product-documentation` | No CI: conflict with `main` in `docs/testing/TEST_LOG.md` (both sides added entries) | Merged `main`, kept both entries (840d6a08); dompurify bump (a365246f) |
+| #90 `claude/readiness-policy-drafts-9cd7bb` | Security scans: `dompurify` 3.4.17, CVE-2026-144292 (HIGH) | dompurify 3.5.0 (e25b2ab8) |
+| #91 `claude/readiness-dr-backup-1c8b18` | Already fixed by its own session (7580264a); green apart from a running job | none |
+| #92 `claude/readiness-performance-bb6b91` | Security scans (same CVE); E2E cancelled at the 10-minute job limit while installing Chromium's system libraries (runner, not a test) | dompurify 3.5.0 (53f02dd2); the push re-runs E2E |
+| #93 (this branch) | Security scans (same CVE) | dompurify 3.5.0 (4256d1a9) |
+
+Fixes were made in temporary detached worktrees (`D:\Arcus_ITOPix-tmp-89/90/92`)
+and pushed to each branch; the owning sessions' folders were not touched, so
+they are behind their remote branches until pulled. `main` still has
+dompurify 3.4.17: any other branch fails the scan until one of these merges.
+Results: CI on the new pushes (see the PRs).
+
+### 2026-12-04 — PR #93 CI: dependency scan (dompurify)
+
+| What | Result |
+|---|---|
+| CI "Security scans" on `2f8aa164` (GitHub Actions run 47264819960) | **Failed**: dependencies — `dompurify` 3.4.17 in `frontend/package-lock.json`, CVE-2026-144292 (HIGH), fixed in 3.5.0. All other scans (secrets, IaC, semgrep) passed |
+| `npm ci --dry-run` (frontend) after the lockfile change | Lockfile valid |
+
+**Cause:** a newly published advisory, not this branch's code. `dompurify` is an
+optional dependency of `jspdf` (graph export); range `^3.3.1` allows 3.5.0.
+**Fix:** lockfile entry moved to 3.5.0 (only that entry; `npm update` also
+rewrote unrelated bundled entries, so it was edited by hand). Frontend and E2E
+are verified by CI on the new push; not run locally.
+
+### 2026-12-04 — Security, AI and release readiness (SEC-11/21/23, DPP-11, AI-09/14/15, PAT-01/02/08)
+
+Branch `claude/readiness-sec-ai-release-2318be`, on `main` at `0c684403`. The
+automatic hook did not record these runs, so they are logged here by hand.
+
+| What ran | Result |
+|---|---|
+| `npm run typecheck` (backend; run as `tsc --noEmit` with a 4 GB heap: the default heap crashed on this machine) | ✅ clean |
+| `npm test` (backend), before the SEC-11 fixes | ✅ 1044 passed, 0 failed |
+| `npm test` (backend), final | ✅ 1046 passed, 0 failed |
+| `test/ai-budget.test.ts` (AI-15, new) | ✅ 9 passed |
+| `test/staff-access.test.ts` (DPP-11, new; platform-address test added after review) | ✅ 8 passed |
+| `test/eval-harness.test.ts` (AI-09, new) | ✅ 3 passed |
+| `test/auth.test.ts`, `test/sso.test.ts` (SEC-11 fixes) | ✅ 18 + all passed |
+| `npm run eval:ai` (AI-09 baseline, no model) | ✅ ran: category 68.8%, assignment 71.9% (ceiling 100%), root-cause top-1 87.5%, top-3 100%, MRR 0.938 (`backend/eval/results/2026-12-04-baseline.json`) |
+
+Bugs found and fixed (all in this branch):
+
+- **Medium:** with `STAFF_ACCESS=jit`, an operator on the platform address was unscoped and could read every customer without a grant. Found by the SEC-11 review of the new DPP-11 code before it was pushed; operators there now get only the platform routes.
+- **Low:** password change kept other sessions; SSO return path accepted control characters; `/health/upstream` leaked the engine address and socket error; `AUTH_REQUIRED=false` was accepted in production; security.txt echoed the Host header. All fixed with tests (details: `docs/security/SEC-11-asvs-api-assessment.md`).
+- Test arithmetic: one AI-budget test assumed the wrong reservation size; corrected the test.
+
+Not covered:
+
+- No live run: Docker Desktop was down (C: full), so no local stack, no `e2e:live`, and the nginx `security.txt` and HSTS changes were not served by a real container (template edited only).
+- No frontend tests run (no frontend code changed; only the nginx template and Dockerfile).
+- AI-09 Claude run (`--llm`) not run: it is billed and needs the owner's go-ahead and an API key.
+- Nothing run against production or any cloud account.
 
 ### 2026-12-03/04 — Performance readiness (PRF-01, 02, 03, 05, 12): load, soak, large history, database tuning
 

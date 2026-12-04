@@ -17,6 +17,7 @@
     "smoke": "node --import tsx scripts/smoke.ts",
     "api:check": "node scripts/api-check.mjs",
     "api:openapi": "node --import tsx scripts/openapi.ts",
+    "eval:ai": "node --import tsx eval/run.ts",
     "idp:dev": "node scripts/dev-idp.mjs",
     "e2e:sso": "node --import tsx scripts/e2e-sso.mjs",
     "approvals:setup": "node --import tsx scripts/approvals-setup.ts",
