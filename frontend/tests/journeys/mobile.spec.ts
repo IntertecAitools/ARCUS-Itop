@@ -18,7 +18,7 @@ test('mobile portal: open the menu → raise a request → find it in my request
   await page.getByRole('button', { name: 'Submit request' }).click();
   await expect(page.getByRole('heading', { name: title })).toBeVisible();
   // Nothing wider than the screen: no sideways scrolling.
-  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  const overflow = await page.evaluate<number>('document.documentElement.scrollWidth - window.innerWidth');
   expect(overflow).toBeLessThanOrEqual(1);
 });
 
@@ -33,14 +33,14 @@ test('mobile agent workspace: the drawer opens the team queue, and a ticket open
   await expect(page).not.toHaveURL(/\/$/);
   // The drawer closes after navigating, so the list has the whole screen.
   await expect(menu).toBeVisible();
-  let overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  let overflow = await page.evaluate<number>('document.documentElement.scrollWidth - window.innerWidth');
   expect(overflow).toBeLessThanOrEqual(1);
 
   await menu.click();
   await sidebar.getByRole('link', { name: 'Dashboard' }).click();
   await page.getByRole('link', { name: /^I-\d+$/ }).first().click();
   await expect(page).toHaveURL(/\/records\/|incident/i);
-  overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  overflow = await page.evaluate<number>('document.documentElement.scrollWidth - window.innerWidth');
   expect(overflow).toBeLessThanOrEqual(1);
 });
 
