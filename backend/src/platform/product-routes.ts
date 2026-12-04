@@ -4,6 +4,7 @@ import type { Services } from "../services.js";
 import { registerConfigPackageRoutes } from "./config-package/config-package.routes.js";
 import { registerEvaluationRoutes } from "./evaluations/evaluations.routes.js";
 import { registerOrderRoutes } from "./orders/orders.routes.js";
+import { registerMigrationRoutes } from "./migration/migration.routes.js";
 import { registerFeatureFlagRoutes } from "./feature-flags/feature-flags.routes.js";
 import { registerFieldEncryptionRoutes } from "./field-encryption/field-encryption.routes.js";
 
@@ -18,4 +19,5 @@ export function registerProductRoutes(app: FastifyInstance, services: Services):
   registerConfigPackageRoutes(app, services);
   registerOrderRoutes(app, services);
   registerEvaluationRoutes(app, services);
+  registerMigrationRoutes(app, services);
 }
