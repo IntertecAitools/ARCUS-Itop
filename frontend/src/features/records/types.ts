@@ -282,6 +282,8 @@ export interface Criterion {
 /** The impact-analysis graph around one record. */
 export interface RelationGraph {
   root: { class: string; id: number };
+  /** Several records the graph starts from (a change's CIs); `root` is then the first. */
+  roots?: Array<{ class: string; id: number }>;
   relation: string;
   direction: 'up' | 'down';
   depth: number;

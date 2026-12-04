@@ -214,7 +214,7 @@ jobs:
   deployment:
     name: Deployment files
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     env:
       # The example files leave secrets blank; the compose file refuses blanks.
       ITOP_PASSWORD: ci-placeholder
@@ -235,9 +235,25 @@ jobs:
           shellcheck docker/itop-prod/*.sh docker/backup/*.sh docker/mysql-init/*.sh
           # -x: the security scripts read their pinned versions from security/versions.env.
           shellcheck -x security/*.sh
+          # The AWS deploy scripts and the server's monitoring jobs.
+          shellcheck deploy/aws/server/monitoring/*.sh
+          shellcheck -S warning deploy/aws/server/*.sh deploy/aws/pipeline/*.sh
           # The backup and MySQL scripts are bind-mounted and run as they are.
-          for f in docker/itop-prod/*.sh docker/backup/*.sh docker/mysql-init/*.sh; do
+          for f in docker/itop-prod/*.sh docker/backup/*.sh docker/mysql-init/*.sh deploy/aws/server/monitoring/*.sh; do
             test -x "$f" || { echo "::error file=$f::not executable (git update-index --chmod=+x $f)"; exit 1; }
           done
+      - name: Server monitoring jobs (stubbed aws and docker)
+        run: bash deploy/aws/server/monitoring/test.sh
+      - name: Ops-checks Lambda (synthetic checks, backup report)
+        run: node --test deploy/aws/ops-checks/*.test.mjs
       - name: PHP syntax
         run: php -l docker/itop-prod/configure.php
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_wrapper: false
+      - name: Terraform (AWS) format and validate, no AWS access
+        working-directory: deploy/aws/terraform
+        run: |
+          terraform fmt -check
+          terraform init -backend=false -input=false
+          terraform validate

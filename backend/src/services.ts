@@ -26,6 +26,7 @@ import {
 } from "./modules/dispatch/index.js";
 import {
   ChangeCalendarService,
+  ChangeImpactService,
   ChangePirService,
   ChangeRiskService,
   ChangesService,
@@ -166,6 +167,8 @@ export interface Services {
   changeRisk: ChangeRiskService;
   /** Post-implementation reviews and the changes still waiting for one. */
   changePir: ChangePirService;
+  /** What a change affects: impact graph, services, customers, open incidents, clashes. */
+  changeImpact: ChangeImpactService;
   /** Article workflow and feedback on FAQs and known errors. */
   knowledge: KnowledgeService;
   /** Team dispatch: the team queue, "Take it", the assignment rules. */
@@ -347,6 +350,7 @@ export function buildServices(config: Config, options: BuildServicesOptions = {}
   objects.addTransitionGuard((className, id, stimulus, fields) =>
     changes.guardTransition(className, id, stimulus, fields),
   );
+  const changeCalendar = new ChangeCalendarService(client, documents, config.itop.timezone, (ids) => changeRisk.levels(ids));
   const knowledge = new KnowledgeService(client, documents, config.itop.timezone);
   // A FAQ or known error made on any screen starts as a draft.
   objects.addCreateListener((className, object) => knowledge.onCreate(className, object));
@@ -469,7 +473,8 @@ export function buildServices(config: Config, options: BuildServicesOptions = {}
     businessHours,
     serviceLevels: new ServiceLevelsService(client),
     changes,
-    changeCalendar: new ChangeCalendarService(client, documents, config.itop.timezone, (ids) => changeRisk.levels(ids)),
+    changeCalendar,
+    changeImpact: new ChangeImpactService(client, changeCalendar, config.itop.timezone),
     changeRisk,
     changePir: new ChangePirService(client, documents, config.itop.timezone),
     dispatch,

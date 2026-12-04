@@ -1,0 +1,9 @@
+{
+  "name": "arcus-ops-checks",
+  "private": true,
+  "type": "module",
+  "description": "Lambda: synthetic checks and the daily backup report (deploy/aws/terraform/monitoring.tf)",
+  "scripts": {
+    "test": "node --test *.test.mjs"
+  }
+}

@@ -158,10 +158,55 @@ export const incidentInfo: ClassInfo = {
   },
 };
 
+/**
+ * Normal change, enough for the record screen a change opens on (its CAB &
+ * plans and Impact tabs come from the changes mock). No lifecycle actions.
+ */
+export const normalChangeInfo: ClassInfo = {
+  name: 'NormalChange',
+  isCi: false,
+  abstract: false,
+  parent: 'ApprovedChange',
+  inherits: ['cmdbAbstractObject', 'Ticket', 'Change', 'ApprovedChange'],
+  lifecycle: {
+    attribute: 'status',
+    states: { plannedscheduled: [] },
+    stimuli: [],
+    userActions: [],
+    transitions: {},
+    flags: {},
+  },
+  presentation: {
+    columns: [{ id: 'col:0', fieldsets: [{ id: 'fieldset:baseinfo', label: 'General information', fields: ['ref', 'title', 'status', 'start_date', 'end_date', 'description'] }] }],
+    list: ['title', 'status', 'start_date'],
+    related: [],
+  },
+  labels: {
+    class: 'Normal change',
+    fields: { description: 'Description', end_date: 'Planned end', ref: 'Ref', start_date: 'Planned start', status: 'Status', title: 'Title' },
+    values: { status: { plannedscheduled: 'Planned and scheduled' } },
+    stimuli: {},
+  },
+  writable: ['description', 'title'],
+  readonly: ['ref', 'status', 'start_date', 'end_date'],
+  related: [],
+  pickers: [],
+  searchable: ['ref', 'title'],
+  fields: {
+    description: { type: 'Text', ui: 'scalar', owner: 'Ticket', required: true, hasDefault: false },
+    end_date: { type: 'DateTime', ui: 'scalar', owner: 'Change', required: false, hasDefault: false },
+    ref: { type: 'String', ui: 'scalar', owner: 'Ticket', required: false, hasDefault: false },
+    start_date: { type: 'DateTime', ui: 'scalar', owner: 'Ticket', required: false, hasDefault: false },
+    status: { type: 'Enum', ui: 'scalar', owner: 'Change', required: true, hasDefault: true, values: ['plannedscheduled'] },
+    title: { type: 'String', ui: 'scalar', owner: 'Ticket', required: true, hasDefault: false },
+  },
+};
+
 export const classInfos: Record<string, ClassInfo> = {
   Organization: organizationInfo,
   UserRequest: userRequestInfo,
   Incident: incidentInfo,
+  NormalChange: normalChangeInfo,
 };
 
 const organization = (id: number, name: string, code: string, status: string, parent?: { id: number; name: string }): RecordDto => ({
@@ -192,6 +237,21 @@ export const records: Record<string, RecordDto[]> = {
     { class: 'Person', id: 2, label: 'Ravi Kumar', fields: { id: '2', friendlyname: 'Ravi Kumar' } },
     { class: 'Person', id: 9, label: 'Pia Portal', fields: { id: '9', friendlyname: 'Pia Portal' } },
   ],
+  NormalChange: [12, 13].map((id) => ({
+    class: 'NormalChange',
+    id,
+    label: `C-0000${id} Upgrade the mail relay`,
+    fields: {
+      id: String(id),
+      friendlyname: `C-0000${id}`,
+      ref: `C-0000${id}`,
+      title: 'Upgrade the mail relay',
+      status: 'plannedscheduled',
+      start_date: '2026-11-03 00:30:00',
+      end_date: '2026-11-03 02:30:00',
+      description: 'Move the mail relay to the new release.',
+    },
+  })),
 };
 
 /** iTop's menus, as the BFF publishes them: enough for the sidebar's Modules group. */

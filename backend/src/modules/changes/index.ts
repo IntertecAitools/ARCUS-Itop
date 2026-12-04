@@ -8,6 +8,7 @@ export { ChangesService } from "./changes.service.js";
 export { ChangeCalendarService } from "./calendar.service.js";
 export { ChangeRiskService } from "./risk.service.js";
 export { ChangePirService } from "./pir.service.js";
+export { ChangeImpactService } from "./impact.service.js";
 export { MemoryPlanRuleStore, MySqlPlanRuleStore, type PlanRuleStore } from "./plan-rules.js";
 export type {
   CabDecision,
@@ -19,6 +20,7 @@ export type {
   ChangeCalendar,
   ChangeGovernance,
   ChangePir,
+  ChangeImpact,
   PirQueue,
   RiskAssessment,
   RiskModel,

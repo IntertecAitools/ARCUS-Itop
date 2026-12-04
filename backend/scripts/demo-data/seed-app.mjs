@@ -26,6 +26,9 @@ const { buildServices } = await import('/app/dist/services.js');
 const { runAs, runAsServiceAccount } = await import('/app/dist/core/request-context.js');
 
 const WORK = '/work';
+/** The tenant the data goes into: iraops by default (DEMO_TENANT for another, e.g. the sales demo). */
+const TENANT = process.env.DEMO_TENANT || 'iraops';
+const PROVIDER = process.env.DEMO_PROVIDER || 'IRAOPS';
 const DAY = 86_400_000;
 const NOW = Date.now();
 let seed = 1124;
@@ -49,14 +52,14 @@ const note = (what, key) => appendFileSync(`${WORK}/manifest.jsonl`, JSON.string
 
 const config = loadConfig();
 const services = buildServices(config);
-const tenantRow = (await services.tenantStore.list()).find((t) => t.id === 'iraops');
-if (!tenantRow) throw new Error('No tenant "iraops": run tenants set first.');
-const tenant = { id: 'iraops', name: tenantRow.name, orgIds: tenantRow.orgIds ?? tenantRow.organizations ?? [] };
+const tenantRow = (await services.tenantStore.list()).find((t) => t.id === TENANT);
+if (!tenantRow) throw new Error(`No tenant "${TENANT}": run tenants set first.`);
+const tenant = { id: TENANT, name: tenantRow.name, orgIds: tenantRow.orgIds ?? tenantRow.organizations ?? [] };
 // Lookups as the service account, inside the customer.
 const call = (op, args) => runAs(undefined, () => runAsServiceAccount(() => services.client.call(op, args)), tenant);
 const objs = (r) => Object.values(r.objects ?? {}).map((o) => ({ id: Number(o.key), ...o.fields }));
 const admin = objs(await call('core/get', { class: 'User', key: "SELECT User WHERE login = 'admin'", output_fields: 'login,contactid' }))[0];
-const caller = (name = 'IRAOPS Admin', login = 'admin') => ({
+const caller = (name = `${PROVIDER} Admin`, login = 'admin') => ({
   userId: admin.id, login, contactId: Number(admin.contactid) || 1, name, email: '', kind: 'staff', profiles: ['Administrator'], isAdmin: true,
   allowedOrgIds: [], orgId: 1, credentials: { user: config.itop.user, password: config.itop.password },
 });
@@ -91,7 +94,7 @@ await step('assignment rules', () => as(async () => {
     serviceId: String(id(`service:${svc}`)), serviceSubcategoryId: sub(svc, sb), teamId: team(t),
   }));
   await services.dispatch.saveRules({ rules, notifyTeam: false });
-  note('assignment-rules', 'iraops');
+  note('assignment-rules', TENANT);
   return `${rules.length} rules`;
 }));
 
@@ -154,7 +157,7 @@ await step('request forms', () => as(async () => {
 // --- Auto-close ------------------------------------------------------------------
 await step('auto-close', () => as(async () => {
   await services.autoClose.save({ enabled: true, days: 5, requests: true, incidents: true, remind: false, remindDaysBefore: 2 });
-  note('auto-close', 'iraops');
+  note('auto-close', TENANT);
 }));
 
 // --- Change blackouts -------------------------------------------------------------
@@ -221,7 +224,7 @@ await step('knowledge feedback', async () => {
 // --- Time logged (dated history) and drafts --------------------------------------------
 const pool = mysql.createPool({ host: process.env.SESSION_DB_HOST || "db", port: Number(process.env.SESSION_DB_PORT || 3306), user: process.env.SESSION_DB_USER, password: process.env.SESSION_DB_PASSWORD, database: process.env.SESSION_DB_NAME, connectionLimit: 2 });
 await step('time logged', async () => {
-  const [[{ n: existing }]] = await pool.query("SELECT COUNT(*) AS n FROM bff_worklogs WHERE tenant = 'iraops'");
+  const [[{ n: existing }]] = await pool.query('SELECT COUNT(*) AS n FROM bff_worklogs WHERE tenant = ?', [TENANT]);
   if (existing > 0) return `${existing} already`;
   const users = new Map(objs(await call('core/get', { class: 'User', key: 'SELECT UserLocal', output_fields: 'contactid' })).map((u) => [Number(u.contactid), u.id]));
   const rows = [];
@@ -241,13 +244,13 @@ await step('time logged', async () => {
     }
   }
   for (let i = 0; i < rows.length; i += 500) {
-    await pool.query('INSERT INTO bff_worklogs (tenant, class, ticket_id, ticket_ref, org_id, user_id, contact_id, agent_name, minutes, note, work_date, created_at) VALUES ' + rows.slice(i, i + 500).map(() => "('iraops',?,?,?,?,?,?,?,?,?,?,?)").join(','), rows.slice(i, i + 500).flat());
+    await pool.query('INSERT INTO bff_worklogs (tenant, class, ticket_id, ticket_ref, org_id, user_id, contact_id, agent_name, minutes, note, work_date, created_at) VALUES ' + rows.slice(i, i + 500).map(() => '(?,?,?,?,?,?,?,?,?,?,?,?)').join(','), rows.slice(i, i + 500).flatMap((r) => [TENANT, ...r]));
   }
-  note('worklogs', 'iraops');
+  note('worklogs', TENANT);
   return `${rows.length} entries`;
 });
 await step('drafts', async () => {
-  const [[{ n: existing }]] = await pool.query("SELECT COUNT(*) AS n FROM bff_drafts WHERE tenant = 'iraops'");
+  const [[{ n: existing }]] = await pool.query('SELECT COUNT(*) AS n FROM bff_drafts WHERE tenant = ?', [TENANT]);
   if (existing > 0) return `${existing} already`;
   const drafts = [
     ['incident', 'Intermittent Wi-Fi drops on the 3rd floor - Wadi Crest', { title: 'Intermittent Wi-Fi drops on the 3rd floor', description: 'Users report drops every 10-15 minutes, waiting for the heat map from NOC.' }],
@@ -257,9 +260,9 @@ await step('drafts', async () => {
   ];
   for (const [kind, title, data] of drafts) {
     const at = sqlDate(NOW - (1 + rnd() * 5) * DAY);
-    await pool.query('INSERT INTO bff_drafts (id, tenant, user_id, kind, title, data, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)', [randomBytes(12).toString('hex'), 'iraops', admin.id, kind, title, JSON.stringify(data), at, at]);
+    await pool.query('INSERT INTO bff_drafts (id, tenant, user_id, kind, title, data, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)', [randomBytes(12).toString('hex'), TENANT, admin.id, kind, title, JSON.stringify(data), at, at]);
   }
-  note('drafts', 'iraops');
+  note('drafts', TENANT);
   return `${drafts.length} drafts`;
 });
 
