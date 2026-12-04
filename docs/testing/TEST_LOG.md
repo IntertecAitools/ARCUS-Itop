@@ -4,6 +4,23 @@ Every test run, newest last. Entries are appended automatically by `.claude/hook
 
 ## Sessions
 
+### 2026-12-04 — Support, implementation and sales documents (IMP-02/03/08, SUP-04/08/12, DOC-08, GTM-02/04)
+
+Branch `claude/readiness-sales-support-docs-b0e334`. Documents only, plus a new documentation site in `docs-portal/` (Docusaurus 3.10.2). No product code changed, so no unit, API or browser tests were run.
+
+| Check | Result |
+|---|---|
+| `docs-portal`: `npm run build` (English and Arabic locales, broken links fail the build) | passed, run 3 times; Arabic pages carry `lang="ar" dir="rtl"` |
+| Trial version cut (`docusaurus docs:version 0.1.0`) then build | passed: 0.1.0 served at `/`, "Next" at `/next/`, Arabic at `/ar/`; the cut was removed afterwards (pre-release product) |
+| MkDocs Material 9.8.2 build over the same guides (`--strict`) | passed, but the build prints Material's end of life (2027-05-05); not chosen |
+| Zensical 0.1.5 build | failed: refuses a docs folder outside its project root; not chosen |
+| Relative links in every new or changed Markdown file | all resolve |
+| Engine or vendor name in the new documents (`itop`, `combodo`, `oql`) | none found |
+| Package-day sums in IMP-02 (12 / 30 / 55, +8 per organisation) | checked by hand against each phase table |
+
+CI on the PR (head `9e85d8dd`): every job passed except **Security scans**: the dependency scan (Trivy) found 9 HIGH/CRITICAL in `docs-portal/package-lock.json`, all from Docusaurus's own dependencies: `serialize-javascript` 6.0.2, `tinypool` 1.1.1, `websocket-driver` 0.7.5. Fixed with npm `overrides` in `docs-portal/package.json` (7.1.4, 2.2.0, 0.8.3); after that `npm run build` passed again (both locales) and `npm start` served `/agent-guide` (200). Trivy was not run locally (not installed here); the re-run on the PR is the check.
+
+Bugs found: the docs-portal dependency vulnerabilities above. Not covered: the Arabic texts in SUP-04 and the portal home page have not been reviewed by a native speaker; competitor statements in GTM-02 are unverified by design (marked **[verify]**); the docs site is not hosted anywhere, and no CI job builds it yet.
 ### 2026-12-04 (later) — PR #93 merged with `main` after #92 (performance)
 
 TEST_LOG conflict only (kept both); #92's changes to `env.ts` and
