@@ -10,6 +10,7 @@ import { inboxHandlers } from './inbox';
 import { mailIntakeHandlers } from './mail-intake';
 import { incidentHandlers } from './incidents';
 import { knowledgeHandlers } from './knowledge';
+import { contentLanguageHandlers } from './content-language';
 import { licensingHandlers } from './licensing';
 import { licenceDeskHandlers } from './licence-desk';
 import { notificationHandlers } from './notifications';
@@ -17,10 +18,11 @@ import { portalHandlers } from './portal';
 import { problemHandlers } from './problems';
 import { recordHandlers } from './records';
 import { requestFormHandlers } from './request-forms';
+import { reportScheduleHandlers } from './report-schedules';
 import { businessHoursHandlers, slaHandlers } from './sla';
 import { serviceLevelHandlers } from './service-levels';
 import { tenantAdminHandlers } from './tenant-admin';
 import { statusHandlers } from './status';
 
 /** Every mock handler in the app. Append a module's handlers as it lands. */
-export const handlers = [...approvalHandlers, ...authHandlers, ...autoCloseHandlers, ...changeHandlers, ...dashboardHandlers, ...dataImportHandlers, ...dispatchHandlers, ...inboxHandlers, ...incidentHandlers, ...knowledgeHandlers, ...licensingHandlers, ...licenceDeskHandlers, ...mailIntakeHandlers, ...notificationHandlers, ...portalHandlers, ...problemHandlers, ...recordHandlers, ...requestFormHandlers, ...slaHandlers, ...businessHoursHandlers, ...serviceLevelHandlers, ...ticketHandlingHandlers, ...tenantAdminHandlers, ...statusHandlers];
+export const handlers = [...approvalHandlers, ...authHandlers, ...autoCloseHandlers, ...changeHandlers, ...dashboardHandlers, ...dataImportHandlers, ...dispatchHandlers, ...inboxHandlers, ...incidentHandlers, ...knowledgeHandlers, ...contentLanguageHandlers, ...licensingHandlers, ...licenceDeskHandlers, ...mailIntakeHandlers, ...notificationHandlers, ...portalHandlers, ...problemHandlers, ...recordHandlers, ...requestFormHandlers, ...reportScheduleHandlers, ...slaHandlers, ...businessHoursHandlers, ...serviceLevelHandlers, ...ticketHandlingHandlers, ...tenantAdminHandlers, ...statusHandlers];

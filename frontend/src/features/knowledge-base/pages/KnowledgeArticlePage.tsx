@@ -6,6 +6,7 @@ import { Badge, Button, buttonClasses, Card, CardBody, CardHeader, Input, Skelet
 import { dateTimeText } from '@/lib/utils';
 import { useArticle, useArticleAction, useRateArticle } from '../api/useKnowledge';
 import { ArticleFeedback } from '../components/ArticleFeedback';
+import { ArabicVersionCard } from '../components/ArabicVersionCard';
 import { ACTION_LABEL, htmlToText, KIND_LABEL, STATE_LABEL, STATE_TONE } from '../lib/labels';
 import type { ArticleAction, ArticleDetail, ArticleKind } from '../types';
 
@@ -77,6 +78,7 @@ export function KnowledgeArticlePage() {
               )}
             </CardBody>
           </Card>
+          <ArabicVersionCard recordClass={data.recordClass} id={data.id} />
           {data.state === 'published' ? <StaffFeedback article={data} /> : null}
           <FeedbackList article={data} />
         </div>
