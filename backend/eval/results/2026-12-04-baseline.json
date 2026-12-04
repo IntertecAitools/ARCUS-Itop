@@ -1,0 +1,187 @@
+{
+  "ranAt": "2026-12-04T03:47:23.320Z",
+  "datasets": [
+    "tickets-v1",
+    "rca-v1"
+  ],
+  "mode": "baseline",
+  "baseline": {
+    "categorisation": {
+      "n": 32,
+      "categoryAccuracy": 0.6875,
+      "assignmentAccuracy": 0.71875,
+      "assignmentWithGoldCategory": 1,
+      "unanswered": 2,
+      "perLabel": {
+        "email": {
+          "n": 5,
+          "correct": 1
+        },
+        "vpn": {
+          "n": 3,
+          "correct": 2
+        },
+        "wifi": {
+          "n": 3,
+          "correct": 3
+        },
+        "printer": {
+          "n": 3,
+          "correct": 3
+        },
+        "laptop": {
+          "n": 3,
+          "correct": 2
+        },
+        "erp": {
+          "n": 3,
+          "correct": 2
+        },
+        "access": {
+          "n": 3,
+          "correct": 2
+        },
+        "password": {
+          "n": 3,
+          "correct": 3
+        },
+        "software": {
+          "n": 3,
+          "correct": 3
+        },
+        "new-starter": {
+          "n": 3,
+          "correct": 1
+        }
+      },
+      "errors": [
+        {
+          "title": "Outlook not syncing new emails",
+          "gold": "email",
+          "predicted": "new-starter",
+          "goldTeam": "collab-team",
+          "team": "iam-team"
+        },
+        {
+          "title": "Mail bounces back from a customer domain",
+          "gold": "email",
+          "predicted": "",
+          "goldTeam": "collab-team",
+          "team": ""
+        },
+        {
+          "title": "Out of office reply not working",
+          "gold": "email",
+          "predicted": "wifi",
+          "goldTeam": "collab-team",
+          "team": "network-team"
+        },
+        {
+          "title": "GlobalProtect stuck on connecting",
+          "gold": "vpn",
+          "predicted": "email",
+          "goldTeam": "network-team",
+          "team": "collab-team"
+        },
+        {
+          "title": "My laptop is very slow since the update",
+          "gold": "laptop",
+          "predicted": "wifi",
+          "goldTeam": "desktop-team",
+          "team": "network-team"
+        },
+        {
+          "title": "Vendor master data cannot be saved",
+          "gold": "erp",
+          "predicted": "",
+          "goldTeam": "apps-team",
+          "team": ""
+        },
+        {
+          "title": "Need permission to view the Power BI sales dashboard",
+          "gold": "access",
+          "predicted": "software",
+          "goldTeam": "iam-team",
+          "team": "desktop-team"
+        },
+        {
+          "title": "Onboard an intern: account and laptop",
+          "gold": "new-starter",
+          "predicted": "laptop",
+          "goldTeam": "iam-team",
+          "team": "desktop-team"
+        },
+        {
+          "title": "Contractor starting tomorrow needs access",
+          "gold": "new-starter",
+          "predicted": "access",
+          "goldTeam": "iam-team",
+          "team": "iam-team"
+        },
+        {
+          "title": "Teams calls drop audio",
+          "gold": "email",
+          "predicted": "wifi",
+          "goldTeam": "collab-team",
+          "team": "network-team"
+        }
+      ]
+    },
+    "rcaRanking": {
+      "n": 8,
+      "top1": 0.875,
+      "top3": 1,
+      "mrr": 0.9375,
+      "rows": [
+        {
+          "id": "db-patch",
+          "gold": "C-2001",
+          "top": "C-2001",
+          "rank": 1
+        },
+        {
+          "id": "known-error-san",
+          "gold": "KE: FS-01 cache full",
+          "top": "KE: FS-01 cache full",
+          "rank": 1
+        },
+        {
+          "id": "running-change",
+          "gold": "C-2011",
+          "top": "C-2011",
+          "rank": 1
+        },
+        {
+          "id": "shared-ci-no-change",
+          "gold": "SRV-APP-07",
+          "top": "SRV-APP-07",
+          "rank": 1
+        },
+        {
+          "id": "upstream-change",
+          "gold": "C-2021",
+          "top": "C-2021",
+          "rank": 1
+        },
+        {
+          "id": "recurring-problem",
+          "gold": "P-000050",
+          "top": "MAIL-GW-01",
+          "rank": 2
+        },
+        {
+          "id": "linked-change",
+          "gold": "C-2041",
+          "top": "C-2041",
+          "rank": 1
+        },
+        {
+          "id": "decoy-timing",
+          "gold": "KE: LB-01 health check misconfigured",
+          "top": "KE: LB-01 health check misconfigured",
+          "rank": 1
+        }
+      ]
+    }
+  }
+}
