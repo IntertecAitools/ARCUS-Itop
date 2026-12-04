@@ -1,0 +1,208 @@
+# INS-01, INS-04, INS-05: install the Helm chart on a real (kind) cluster, in
+# both profiles, from images built from this commit:
+#   single-node   the chart's defaults: bundled MySQL, one engine (evaluation,
+#                 non-production)
+#   ha            values-ha.yaml: 3 web and 3 BFF pods, 2 engine pods on one
+#                 shared (ReadWriteMany) volume, an external MySQL 8.4 created
+#                 the way docs/deployment/kubernetes.md tells a DBA to
+# Each install must finish (the engine's first-time setup included), pass
+# `helm test` (web -> BFF -> engine), and sign in through the web front as the
+# first administrator. Logs of every pod are kept as an artifact either way.
+# kind runs one node: the HA profile's spread rules are satisfied trivially;
+# zone failure is tested by the HA failure drills (docs/deployment/ha-install-runbook.md).
+name: Chart install (kind)
+
+on:
+  workflow_dispatch:
+  schedule:
+    # Mondays 04:00 UTC.
+    - cron: "0 4 * * 1"
+  pull_request:
+    paths:
+      - deploy/helm/**
+      - docker/itop-prod/**
+      - .github/workflows/chart-install.yml
+  push:
+    branches: [main]
+    paths:
+      - deploy/helm/**
+      - docker/itop-prod/**
+
+permissions:
+  contents: read
+
+concurrency:
+  group: chart-install-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  install:
+    name: Install (${{ matrix.profile }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: [single-node, ha]
+    env:
+      # Keep in step with deploy/aws/buildspec-build.yml and image-rebuild.yml.
+      NODE_IMAGE: public.ecr.aws/docker/library/node:24.22.1-alpine3.24
+      NGINX_IMAGE: public.ecr.aws/docker/library/nginx:1.30.7-alpine3.24
+      PHP_IMAGE: public.ecr.aws/docker/library/php:8.4-apache
+      CHART: deploy/helm/arcus
+      NS: arcus
+      # Test-only values for a throwaway cluster.
+      ADMIN_PASSWORD: Ci-Admin-Passw0rd!
+      ENGINE_DB_PASSWORD: ci-engine-db-pass
+      SESSION_DB_PASSWORD: ci-session-db-pass
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build the images
+        run: |
+          docker build -f backend/Dockerfile --build-arg NODE_IMAGE="$NODE_IMAGE" -t arcus-bff:ci .
+          docker build frontend --build-arg NODE_IMAGE="$NODE_IMAGE" --build-arg NGINX_IMAGE="$NGINX_IMAGE" \
+            --build-arg VITE_BFF_URL=/api --build-arg VITE_DEFAULT_LOCALE=en -t arcus-web:ci
+          docker build -f docker/itop-prod/Dockerfile --build-arg PHP_IMAGE="$PHP_IMAGE" -t arcus-itop:ci .
+          docker images 'arcus-*'
+
+      - uses: helm/kind-action@v1
+        with:
+          cluster_name: arcus
+
+      - name: Load the images into the cluster
+        run: |
+          for i in arcus-bff:ci arcus-web:ci arcus-itop:ci; do kind load docker-image "$i" --name arcus; done
+          kubectl create namespace "$NS"
+
+      - name: External database and shared volume (ha)
+        if: matrix.profile == 'ha'
+        run: |
+          kubectl create namespace db
+          # The statements docs/deployment/kubernetes.md gives the DBA.
+          kubectl -n db create configmap init --from-literal=init.sql="
+          CREATE DATABASE arcus_engine CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+          CREATE USER 'arcus_engine'@'%' IDENTIFIED BY '$ENGINE_DB_PASSWORD';
+          GRANT ALL PRIVILEGES ON arcus_engine.* TO 'arcus_engine'@'%';
+          CREATE DATABASE arcus_bff CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+          CREATE USER 'arcus_bff'@'%' IDENTIFIED BY '$SESSION_DB_PASSWORD';
+          GRANT ALL PRIVILEGES ON arcus_bff.* TO 'arcus_bff'@'%';"
+          kubectl -n db apply -f - <<'EOF'
+          apiVersion: apps/v1
+          kind: Deployment
+          metadata: { name: mysql }
+          spec:
+            selector: { matchLabels: { app: mysql } }
+            template:
+              metadata: { labels: { app: mysql } }
+              spec:
+                containers:
+                  - name: mysql
+                    image: mysql:8.4.13
+                    args: ["--max-allowed-packet=64M"]
+                    env: [{ name: MYSQL_ROOT_PASSWORD, value: ci-root }]
+                    ports: [{ containerPort: 3306 }]
+                    readinessProbe: { exec: { command: ["mysqladmin", "ping", "-h", "127.0.0.1", "-pci-root"] }, periodSeconds: 5 }
+                    volumeMounts: [{ name: init, mountPath: /docker-entrypoint-initdb.d }]
+                volumes: [{ name: init, configMap: { name: init } }]
+          ---
+          apiVersion: v1
+          kind: Service
+          metadata: { name: mysql }
+          spec: { selector: { app: mysql }, ports: [{ port: 3306 }] }
+          EOF
+          kubectl -n db rollout status deploy/mysql --timeout=5m
+          # One node: a hostPath volume offered as ReadWriteMany stands in for
+          # EFS / Azure Files / CephFS, so both engine pods share it.
+          kubectl apply -f - <<EOF
+          apiVersion: v1
+          kind: PersistentVolume
+          metadata: { name: arcus-engine-shared }
+          spec:
+            capacity: { storage: 20Gi }
+            accessModes: [ReadWriteMany]
+            storageClassName: ci-shared
+            hostPath: { path: /var/arcus-engine-shared, type: DirectoryOrCreate }
+          ---
+          apiVersion: v1
+          kind: PersistentVolumeClaim
+          metadata: { name: arcus-engine-shared, namespace: $NS }
+          spec:
+            accessModes: [ReadWriteMany]
+            storageClassName: ci-shared
+            volumeName: arcus-engine-shared
+            resources: { requests: { storage: 20Gi } }
+          EOF
+
+      - name: helm install
+        run: |
+          args=(-f "$CHART/ci/ci-values.yaml"
+            --set global.imageRegistry=
+            --set web.image.tag=ci --set bff.image.tag=ci --set engine.image.tag=ci
+            --set web.image.pullPolicy=Never --set bff.image.pullPolicy=Never --set engine.image.pullPolicy=Never
+            --set-string secrets.engineAdminPassword="$ADMIN_PASSWORD"
+            --set-string secrets.engineDbPassword="$ENGINE_DB_PASSWORD"
+            --set-string secrets.sessionDbPassword="$SESSION_DB_PASSWORD"
+            --set ingress.enabled=false)
+          if [ "${{ matrix.profile }}" = ha ]; then
+            args+=(-f "$CHART/values-ha.yaml"
+              --set database.external.host=mysql.db.svc.cluster.local
+              --set database.engineDatabase=arcus_engine --set database.engineUser=arcus_engine
+              --set engine.persistence.existingClaim=arcus-engine-shared)
+          fi
+          start=$(date +%s)
+          helm install arcus "$CHART" -n "$NS" "${args[@]}" --wait --timeout 30m
+          echo "INSTALL_SECONDS=$(( $(date +%s) - start ))" >> "$GITHUB_ENV"
+          kubectl -n "$NS" get pods -o wide
+
+      - name: helm test (web -> BFF -> engine)
+        run: helm test arcus -n "$NS" --logs --timeout 5m
+
+      - name: Sign in through the web front
+        run: |
+          kubectl -n "$NS" port-forward svc/arcus-web 8080:80 >/dev/null 2>&1 &
+          sleep 5
+          curl -fsS http://127.0.0.1:8080/ -o /dev/null
+          curl -fsS http://127.0.0.1:8080/api/auth/options
+          code=$(curl -s -o login.json -w '%{http_code}' -H 'Content-Type: application/json' \
+            -d "{\"login\":\"admin\",\"password\":\"$ADMIN_PASSWORD\"}" http://127.0.0.1:8080/api/auth/login)
+          echo "sign-in answered $code"
+          if [ "$code" != 200 ]; then cat login.json; exit 1; fi
+
+      - name: Profile checks
+        run: |
+          want_web=2; want_bff=2; want_engine=1
+          if [ "${{ matrix.profile }}" = ha ]; then want_web=3; want_bff=3; want_engine=2; fi
+          for c in web:$want_web bff:$want_bff engine:$want_engine; do
+            n=$(kubectl -n "$NS" get pods -l "app.kubernetes.io/component=${c%%:*}" --field-selector=status.phase=Running -o name | wc -l)
+            echo "${c%%:*}: $n running (want ${c##*:})"
+            [ "$n" -ge "${c##*:}" ] || exit 1
+          done
+          kubectl -n "$NS" get configmap arcus-eula -o jsonpath='{.data.acceptedBy}{"\n"}'
+
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "### Chart install: ${{ matrix.profile }} (${{ job.status }})"
+            echo "Install took ${INSTALL_SECONDS:-?} s on kind ($(kubectl version -o json 2>/dev/null | jq -r .serverVersion.gitVersion))."
+            echo '```'
+            kubectl -n "$NS" get pods,pvc 2>&1
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Collect logs
+        if: always()
+        run: |
+          mkdir -p logs
+          kubectl get events -A --sort-by=.lastTimestamp > logs/events.txt 2>&1 || true
+          kubectl -n "$NS" describe pods > logs/describe.txt 2>&1 || true
+          for p in $(kubectl -n "$NS" get pods -o name 2>/dev/null); do
+            kubectl -n "$NS" logs "$p" --all-containers --prefix > "logs/$(basename "$p").log" 2>&1 || true
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: chart-install-${{ matrix.profile }}-${{ github.run_id }}
+          path: logs/
+          retention-days: 30

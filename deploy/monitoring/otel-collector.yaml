@@ -1,0 +1,47 @@
+# OpenTelemetry collector for Arcus (OPS-01, docs/operations/tracing.md).
+# Receives the BFF's spans (OTLP/HTTP on 4318), sends them to Tempo, and turns
+# them into request metrics for Prometheus (scrape :8889), which
+# deploy/monitoring/grafana/arcus-bff.json reads. Written for
+# otel/opentelemetry-collector-contrib 0.115 (see docs/testing/TEST_LOG.md for
+# whether it has been run).
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: 0.0.0.0:4318
+
+connectors:
+  # Request count and duration per route and status, from the server spans.
+  spanmetrics:
+    namespace: arcus
+    histogram:
+      unit: ms
+      explicit:
+        buckets: [25ms, 50ms, 100ms, 250ms, 500ms, 1s, 2s, 3s, 5s, 10s]
+    dimensions:
+      - name: http.route
+      - name: http.response.status_code
+      # The engine operation, on the BFF's calls to the engine (CLIENT spans).
+      - name: rpc.method
+
+processors:
+  batch: {}
+  memory_limiter:
+    check_interval: 5s
+    limit_mib: 400
+
+exporters:
+  otlphttp/tempo:
+    endpoint: http://tempo:4318
+  prometheus:
+    endpoint: 0.0.0.0:8889
+
+service:
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, batch]
+      exporters: [otlphttp/tempo, spanmetrics]
+    metrics:
+      receivers: [spanmetrics]
+      exporters: [prometheus]

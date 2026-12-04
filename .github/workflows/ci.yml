@@ -48,6 +48,29 @@ jobs:
       - name: Build
         run: npm run build
 
+  # LIC-06: offline activation (request file out, licence file in) on a machine
+  # with no network at all. Dependencies are installed first, with network;
+  # the tests then run in a container started with --network none, after
+  # proving it cannot resolve or reach anything.
+  licence-offline:
+    name: Offline licence activation, no network (LIC-06)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - run: npm ci
+        working-directory: backend
+      - name: Activation tests with no network
+        run: |
+          docker run --rm --network none -v "$PWD":/src -w /src/backend public.ecr.aws/docker/library/node:24-bookworm-slim sh -c '
+            node -e "require(\"dns\").lookup(\"github.com\", (e) => { if (!e) { console.error(\"network present\"); process.exit(1) } console.log(\"no network: \" + e.code) })" &&
+            node -e "fetch(\"https://1.1.1.1\").then(() => process.exit(1), (e) => console.log(\"no route: \" + (e.cause?.code || e.message)))" &&
+            node --import tsx --test test/licence-activation.test.ts'
   perf-gate:
     # PRF-10: blocks the merge (and so the release built from main) when an
     # API call class's p95 is more than 20 % worse than the stored baseline

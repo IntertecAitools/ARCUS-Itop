@@ -62,6 +62,18 @@ jobs:
         if: steps.configured.outputs.on == 'true'
         with:
           terraform_wrapper: false
+      # Production's own values (terraform.tfvars is not in Git: it holds the
+      # alert addresses and which features are on). Whoever applies saves it
+      # with deploy/aws/scripts/save-tfvars.ps1; without it every plan would
+      # show false drift, so the check stops instead.
+      - name: Production values
+        if: steps.configured.outputs.on == 'true'
+        run: |
+          if ! aws ssm get-parameter --name /arcus-servicedesk/terraform/tfvars --with-decryption                --query Parameter.Value --output text > terraform.tfvars 2>err.txt; then
+            echo "::error::Production's terraform.tfvars is not saved in SSM (/arcus-servicedesk/terraform/tfvars): run deploy/aws/scripts/save-tfvars.ps1 after the next apply. $(cat err.txt)"
+            exit 1
+          fi
+          echo "Loaded terraform.tfvars ($(wc -l < terraform.tfvars) lines)."
       - name: Init (state read only)
         if: steps.configured.outputs.on == 'true'
         run: terraform init -input=false -lock=false
