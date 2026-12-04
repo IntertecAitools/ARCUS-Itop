@@ -1,0 +1,17 @@
+Arcus Service Desk {{ .Chart.AppVersion }} is installing as release "{{ .Release.Name }}" in namespace "{{ .Release.Namespace }}".
+
+1. The first start installs the engine and its database: allow 5-10 minutes. Follow it with
+     kubectl -n {{ .Release.Namespace }} logs -f deploy/{{ include "arcus.component" (dict "root" . "name" "engine") }} -c setup
+
+2. Everything is ready when every pod is Ready:
+     kubectl -n {{ .Release.Namespace }} get pods -l app.kubernetes.io/instance={{ .Release.Name }}
+
+3. Open {{ .Values.publicUrl }} and sign in as "{{ .Values.engine.config.adminUser }}" with secrets.engineAdminPassword.
+
+4. Check the whole chain (web -> BFF -> engine):
+     helm test {{ .Release.Name }} -n {{ .Release.Namespace }}
+{{- if .Values.backup.enabled }}
+
+5. Backups run "{{ .Values.backup.schedule }}" into the PVC {{ default (include "arcus.component" (dict "root" . "name" "backup")) .Values.backup.persistence.existingClaim }}.
+   Take one now:  kubectl -n {{ .Release.Namespace }} create job --from=cronjob/{{ include "arcus.component" (dict "root" . "name" "backup") }} backup-now
+{{- end }}

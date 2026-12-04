@@ -17,6 +17,109 @@ Branch `claude/readiness-people-prep-ddfe3d`. Documents only, plus one generated
 | CMP-01 SoA summary counts recounted from the table by script | ✅ 93 controls: 13 Met, 56 Partly, 23 Gap, 1 excluded (first draft of the summary was wrong; corrected before commit) |
 
 Not covered: no document has been reviewed by its owner; standard/regulator IDs (ISO, NCA ECC/CCC, SOC 2 TSC), Azure Marketplace limits and tax questions are from knowledge, not checked against official sources (flagged ⚑ in the files). The workbook was not opened in LibreOffice or Google Sheets.
+### 2026-12-04 — Kubernetes deployment (ARC-01, ARC-03, ARC-11, INS-03, INS-11, INS-12, INS-13, INS-15, INS-16)
+
+Branch `claude/readiness-k8s-helm-b31d97`. Docker Desktop did not answer (`docker info` hung, as in the performance session), and no kind/k3d/kubeconform is installed, so **no cluster ran**: the chart was checked with Helm 4.2.2 locally, and kubeconform runs in the new CI job "Kubernetes chart".
+
+| Check | Result |
+|---|---|
+| `helm lint --strict deploy/helm/arcus -f ci/ci-values.yaml` | passed (0 failed; one INFO: no icon) |
+| `helm template` for defaults, `values-ha.yaml`, `values-openshift.yaml`, `values-external-db.yaml`, each at `--kube-version` 1.36.0 and 1.37.0 | all 8 render (26–29 objects) |
+| Guard rails: no secrets, `publicUrl` over http, worker max > 1, engine replicas 2 on ReadWriteOnce, external database without a host | all 5 refused with the intended message |
+| `--kube-version 1.29.0` | refused (chart floor `>=1.30`) |
+| Every container and init container in the rendered output has requests and limits (Python walk of the rendered YAML) | passed |
+| `bash deploy/preflight/test.sh` (stubbed kubectl: supported cluster, HA cluster with small nodes, old cluster with no storage/metrics/ingress, no kubectl, bad usage) | 21/21 passed |
+| `node --test deploy/operator/controller/reconcile.test.mjs` | 12/12 passed |
+| kubeconform (strict) on rendered chart, GitOps examples, operator CRD/RBAC | not run locally (tool not installed); runs in CI |
+| shellcheck on the new scripts | not run locally (not installed); runs in CI |
+
+Bugs found and fixed while testing: a `define` inside an `if` block broke the chart parse (moved to `_helpers.tpl`); the pre-flight node parser shifted fields when a node had no zone label and so skipped such nodes (now `|`-separated); the `helm test` hook called `/api/health`, which the BFF does not serve (removed; it checks `/healthz` and `/health/upstream`); empty pod annotation blocks rendered trailing whitespace.
+
+CI on PR #96, first run: two failures, both fixed. (1) "Kubernetes chart": kubeconform has no schema for OpenShift's `Route`, so the `values-openshift.yaml` render errored; that step now skips the `Route` kind only (the later steps never ran in that run). (2) "Security scans", IaC: Trivy KSV-0056 (HIGH) on `deploy/operator/config/rbac.yaml`, because the operator Role could change Services, Ingresses and NetworkPolicies. Not accepted as a risk: the Role is now read-only on those three, and whether the operator may ever change them is an open decision in `docs/deployment/operator-design.md`.
+
+After merging main into PR #96 three times (#89–#93; #94, #95, #97; #98 public API, which adds only optional BFF settings; the only conflict each time: this file, both sides kept; main changed nothing under docker or deploy and only added .github/workflows/evidence.yml, and the chart's script copies still match docker/): `helm lint --strict` passed, all 8 renders, all 5 guard rails refuse, operator tests 12/12, pre-flight tests 21/21.
+
+CI on PR #96, after the merges: render, kubeconform and guard-rail steps passed for the first time in CI; shellcheck (first run, not installed locally) failed with SC2319 (warning) twice in `deploy/preflight/test.sh` (`[ ... ]; check ... $?`). Fixed by passing the result explicitly (also the two similar lines); pre-flight tests 21/21 again locally.
+
+Not covered: any install on a live cluster (AKS, OpenShift, RKE2, upstream), so the engine setup init container, the setup lock on ReadWriteMany, backups from the CronJob, NetworkPolicies, HPAs scaling and the root-start containers under each platform's admission are all **to verify** (docs/deployment/hypervisor-test-plan.md K-1…K-8); the operator's `main.mjs`; the GitOps examples against Argo CD / Flux.
+
+### 2026-12-04 (later) — PR #98 merged with `main` after #89–#93
+
+Merged `origin/main` (JIT staff access, AI budgets, data rights, performance) into `claude/readiness-public-api-b7734b`. Conflicts only in `backend/package.json` (kept `api:openapi` and `eval:ai`) and this log (kept both sides); `app.ts`, `env.ts`, `services.ts` and `auth.routes.ts` merged cleanly. The public API's `/api/public/` exemption in the sign-in guard sits before the new staff-access checks, which apply to signed-in people only.
+
+| Check | Result |
+|---|---|
+| Backend typecheck, build | passed |
+| Backend unit tests (`npm test`) | passed, 1120/1120 |
+| `test/integrations.test.ts` | passed, 41/41 |
+
+Not covered: the same gaps as the entry below (no real engine, no live Teams tenant).
+
+### 2026-12-04 — Public API, webhooks, Teams (FUN-17, SEC-14, FUN-09, PAT-13)
+
+Branch `claude/readiness-public-api-b7734b`. Unit and route tests only: Docker Desktop was not running, so nothing ran against a real engine, and no Microsoft tenant exists for the bot. The automatic hook did not record these runs from this worktree, so they are listed here by hand.
+
+| Check | Result |
+|---|---|
+| `test/integrations.test.ts` (new, 41 tests) | passed, 41/41, three runs in a row |
+| Backend unit tests (`npm test`) | passed, 1099/1099 |
+| Backend typecheck, build | passed |
+| `npm run api:openapi` | wrote `docs/api/openapi.json`; a test compares it with the served document and checks it never names the engine |
+
+What the new tests cover: the OAuth token endpoint (Basic and form credentials, wrong secret, wrong grant, scope narrowing and `invalid_scope`, failed-attempt slow-down); the bearer guard (no token, forged, expired, revoked by secret rotation, disable and scope narrowing; a session cookie is not a way in); scopes per route; per-client rate limits with `RateLimit-*` and `Retry-After`, independent per client; IP allow-lists at the token endpoint and on every call (v4, v6, mapped); tenant isolation end to end over a small two-tenant engine (lists, filters, reads, updates, lifecycle actions and creates cannot cross tenants; client and webhook administration kept to the tenant; every engine call ran as the service account); webhooks (Standard Webhooks test vector, verify/tamper/replay, delivery only to the record's own tenant, events from the public API and from a staff screen, retry schedule, give-up after 7 attempts, redeliver, refusal of http, private, loopback and metadata addresses at save and at send); the deprecation register (12-month rule, `Deprecation`/`Sunset`/`Link`, 410 after sunset); the Teams bot (Bot Framework JWT: missing, wrong audience, issuer, expiry, service URL, unknown key, forged signature; link codes made signed-in, single use; raising a request as the linked person; a disabled account stops the bot; replies never sent to a non-Microsoft host; unlink).
+
+Bugs found and fixed before the commit: the Teams handler returned un-awaited reply promises inside `try`, so a failed reply escaped as a 500 (now the whole dispatch is awaited); delivery-log keys made in the same millisecond sorted at random (a sequence number now keeps them in order).
+
+Not covered: the public API against the real engine (field validation of real creates, lifecycle actions, polymorphic CI and change reads); webhooks to a real receiver over the internet (and the production egress rules, which do not allow it yet); the Teams bot against a real Azure Bot and Teams client (single-tenant token issuer, card rendering, Action.Submit payloads); MySQL-backed stores for clients, webhooks and links (memory store only in tests).
+### 2026-12-04 — Compliance mappings and evidence collector (CMP-03, 04, 05, 07, 10, DPP-02)
+
+Branch `claude/readiness-compliance-27bee6`. Documents and a read-only collector; no product code changed, so the backend and frontend suites were not run. Nothing was run against production (no `--aws`, no `--bff` on the real service).
+
+| Check | Result |
+|---|---|
+| `node --test security/evidence/lib.test.mjs` | passed, 11/11 (report parsing, CSV formula defusing, accepted-risk expiry, access-review flags, backup gaps, wrapped status lines, options) |
+| Collector, `--ci`, real GitHub | passed: CI history (30 runs on main) and the `security-reports` / `image-reports` artifacts of run 47273664543 downloaded and summarised: 7 reports, 0 blocking, 182 critical/high with no fix yet (all in the engine image's OS packages) |
+| Collector, `--bff` against a stand-in BFF (scratch script, 205 accounts, 1,201 audit entries) | passed: users paged (2 pages), audit paged past 500, flagged accounts first, `=cmd` in a detail defused; a wrong session gives "not collected: HTTP 401" |
+| `build_matrix.py`, then `--check`, then again | tables written into 7 markdown files; `--check` clean; second run changes nothing; workbook opens (11 sheets); no mention of the engine product in the docs or the workbook |
+
+After merging `main` (#89–#93, then #97 and #94) into the branch: TEST_LOG conflict resolved keeping both sides; capability sources that pointed at PR #93 now point at the merged files; unit tests 11/11 again; `build_matrix.py --check` clean; collector run on the merged tree: 38 documents (34 draft), 7 base images, 0 expired acceptances, 109 test sessions.
+
+Bugs found and fixed on the way (in this PR's own code): wrapped `**Status: ...**` lines were missed (14 of 29 documents had "no status line"); the collector took scan reports from a CI run that had been cancelled; the table markers did not match an empty section.
+
+Not covered: `--aws` (day logic unit-tested only); `--bff` against the real service with SSO/MFA; the `Evidence` workflow itself (runs after merge, or by hand); the control texts themselves (to be checked against the official sources, as each document says).
+
+### 2026-12-04 — Deployed delivery pack and partner pack (DEP-01–06, 08–10, DPP-12, PAT-09/11, LEG-07, LEG-10, SUP-09)
+
+Documents only: `docs/delivery/deployed/` (10 files) and `docs/partners/` (3 files). No code changed, so no unit tests, typecheck or build were run.
+
+| Check | Result |
+|---|---|
+| Every relative link and every repository path named in the new files exists (small Python check over `](…)` links and `` `docs/…` ``, `` `backend/…` ``, `` `deploy/…` `` paths) | passed, 0 missing |
+| Engine name absent from the new customer- and partner-facing files (`grep -ri itop docs/delivery/deployed docs/partners`) | passed, 0 hits |
+| Effort totals in DEP-03 §4.1 added up by hand | two Premium totals were wrong (26.5 → 26, 42.5 → 40.5); fixed before commit |
+
+Facts found while writing (listed in `docs/delivery/deployed/README.md`, not fixed here): only one application server is supported, so the Large tier and automatic failover cannot be sold yet; Kubernetes is not a supported install until the Helm stream lands; there is no offline image bundle; AI accepts only the Anthropic API or Bedrock, so an on-premises model needs a new provider; SSO is OpenID Connect only (no SAML).
+
+Not covered: nothing was tried on a real customer-like installation (restore timings, DR RPO/RTO, alert tests in DEP-09 are design targets); GPU sizing in DEP-10 is from public specifications, not measured; legal and price items are drafts awaiting Legal and Finance.
+
+Later the same day: PR #94 merged with `main` twice (after #89–#93, then after #97). Only this file conflicted; both sides kept. `docs/delivery/README.md` merged on its own and keeps #97's new rows and the link to `deployed/` and `partners/`. The link/path check and the engine-name grep were re-run on the merged tree: 0 missing, 0 hits.
+### 2026-12-04 — Support, implementation and sales documents (IMP-02/03/08, SUP-04/08/12, DOC-08, GTM-02/04)
+
+Branch `claude/readiness-sales-support-docs-b0e334`. Documents only, plus a new documentation site in `docs-portal/` (Docusaurus 3.10.2). No product code changed, so no unit, API or browser tests were run.
+
+| Check | Result |
+|---|---|
+| `docs-portal`: `npm run build` (English and Arabic locales, broken links fail the build) | passed, run 3 times; Arabic pages carry `lang="ar" dir="rtl"` |
+| Trial version cut (`docusaurus docs:version 0.1.0`) then build | passed: 0.1.0 served at `/`, "Next" at `/next/`, Arabic at `/ar/`; the cut was removed afterwards (pre-release product) |
+| MkDocs Material 9.8.2 build over the same guides (`--strict`) | passed, but the build prints Material's end of life (2027-05-05); not chosen |
+| Zensical 0.1.5 build | failed: refuses a docs folder outside its project root; not chosen |
+| Relative links in every new or changed Markdown file | all resolve |
+| Engine or vendor name in the new documents (`itop`, `combodo`, `oql`) | none found |
+| Package-day sums in IMP-02 (12 / 30 / 55, +8 per organisation) | checked by hand against each phase table |
+
+CI on the PR (head `9e85d8dd`): every job passed except **Security scans**: the dependency scan (Trivy) found 9 HIGH/CRITICAL in `docs-portal/package-lock.json`, all from Docusaurus's own dependencies: `serialize-javascript` 6.0.2, `tinypool` 1.1.1, `websocket-driver` 0.7.5. Fixed with npm `overrides` in `docs-portal/package.json` (7.1.4, 2.2.0, 0.8.3); after that `npm run build` passed again (both locales) and `npm start` served `/agent-guide` (200). Trivy was not run locally (not installed here); the re-run on the PR is the check.
+
+Bugs found: the docs-portal dependency vulnerabilities above. Not covered: the Arabic texts in SUP-04 and the portal home page have not been reviewed by a native speaker; competitor statements in GTM-02 are unverified by design (marked **[verify]**); the docs site is not hosted anywhere, and no CI job builds it yet.
 
 ### 2026-12-04 (later) — PR #93 merged with `main` after #92 (performance)
 

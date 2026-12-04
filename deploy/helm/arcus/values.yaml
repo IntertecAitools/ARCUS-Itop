@@ -1,0 +1,308 @@
+# Arcus Service Desk on Kubernetes. docs/deployment/kubernetes.md is the install guide;
+# every value here is optional unless marked REQUIRED.
+#
+#   browser --TLS--> Ingress/Route --> web (nginx :80) --/api--> bff (:4000) --> engine (:80, web services only)
+#                                                               worker (scheduled jobs)  |  engine pod also runs the engine's cron
+#                                                               bff, worker, engine, backup --> database (MySQL 8.4 :3306)
+#
+# Component names: web, bff, worker, engine, database, backup.
+
+global:
+  # Prefix for every Arcus image, e.g. "123456789012.dkr.ecr.me-central-1.amazonaws.com/"
+  # or "registry.example.com/arcus/". Keep the trailing slash. Empty: Docker Hub names as given.
+  imageRegistry: ""
+  imagePullSecrets: []
+  # Storage class for every PersistentVolumeClaim the chart makes. Empty: the cluster default.
+  storageClass: ""
+
+nameOverride: ""
+fullnameOverride: ""
+
+# REQUIRED: the address people use, with https://. Feeds the BFF's APP_BASE_URL,
+# CORS_ORIGINS and the single sign-on callback, and the Ingress host.
+publicUrl: https://helpdesk.example.com
+
+# The installation's names, read by the web image at start (one image, any product).
+branding:
+  appName: Intertec
+  platformName: Servicedesk
+  companyName: Intertec
+  brandMark: intertec
+
+# --- Secrets -----------------------------------------------------------------------
+# Either name a Secret you manage (External Secrets, Sealed Secrets, Vault...) with the
+# keys below, or fill `secrets` and the chart makes one. Never commit real values.
+existingSecret: ""
+secrets:
+  # The BFF's service account on the engine (also the engine's cron account).
+  serviceAccountPassword: ""      # key: service-account-password      REQUIRED
+  sessionSecret: ""               # key: session-secret                REQUIRED, 32+ random characters
+  sessionDbPassword: ""           # key: session-db-password           REQUIRED
+  engineDbPassword: ""            # key: engine-db-password            REQUIRED
+  engineAdminPassword: ""         # key: engine-admin-password         REQUIRED (first administrator; 12+ chars, mixed case, digit, symbol)
+  databaseRootPassword: ""        # key: database-root-password        REQUIRED with the bundled database
+  oidcClientSecret: ""            # key: oidc-client-secret            optional (single sign-on)
+  smtpPassword: ""                # key: smtp-password                 optional (BFF mail)
+  engineSmtpPassword: ""          # key: engine-smtp-password          optional (ticket notifications)
+
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+
+# Applied to every pod unless a component sets its own.
+podAnnotations: {}
+podLabels: {}
+priorityClassName: ""
+
+# --- web: nginx serving the app and proxying /api to the BFF -----------------------------
+web:
+  replicaCount: 2
+  image:
+    repository: arcus-web
+    tag: ""                 # default: the chart's appVersion
+    pullPolicy: IfNotPresent
+  resources:
+    requests: { cpu: 50m, memory: 64Mi }
+    limits: { cpu: 500m, memory: 256Mi }
+  autoscaling:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 6
+    targetCPUUtilizationPercentage: 70
+    targetMemoryUtilizationPercentage: null
+  pdb:
+    enabled: true
+    minAvailable: 1
+  service:
+    type: ClusterIP
+    port: 80
+  podAnnotations: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  topologySpreadConstraints: []
+  priorityClassName: ""
+  extraEnv: []
+
+# --- bff: the API the browser talks to -------------------------------------------------
+bff:
+  replicaCount: 2
+  image:
+    repository: arcus-bff
+    tag: ""
+    pullPolicy: IfNotPresent
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { cpu: "1", memory: 768Mi }
+  autoscaling:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 8
+    targetCPUUtilizationPercentage: 70
+    targetMemoryUtilizationPercentage: 80
+  pdb:
+    enabled: true
+    minAvailable: 1
+  service:
+    port: 4000
+  # Proxies in front of the BFF: the Ingress controller and web's nginx. Change only if
+  # the chain differs (a cloud load balancer that adds X-Forwarded-For makes it 3).
+  trustProxy: "2"
+  # The engine's service account name (the password is in the Secret).
+  serviceUser: arcus-service
+  # Any other BFF setting from docker/prod.env.example, as plain strings, e.g.
+  #   LOG_LEVEL: info
+  #   OIDC_ISSUER: https://login.microsoftonline.com/<tenant>/v2.0
+  #   MFA_REQUIRED: staff
+  # Passwords go in the Secret, not here.
+  env:
+    LOG_LEVEL: info
+  podAnnotations: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  topologySpreadConstraints: []
+  priorityClassName: ""
+  extraEnv: []
+
+# --- worker: the BFF image running the scheduled jobs (auto-close, mail intake, retention) --
+# With the worker on, the bff pods run none of these jobs, so they scale freely.
+# The jobs are not leader-elected yet: keep one worker. The HPA below exists so a
+# later release can raise maxReplicas; above 1 the chart refuses unless allowParallel.
+worker:
+  enabled: true
+  replicaCount: 1
+  allowParallel: false
+  resources:
+    requests: { cpu: 50m, memory: 192Mi }
+    limits: { cpu: 500m, memory: 512Mi }
+  autoscaling:
+    enabled: true
+    minReplicas: 1
+    maxReplicas: 1
+    targetCPUUtilizationPercentage: 80
+    targetMemoryUtilizationPercentage: null
+  pdb:
+    enabled: false
+    minAvailable: 1
+  # Settings for the jobs only (MAIL_INTAKE_*, AUTO_CLOSE_CHECK_MINUTES, RETENTION_*).
+  env: {}
+  podAnnotations: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  topologySpreadConstraints: []
+  priorityClassName: ""
+  extraEnv: []
+
+# --- engine: the system of record (web services only) plus its cron ----------------------
+engine:
+  replicaCount: 1
+  image:
+    repository: arcus-itop
+    tag: ""
+    pullPolicy: IfNotPresent
+  resources:
+    requests: { cpu: 250m, memory: 512Mi }
+    limits: { cpu: "2", memory: 2Gi }
+  # More than one engine replica needs persistence.accessMode ReadWriteMany.
+  autoscaling:
+    enabled: false
+    minReplicas: 2
+    maxReplicas: 4
+    targetCPUUtilizationPercentage: 70
+    targetMemoryUtilizationPercentage: null
+  pdb:
+    enabled: true
+    minAvailable: 1
+  service:
+    port: 80
+  persistence:
+    # Configuration, compiled data model, files and logs, on one volume.
+    existingClaim: ""
+    storageClass: ""
+    accessMode: ReadWriteOnce
+    size: 20Gi
+  # First install, configuration and upgrades run in an init container on every start:
+  # install when the volume is empty, re-apply configuration otherwise, and upgrade
+  # the data model when the image tag changed since the last start.
+  setup:
+    enabled: true
+    autoUpgrade: true
+    resources:
+      requests: { cpu: 250m, memory: 512Mi }
+      limits: { cpu: "2", memory: 2Gi }
+  # Background jobs (SLA timers, escalations, notifications), as a second container.
+  cron:
+    enabled: true
+    resources:
+      requests: { cpu: 50m, memory: 256Mi }
+      limits: { cpu: "1", memory: 1Gi }
+  config:
+    timezone: Europe/Paris
+    language: EN US
+    adminUser: admin
+    # The engine's own address; only the emergency console uses it.
+    appRootUrl: http://localhost:8089/
+    # Single sign-on header for staff (see docs/deployment.md); empty: off.
+    externalAuthHeader: ""
+    smtp:
+      host: ""
+      port: "587"
+      encryption: tls
+      user: ""
+      fromAddress: helpdesk@example.com
+      fromLabel: Helpdesk
+  podAnnotations: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  topologySpreadConstraints: []
+  priorityClassName: ""
+  extraEnv: []
+
+# --- database ----------------------------------------------------------------------------
+database:
+  # true: a MySQL 8.4 StatefulSet in this release. false: use `external`.
+  bundled: true
+  image:
+    repository: mysql
+    tag: "8.4.13"
+    pullPolicy: IfNotPresent
+    # Pulled as given: not prefixed with global.imageRegistry unless this is true.
+    useGlobalRegistry: false
+  resources:
+    requests: { cpu: 250m, memory: 1Gi }
+    limits: { cpu: "2", memory: 3Gi }
+  persistence:
+    storageClass: ""
+    size: 20Gi
+  # docs/performance-db-tuning.md: the buffer pool should hold the whole data set.
+  innodbBufferPoolSize: 512M
+  maxConnections: 151
+  longQueryTime: 1
+  external:
+    host: ""
+    port: 3306
+    # 1 and a CA path inside the engine container for TLS to the external database.
+    tls: ""
+    tlsCa: ""
+  engineDatabase: itop
+  engineUser: itop
+  sessionDatabase: arcus_bff
+  sessionUser: arcus_bff
+  podAnnotations: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  priorityClassName: ""
+
+# --- backup: daily dumps of both databases plus the engine's files ------------------------
+backup:
+  enabled: true
+  schedule: "0 2 * * *"
+  # Kubernetes 1.27+: the schedule's time zone. Empty: the controller's (usually UTC).
+  timeZone: ""
+  keepDays: 14
+  image:
+    repository: mysql
+    tag: "8.4.13"
+    useGlobalRegistry: false
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { cpu: "1", memory: 1Gi }
+  persistence:
+    existingClaim: ""
+    storageClass: ""
+    size: 50Gi
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+
+# --- getting traffic in --------------------------------------------------------------------
+ingress:
+  enabled: true
+  className: ""
+  annotations: {}
+    # Attachments go up to 32 MB. ingress-nginx:
+    # nginx.ingress.kubernetes.io/proxy-body-size: 33m
+  # Empty: the host of publicUrl.
+  host: ""
+  tls:
+    enabled: true
+    # A kubernetes.io/tls Secret (cert-manager or your own). Empty: <release>-tls.
+    secretName: ""
+
+# OpenShift: a Route instead of (or as well as) the Ingress.
+route:
+  enabled: false
+  host: ""
+  annotations: {}
+  # edge: the router ends TLS with its certificate (or route.tls below).
+  termination: edge
+
+# --- isolation -----------------------------------------------------------------------------
+# Mirrors the compose networks: only web takes outside traffic; the engine answers only
+# the BFF and worker; the database only the components that use it.
+networkPolicy:
+  enabled: true

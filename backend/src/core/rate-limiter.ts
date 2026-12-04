@@ -41,6 +41,11 @@ export class RateLimiter {
     this.hits.delete(key);
   }
 
+  /** Events the key may still have in the current window. */
+  remaining(key: string): number {
+    return Math.max(0, this.limit - this.recent(key).length);
+  }
+
   /** Milliseconds until the key may try again; 0 when it may now. */
   retryAfterMs(key: string): number {
     const recent = this.recent(key);

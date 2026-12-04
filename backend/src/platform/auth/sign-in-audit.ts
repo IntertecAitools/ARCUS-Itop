@@ -12,7 +12,14 @@ export type SignInEvent =
   | "mfa_reset"
   | "break_glass_sign_in"
   | "break_glass_refused"
-  | "break_glass_request";
+  | "break_glass_request"
+  /** Integrations (platform/integrations): API clients, their tokens and writes, webhooks, Teams links. */
+  | "api_client_changed"
+  | "api_token_issued"
+  | "api_token_refused"
+  | "api_request"
+  | "webhook_changed"
+  | "teams_linked";
 
 export interface SignInAuditEntry {
   at: number;
@@ -20,7 +27,7 @@ export interface SignInAuditEntry {
   /** The login as typed or resolved; the email for an SSO identity with no account. */
   login: string;
   userId?: number;
-  method: "password" | "sso" | "break-glass" | "admin";
+  method: "password" | "sso" | "break-glass" | "admin" | "api" | "teams";
   /** The client address, as the request saw it (TRUST_PROXY decides how). */
   address?: string;
   /** Short and free of secrets: a reason, the request line, who reset whom. */

@@ -1,0 +1,45 @@
+# Argo CD: Arcus from this repository's chart, values from your own config repo.
+# docs/deployment/gitops.md. Replace every example.* value. Secrets do not belong in
+# Git: point existingSecret at a Secret made by External Secrets / Sealed Secrets.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: arcus
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  sources:
+    # The chart, pinned to a release tag.
+    - repoURL: https://github.com/example-org/arcus.git
+      targetRevision: v1.0.0
+      path: deploy/helm/arcus
+      helm:
+        releaseName: arcus
+        valueFiles:
+          - $config/arcus/production/values.yaml
+    # Your values (no secrets in them).
+    - repoURL: https://git.example.com/platform/config.git
+      targetRevision: main
+      ref: config
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: arcus
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      # The engine and backup volumes carry helm.sh/resource-policy: keep; never let a
+      # prune remove them.
+      - PruneLast=true
+    retry:
+      limit: 3
+      backoff: { duration: 30s, factor: 2, maxDuration: 5m }
+  # HPAs own the replica counts.
+  ignoreDifferences:
+    - group: apps
+      kind: Deployment
+      jsonPointers: [/spec/replicas]

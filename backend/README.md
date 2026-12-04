@@ -1718,6 +1718,19 @@ the logs. With `E2E_TENANT_BFF` (a second BFF with `TENANCY=on` and the
 `npm run tenants -- seed-test` tenants) it adds the tenant checks.
 Everything it creates is deleted at the end.
 
+## Integrations: public API, webhooks, Microsoft Teams
+
+`src/platform/integrations/`. Customer-facing documentation is in `docs/api/` (the OpenAPI document, webhooks, Teams, the deprecation policy); this is how it works inside.
+
+- **API clients** (`clients.ts`) are kept in the document store's `_platform` partition (the token endpoint must find a client before it knows the tenant); each names its tenant. The secret is a salted scrypt hash. `tokenVersion` rises on secret rotation, disable and scope changes, and tokens carry it, so those void tokens at once (other instances: within the 30 s client cache).
+- **Tokens** (`tokens.ts`) are HMAC-SHA256-signed claims keyed from `SESSION_SECRET` (random per process without it: one instance only).
+- **The guard** (`public-api.ts`, `registerPublicApiGuard`) runs right after the sign-in guard on `/api/public/v1/*`: bearer token, client still valid, IP allow-list, per-client rate limit (in memory, per instance, like the sign-in limits), the route's `config.scope`. It binds a caller `api:<client id>` with `enterServiceContext`, so every iTop call runs as the service account **with the client's tenant bound**: the tenant guard (`platform/tenancy/scoped-client.ts`) isolates exactly as for people. The sign-in guard skips `/api/public/`; the licence guard after it sees the client (read-only mode refuses API writes). Writes are audited (`api_request` in the sign-in audit log).
+- **Resources** (`resources.ts`) map public paths to classes; reads and writes go through `ObjectsService`, so validation, create listeners (dispatch, knowledge drafts) and transition guards (change gates) apply. The OpenAPI document is generated from the same table (`openapi.ts`); `npm run api:openapi` rewrites `docs/api/openapi.json`, and a test fails when it is stale.
+- **Webhooks** (`webhooks.ts`, `events.ts`): the scoped client reports every create, update and stimulus iTop accepted (`addWriteListener`); `EventSource` coalesces them per record for a second, re-reads the record unscoped as the service account, finds its tenant by `org_id`, and queues a delivery for each matching subscription. Subscriptions, the delivery log and the retry queue are documents in the tenant's partition (so contract-end deletion removes them). Signed per Standard Webhooks; retries after 30 s, 2 min, 10 min, 1 h, 6 h, 24 h; `WEBHOOKS_POLL_SECONDS` drives the retry loop. Destinations resolving to private addresses are refused at send time (a DNS-rebinding window remains between the check and the connect).
+- **Teams** (`teams/`, `TEAMS=on`): `POST /api/integrations/teams/messages` checks the Bot Framework JWT (`bot-auth.ts`, keys from Microsoft's OpenID metadata, no extra dependency), then `TeamsService` handles `link`, `approvals`, approve/reject (Action.Submit), `new`. Replies go through `connector.ts` only to `TEAMS_SERVICE_URL_HOSTS`. Links live in `_platform` (`teams_link`), codes in `teams_code`. Actions run as the linked person via `runAs` + `runAsServiceAccount` with the tenant bound, after re-reading the iTop User (`status`, `contactid`).
+
+Settings: `.env.example`, "Integrations". Tests: `test/integrations.test.ts` (auth, scopes, rate limit, IP allow-list, tenant isolation over a small two-tenant iTop, webhook signing, retries and SSRF, the Teams JWT and commands).
+
 ## Licensing
 
 Arcus checks a licence signed by Intertec: which edition the customer

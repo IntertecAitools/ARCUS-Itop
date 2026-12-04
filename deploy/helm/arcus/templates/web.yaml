@@ -1,0 +1,81 @@
+{{- $ctx := dict "root" . "name" "web" "c" .Values.web }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "arcus.component" $ctx }}
+  labels:
+    {{- include "arcus.labels" $ctx | nindent 4 }}
+spec:
+  {{- include "arcus.replicas" $ctx | nindent 2 }}
+  selector:
+    matchLabels:
+      {{- include "arcus.selectorLabels" $ctx | nindent 6 }}
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: { maxUnavailable: 0, maxSurge: 1 }
+  template:
+    metadata:
+      labels:
+        {{- include "arcus.selectorLabels" $ctx | nindent 8 }}
+        {{- with .Values.podLabels }}{{ toYaml . | nindent 8 }}{{ end }}
+      annotations:
+        kubectl.kubernetes.io/default-container: web
+        {{- with include "arcus.podAnnotations" $ctx }}{{ . | nindent 8 }}{{ end }}
+    spec:
+      serviceAccountName: {{ include "arcus.serviceAccountName" . }}
+      automountServiceAccountToken: false
+      {{- include "arcus.podScheduling" $ctx | nindent 6 }}
+      securityContext:
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: web
+          image: {{ include "arcus.image" (dict "root" . "image" .Values.web.image) }}
+          imagePullPolicy: {{ .Values.web.image.pullPolicy }}
+          # nginx's master process starts as root (port 80, its cache directories)
+          # and runs its workers unprivileged.
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+              add: ["CHOWN", "SETUID", "SETGID", "NET_BIND_SERVICE", "DAC_OVERRIDE"]
+          env:
+            - name: BFF_UPSTREAM
+              value: http://{{ include "arcus.component" (dict "root" . "name" "bff") }}:{{ .Values.bff.service.port }}
+            - name: APP_NAME
+              value: {{ .Values.branding.appName | quote }}
+            - name: PLATFORM_NAME
+              value: {{ .Values.branding.platformName | quote }}
+            - name: COMPANY_NAME
+              value: {{ .Values.branding.companyName | quote }}
+            - name: BRAND_MARK
+              value: {{ .Values.branding.brandMark | quote }}
+            {{- with .Values.web.extraEnv }}{{ toYaml . | nindent 12 }}{{ end }}
+          ports:
+            - name: http
+              containerPort: 80
+          readinessProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 30
+            failureThreshold: 3
+          resources:
+            {{- toYaml .Values.web.resources | nindent 12 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "arcus.component" $ctx }}
+  labels:
+    {{- include "arcus.labels" $ctx | nindent 4 }}
+spec:
+  type: {{ .Values.web.service.type }}
+  selector:
+    {{- include "arcus.selectorLabels" $ctx | nindent 4 }}
+  ports:
+    - name: http
+      port: {{ .Values.web.service.port }}
+      targetPort: http
+{{- include "arcus.hpa" $ctx }}
+{{- include "arcus.pdb" $ctx }}

@@ -156,6 +156,8 @@ export interface Config {
   retention?: RetentionPolicy;
   /** The licence module (platform/licensing). Absent: LICENSING=off, not loaded. */
   licensing?: LicensingConfig;
+  /** Public API, webhooks and Microsoft Teams (platform/integrations). Off when absent. */
+  integrations?: IntegrationsConfig;
   auth: {
     /**
      * When true (the default) every /api route except sign-in needs a session,
@@ -185,6 +187,42 @@ export interface Config {
     /** MFA, single sign-on and break-glass rules. Absent: password only, no MFA. */
     signIn?: SignInPolicy;
   };
+}
+
+/**
+ * The integration layer (platform/integrations): the public REST API with
+ * OAuth 2.0 client credentials, outbound webhooks, and Microsoft Teams.
+ * docs/api/README.md.
+ */
+export interface IntegrationsConfig {
+  /** PUBLIC_API=on: /api/public/v1 and the token endpoint answer. */
+  publicApi: boolean;
+  /** PUBLIC_API_TOKEN_TTL_SECONDS: how long an access token lives (default 3600). */
+  tokenTtlSeconds: number;
+  /** PUBLIC_API_RATE_LIMIT: requests per minute a new client gets (default 600). */
+  defaultRateLimitPerMinute: number;
+  webhooks: {
+    /** WEBHOOKS_ALLOW_HTTP=on: plain-http endpoints (development only). */
+    allowHttp: boolean;
+    /** WEBHOOKS_ALLOW_PRIVATE=on: endpoints on private or loopback addresses (development only). */
+    allowPrivateNetworks: boolean;
+    /** WEBHOOKS_POLL_SECONDS: how often due retries are sent (0: only when an event is queued). */
+    pollIntervalMs: number;
+  };
+  /** TEAMS=on with an app id and password. Absent: no Teams bot. */
+  teams?: TeamsConfig;
+}
+
+/** The Teams bot's Azure app registration (docs/api/teams.md). */
+export interface TeamsConfig {
+  /** TEAMS_APP_ID: the bot's Microsoft App ID (client id of the app registration). */
+  appId: string;
+  /** TEAMS_APP_PASSWORD: a client secret of that app registration. */
+  appPassword: string;
+  /** TEAMS_APP_TENANT_ID: the Entra tenant of a single-tenant bot; "botframework.com" for multi-tenant. */
+  appTenantId: string;
+  /** TEAMS_SERVICE_URL_HOSTS: hosts the bot may answer to (Bot Connector service URLs). */
+  serviceUrlHosts: string[];
 }
 
 export interface SignInPolicy {
@@ -394,6 +432,42 @@ export function aiBudgetConfig(): AiBudgetConfig {
     alertPercents,
     priceInputPerMTok: price("AI_PRICE_INPUT_PER_MTOK", DEFAULT_AI_BUDGET.priceInputPerMTok),
     priceOutputPerMTok: price("AI_PRICE_OUTPUT_PER_MTOK", DEFAULT_AI_BUDGET.priceOutputPerMTok),
+  };
+}
+
+function onOff(name: string): boolean {
+  const value = optional(name, "off").toLowerCase();
+  if (value !== "on" && value !== "off") throw new Error(`${name} must be "on" or "off", not "${value}".`);
+  return value === "on";
+}
+
+function integrationsConfig(): IntegrationsConfig {
+  const teams = onOff("TEAMS");
+  const appId = optional("TEAMS_APP_ID", "");
+  const appPassword = optional("TEAMS_APP_PASSWORD", "");
+  if (teams && (!appId || !appPassword)) throw new Error("TEAMS=on needs TEAMS_APP_ID and TEAMS_APP_PASSWORD.");
+  return {
+    publicApi: onOff("PUBLIC_API"),
+    tokenTtlSeconds: integer("PUBLIC_API_TOKEN_TTL_SECONDS", 3_600, 60, 86_400),
+    defaultRateLimitPerMinute: integer("PUBLIC_API_RATE_LIMIT", 600, 1, 100_000),
+    webhooks: {
+      allowHttp: onOff("WEBHOOKS_ALLOW_HTTP"),
+      allowPrivateNetworks: onOff("WEBHOOKS_ALLOW_PRIVATE"),
+      pollIntervalMs: integer("WEBHOOKS_POLL_SECONDS", 15, 0, 3_600) * 1000,
+    },
+    ...(teams
+      ? {
+          teams: {
+            appId,
+            appPassword,
+            appTenantId: optional("TEAMS_APP_TENANT_ID", "botframework.com"),
+            serviceUrlHosts: optional("TEAMS_SERVICE_URL_HOSTS", "smba.trafficmanager.net,*.botframework.com")
+              .split(",")
+              .map((h) => h.trim().toLowerCase())
+              .filter(Boolean),
+          },
+        }
+      : {}),
   };
 }
 
@@ -889,6 +963,7 @@ export function loadConfig(envFile = resolve(PACKAGE_ROOT, ".env")): Config {
     aiBudget: aiBudgetConfig(),
     retention: retentionPolicyFromEnv(),
     ...(licensingConfig() ? { licensing: licensingConfig()! } : {}),
+    integrations: integrationsConfig(),
     auth: {
       required: optional("AUTH_REQUIRED", "true").toLowerCase() !== "false",
       sessionIdleMs: integer("SESSION_IDLE_MINUTES", 60, 5, 24 * 60) * 60_000,

@@ -1,0 +1,123 @@
+{{- if .Values.database.bundled }}
+{{- $ctx := dict "root" . "name" "database" "c" .Values.database }}
+{{- $d := .Values.database }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "arcus.component" $ctx }}
+  labels:
+    {{- include "arcus.labels" $ctx | nindent 4 }}
+spec:
+  clusterIP: None
+  selector:
+    {{- include "arcus.selectorLabels" $ctx | nindent 4 }}
+  ports:
+    - name: mysql
+      port: 3306
+      targetPort: mysql
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ include "arcus.component" $ctx }}
+  labels:
+    {{- include "arcus.labels" $ctx | nindent 4 }}
+spec:
+  # One server. High availability for the database is an external managed MySQL
+  # (docs/deployment/ha-install-runbook.md) or a MySQL operator, not this StatefulSet.
+  replicas: 1
+  serviceName: {{ include "arcus.component" $ctx }}
+  selector:
+    matchLabels:
+      {{- include "arcus.selectorLabels" $ctx | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "arcus.selectorLabels" $ctx | nindent 8 }}
+        {{- with .Values.podLabels }}{{ toYaml . | nindent 8 }}{{ end }}
+      annotations:
+        kubectl.kubernetes.io/default-container: mysql
+        {{- with include "arcus.podAnnotations" $ctx }}{{ . | nindent 8 }}{{ end }}
+    spec:
+      serviceAccountName: {{ include "arcus.serviceAccountName" . }}
+      automountServiceAccountToken: false
+      {{- include "arcus.podScheduling" $ctx | nindent 6 }}
+      terminationGracePeriodSeconds: 120
+      securityContext:
+        fsGroup: 999
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: mysql
+          image: {{ include "arcus.image" (dict "root" . "image" $d.image) }}
+          imagePullPolicy: {{ $d.image.pullPolicy }}
+          # The official image starts as root and drops to mysql (uid 999).
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+              add: ["CHOWN", "SETUID", "SETGID", "DAC_OVERRIDE", "FOWNER"]
+          args:
+            # The engine stores attachments in the database: allow large rows.
+            - --max-allowed-packet=64M
+            - --character-set-server=utf8mb4
+            - --collation-server=utf8mb4_unicode_ci
+            - --innodb-buffer-pool-size={{ $d.innodbBufferPoolSize }}
+            - --max-connections={{ $d.maxConnections }}
+            - --slow-query-log=ON
+            - --slow-query-log-file=/var/lib/mysql/slow.log
+            - --long-query-time={{ $d.longQueryTime }}
+          env:
+            {{- include "arcus.secretEnv" (dict "root" . "env" "MYSQL_ROOT_PASSWORD" "key" "database-root-password") | nindent 12 }}
+            {{- include "arcus.secretEnv" (dict "root" . "env" "ITOP_DB_PASSWORD" "key" "engine-db-password") | nindent 12 }}
+            {{- include "arcus.secretEnv" (dict "root" . "env" "SESSION_DB_PASSWORD" "key" "session-db-password") | nindent 12 }}
+            - { name: ITOP_DB_NAME, value: {{ $d.engineDatabase | quote }} }
+            - { name: ITOP_DB_USER, value: {{ $d.engineUser | quote }} }
+            - { name: SESSION_DB_NAME, value: {{ $d.sessionDatabase | quote }} }
+            - { name: SESSION_DB_USER, value: {{ $d.sessionUser | quote }} }
+          ports:
+            - name: mysql
+              containerPort: 3306
+          startupProbe:
+            exec:
+              command: ["sh", "-c", "mysqladmin ping -h 127.0.0.1 -uroot -p\"$MYSQL_ROOT_PASSWORD\" --silent"]
+            periodSeconds: 10
+            # The first start initialises the data directory: minutes on a slow disk.
+            failureThreshold: 60
+          readinessProbe:
+            exec:
+              command: ["sh", "-c", "mysqladmin ping -h 127.0.0.1 -uroot -p\"$MYSQL_ROOT_PASSWORD\" --silent"]
+            periodSeconds: 10
+            timeoutSeconds: 5
+          livenessProbe:
+            exec:
+              command: ["sh", "-c", "mysqladmin ping -h 127.0.0.1 -uroot -p\"$MYSQL_ROOT_PASSWORD\" --silent"]
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 5
+          resources:
+            {{- toYaml $d.resources | nindent 12 }}
+          volumeMounts:
+            - { name: data, mountPath: /var/lib/mysql }
+            - { name: init, mountPath: /docker-entrypoint-initdb.d, readOnly: true }
+      volumes:
+        - name: init
+          configMap:
+            name: {{ include "arcus.component" (dict "root" . "name" "scripts") }}
+            items:
+              - { key: 01-databases.sh, path: 01-databases.sh }
+            defaultMode: 0755
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+        labels:
+          {{- include "arcus.selectorLabels" $ctx | nindent 10 }}
+      spec:
+        accessModes: [ReadWriteOnce]
+        {{- with (default .Values.global.storageClass $d.persistence.storageClass) }}
+        storageClassName: {{ . }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ $d.persistence.size }}
+{{- end }}
