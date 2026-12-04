@@ -21,6 +21,8 @@ Branch `claude/readiness-ha-airgap-30e701` (on top of the Helm chart, PR #96). W
 | backend `npm run typecheck`; `npm test` (incl. 2 new RCA_AI_BASE_URL tests) | pass; 1060/1060 |
 | Index rebuild timing, MySQL 8.0.46 scratch server, 1 M-row synthetic ticket table (1.2 GB) | `ALTER TABLE ... FORCE` 134 s (~110 s/GB); FULLTEXT build stopped after 20 min (not used by Arcus) |
 
+CI on PR #100 (first run): "Security scans" failed on a `${{ github.base_ref }}` interpolation in a `run:` step of the new expand/contract job (semgrep shell-injection rule), fixed by passing it through `env:`; "Kubernetes chart" failed on shellcheck SC2319 in `deploy/preflight/test.sh` (from #96, failing on #96 too), fixed; `bash deploy/preflight/test.sh` passes locally after the fix.
+
 Bugs found and fixed before commit: the first proxy test blocked its own servers (spawnSync), rewritten async; `helm` (scoop shim) hung when stdin was not a terminal, scripts now pass `</dev/null`; a failed `helm template` was hidden inside the image-list pipeline, now fatal; files written from Windows had CRLF endings (shellcheck SC1017), normalised to LF.
 
 Found by the scan: the PDF library (jsPDF) contains a CDN address used only by an output mode Arcus never calls (exports use `save()`); recorded in the scanner as explained.

@@ -59,10 +59,10 @@ out=$(SCENARIO=good KUBECTL="$WORK/kubectl" bash "$HERE/arcus-preflight.sh" --pr
 grep -q '^FAIL  node-size' <<< "$out"; check "ha: 4-vCPU nodes too small for ha" $?
 grep -q '^PASS  rwx-storage .*file.csi.azure.com' <<< "$out"; check "ha: Azure Files offers RWX" $?
 grep -q '^WARN  zones .*2 zones' <<< "$out"; check "ha: two zones is a warning" $?
-[ "$rc" -eq 1 ]; check "ha: exit 1" $?
+check "ha: exit 1" "$(( rc == 1 ? 0 : 1 ))"
 
 out=$(SCENARIO=bad KUBECTL="$WORK/kubectl" bash "$HERE/arcus-preflight.sh" --profile standard 2>&1); rc=$?
-[ "$rc" -eq 1 ]; check "bad: exit 1" $?
+check "bad: exit 1" "$(( rc == 1 ? 0 : 1 ))"
 grep -q '^FAIL  k8s-version .*older than' <<< "$out"; check "bad: version too old" $?
 grep -q '^FAIL  node-count .*1 schedulable' <<< "$out"; check "bad: cordoned node not counted" $?
 grep -q '^FAIL  storage-class .*no default' <<< "$out"; check "bad: no default storage class" $?

@@ -368,4 +368,6 @@ jobs:
       - name: Rule tests
         run: node --test scripts/check-expand-contract.test.mjs
       - name: This change
-        run: node scripts/check-expand-contract.mjs --base "origin/${{ github.base_ref || 'main' }}"
+        env:
+          BASE_REF: ${{ github.base_ref || 'main' }}
+        run: node scripts/check-expand-contract.mjs --base "origin/$BASE_REF"
