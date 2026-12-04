@@ -1,0 +1,110 @@
+{
+  "generated": "2026-12-03",
+  "components": 881,
+  "shipped": 423,
+  "byRiskShipped": {
+    "permissive": 413,
+    "network-copyleft": 7,
+    "strong-copyleft": 2,
+    "weak-copyleft": 1
+  },
+  "byLicenceShipped": {
+    "MIT": 276,
+    "Apache-2.0": 76,
+    "ISC": 23,
+    "BSD-3-Clause": 14,
+    "BSD-2-Clause": 7,
+    "AGPL-3.0": 5,
+    "0BSD": 3,
+    "OFL-1.1": 2,
+    "(MIT OR EUPL-1.1+)": 1,
+    "Unlicense": 1,
+    "MIT-0": 1,
+    "MIT (Node.js); Alpine packages mixed, incl. GPL-2.0 busybox/musl MIT": 1,
+    "GPL-2.0-only (MySQL Community Server, with the Universal FOSS Exception)": 1,
+    "PHP-3.01 (PHP), Apache-2.0 (httpd); Debian packages mixed, incl. GPL": 1,
+    "(MPL-2.0 OR Apache-2.0)": 1,
+    "(MIT AND Zlib)": 1,
+    "MIT OR SEE LICENSE IN FEEL-FREE.md": 1,
+    "MIT AND ISC": 1,
+    "BSD-2-Clause (nginx); Alpine packages mixed": 1,
+    "GPL-2.0-or-later (CKEditor 5; verify)": 1,
+    "Apache-2.0 WITH LLVM-exception": 1,
+    "(MIT OR GPL-3.0+)": 1,
+    "(ours; installed into the AGPL engine, see CMP-09)": 1,
+    "AGPL-3.0-or-later": 1,
+    "LGPL-3.0-or-later": 1
+  },
+  "flaggedShipped": [
+    {
+      "source": "docker/docker-compose.prod.yml",
+      "name": "mysql",
+      "version": "8.4.13",
+      "licence": "GPL-2.0-only (MySQL Community Server, with the Universal FOSS Exception)",
+      "risk": "strong-copyleft"
+    },
+    {
+      "source": "iTop (engine JS)",
+      "name": "ckeditor5-itop-build",
+      "version": "3.3.0",
+      "licence": "GPL-2.0-or-later (CKEditor 5; verify)",
+      "risk": "strong-copyleft"
+    },
+    {
+      "source": "itop-extensions/approval-base",
+      "name": "approval-base (Combodo engine extension)",
+      "version": "",
+      "licence": "AGPL-3.0",
+      "risk": "network-copyleft"
+    },
+    {
+      "source": "itop-extensions/arcus-*",
+      "name": "arcus engine extensions (4)",
+      "version": "",
+      "licence": "(ours; installed into the AGPL engine, see CMP-09)",
+      "risk": "network-copyleft"
+    },
+    {
+      "source": "itop-extensions/combodo-approval-extended",
+      "name": "combodo-approval-extended (Combodo engine extension)",
+      "version": "",
+      "licence": "AGPL-3.0",
+      "risk": "network-copyleft"
+    },
+    {
+      "source": "itop-extensions/combodo-coverage-windows-computation",
+      "name": "combodo-coverage-windows-computation (Combodo engine extension)",
+      "version": "",
+      "licence": "AGPL-3.0",
+      "risk": "network-copyleft"
+    },
+    {
+      "source": "itop-extensions/combodo-sla-computation",
+      "name": "combodo-sla-computation (Combodo engine extension)",
+      "version": "",
+      "licence": "AGPL-3.0",
+      "risk": "network-copyleft"
+    },
+    {
+      "source": "itop-extensions/itop-approval-portal",
+      "name": "itop-approval-portal (Combodo engine extension)",
+      "version": "",
+      "licence": "AGPL-3.0",
+      "risk": "network-copyleft"
+    },
+    {
+      "source": "iTop/",
+      "name": "ITSM engine (Combodo iTop)",
+      "version": "3.4.0",
+      "licence": "AGPL-3.0-or-later",
+      "risk": "network-copyleft"
+    },
+    {
+      "source": "iTop/composer.lock",
+      "name": "tecnickcom/tcpdf",
+      "version": "6.11.2",
+      "licence": "LGPL-3.0-or-later",
+      "risk": "weak-copyleft"
+    }
+  ]
+}
