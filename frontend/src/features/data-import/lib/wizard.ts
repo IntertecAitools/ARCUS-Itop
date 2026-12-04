@@ -1,5 +1,38 @@
-import type { MappingOptions } from '@/features/records';
+import type { ClassInfo, MappingOptions } from '@/features/records';
 import type { ImportClass, PlannedAction, RowOutcome, SyncAttribute } from '../types';
+
+/**
+ * The class as an import of it sees it: only the fields it may fill (a
+ * historical ticket takes what a closed ticket says, nothing that drives
+ * its lifecycle), plus its columns that are not fields (`legacy_ref`), so
+ * the mapping step offers them like any other.
+ */
+export function importInfo(info: ClassInfo, cls: ImportClass | undefined, extraLabel?: (code: string, fallback: string) => string): ClassInfo {
+  const extra = cls?.extraFields ?? [];
+  const allowed = cls?.allowedFields;
+  if (!allowed && extra.length === 0) return info;
+  return {
+    ...info,
+    writable: [...extra.map((e) => e.code), ...info.writable.filter((code) => !allowed || allowed.includes(code))],
+    fields: {
+      ...info.fields,
+      ...Object.fromEntries(extra.map((e) => [e.code, { type: 'String', ui: 'scalar' as const, required: e.required, hasDefault: false }])),
+    },
+    labels: {
+      ...info.labels,
+      fields: {
+        ...info.labels.fields,
+        ...Object.fromEntries(extra.map((e) => [e.code, extraLabel ? extraLabel(e.code, e.label) : e.label])),
+      },
+    },
+  };
+}
+
+/** A CSV with just the headings an import reads, for the admin to fill in. */
+export function templateCsv(cls: ImportClass): Blob {
+  const quote = (h: string) => (/[",;\n]/.test(h) ? `"${h.replace(/"/g, '""')}"` : h);
+  return new Blob([`﻿${cls.template.map(quote).join(',')}\n`], { type: 'text/csv;charset=utf-8' });
+}
 
 /**
  * The fields a reference column can name its record by, first preferred. A

@@ -1,7 +1,8 @@
 import { AppError, badRequest, notFound } from "../../core/errors.js";
 import type { ItopClient } from "../../itop/client.js";
 import { normalizeObjects } from "../../itop/normalize.js";
-import { str } from "../../shared/ticket-mapping.js";
+import { oqlString, str } from "../../shared/ticket-mapping.js";
+import { calendarById, presetById, REGIONAL_CALENDARS, REGIONAL_PRESETS } from "./regional.js";
 import {
   WEEKDAYS,
   type AssignmentInput,
@@ -302,6 +303,66 @@ export class BusinessHoursService {
   async deleteHoliday(id: string): Promise<void> {
     await this.exists("Holiday", id);
     await this.client.call("core/delete", { class: "Holiday", key: Number(id), comment: COMMENT });
+  }
+
+  /* --------------------------------------------------------------------- *
+   * Regional presets and holiday calendars (FUN-07)
+   * --------------------------------------------------------------------- */
+
+  /** The shipped UAE and KSA working weeks and public-holiday calendars. */
+  regional() {
+    return { presets: REGIONAL_PRESETS, calendars: REGIONAL_CALENDARS };
+  }
+
+  /** Creates the preset's coverage window, or finds the one already made from it (same name). */
+  async applyPreset(presetId: string): Promise<{ id: string; created: boolean }> {
+    const preset = presetById(presetId);
+    if (!preset) throw notFound(`There is no regional preset "${presetId}".`);
+    const existing = await this.write(() =>
+      this.rows("CoverageWindow", "name", `SELECT CoverageWindow WHERE name = '${oqlString(preset.name)}'`),
+    );
+    if (existing[0]) return { id: String(existing[0].id), created: false };
+    const made = await this.createWindow({ name: preset.name, description: preset.description, intervals: preset.intervals });
+    return { ...made, created: true };
+  }
+
+  /**
+   * Creates the country's holiday calendar (or reuses it, same name) and adds
+   * the holidays it lacks; a date already in the calendar is left as the
+   * administrator set it. `year` limits it to one year.
+   */
+  async applyCalendar(calendarId: string, year?: number): Promise<{ id: string; added: number; skipped: number; provisional: number }> {
+    const shipped = calendarById(calendarId);
+    if (!shipped) throw notFound(`There is no regional holiday calendar "${calendarId}".`);
+    const found = await this.write(() =>
+      this.rows("HolidayCalendar", "name", `SELECT HolidayCalendar WHERE name = '${oqlString(shipped.name)}'`),
+    );
+    const id = found[0] ? String(found[0].id) : (await this.createCalendar({ name: shipped.name })).id;
+    const have = new Set(
+      (await this.rows("Holiday", "date", `SELECT Holiday WHERE calendar_id = ${Number(id)}`)).map((h) =>
+        str(h.fields["date"]).slice(0, 10),
+      ),
+    );
+    let added = 0;
+    let skipped = 0;
+    let provisional = 0;
+    for (const h of shipped.holidays) {
+      if (year !== undefined && !h.date.startsWith(String(year))) continue;
+      if (have.has(h.date)) {
+        skipped += 1;
+        continue;
+      }
+      await this.client.call("core/create", {
+        class: "Holiday",
+        fields: { name: `${h.name} / ${h.nameAr}`.slice(0, 255), date: h.date, calendar_id: Number(id) },
+        comment: COMMENT,
+        output_fields: "id",
+      });
+      have.add(h.date);
+      added += 1;
+      if (h.provisional) provisional += 1;
+    }
+    return { id, added, skipped, provisional };
   }
 
   /** Sets (or clears) the coverage window of one service on a customer contract. */

@@ -321,6 +321,8 @@ function tokensToPlaceholders(text: string, recordType: string, appBaseUrl: stri
   });
 }
 
+const ARABIC = /[؀-ۿ]/;
+
 /** Our plain text (blank line = paragraph) to the HTML body iTop sends. */
 export function bodyToItop(text: string, recordType: string, appBaseUrl: string | undefined): string {
   const paragraphs = text
@@ -329,7 +331,8 @@ export function bodyToItop(text: string, recordType: string, appBaseUrl: string 
     .map((p) => p.trim())
     .filter(Boolean);
   return paragraphs
-    .map((p) => `<p>${escapeHtml(p).replace(/\n/g, "<br>")}</p>`)
+    // An Arabic paragraph (bilingual templates, FUN-06) reads right to left.
+    .map((p) => `<p${ARABIC.test(p) ? ' dir="rtl" style="text-align:right"' : ""}>${escapeHtml(p).replace(/\n/g, "<br>")}</p>`)
     .map((p) => tokensToPlaceholders(p, recordType, appBaseUrl, true))
     .join("\n");
 }
