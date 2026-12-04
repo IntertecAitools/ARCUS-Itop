@@ -324,7 +324,15 @@ function buildStores(config: Config, logger: Logger | undefined): Stores {
     user: store.user,
     password: store.password,
     database: store.database,
-    connectionLimit: 10,
+    // Sessions are read on every request: a pool sized to the BFF's
+    // concurrency (SESSION_DB_POOL_SIZE), connections kept alive through
+    // firewalls and NAT, idle ones closed after a minute down to a floor.
+    connectionLimit: store.poolSize ?? 10,
+    maxIdle: Math.min(store.poolSize ?? 10, 4),
+    idleTimeout: 60_000,
+    enableKeepAlive: true,
+    keepAliveInitialDelay: 30_000,
+    connectTimeout: 10_000,
   });
   return {
     sessions: new MySqlSessionStore(pool, store.secret, sessionIdleMs, sessionMaxMs),
