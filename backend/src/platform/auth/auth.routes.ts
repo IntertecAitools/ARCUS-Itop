@@ -18,6 +18,9 @@ export { SESSION_COOKIE };
 const PUBLIC_PATHS = new Set([
   "/health",
   "/health/upstream",
+  "/health/lanes",
+  // Monitoring tools: the route checks EVENTS_TOKEN itself.
+  "/api/events/ingest",
   "/api/auth/login",
   "/api/auth/me",
   "/api/auth/logout",
