@@ -31,7 +31,17 @@ const PUBLIC_PATHS = new Set([
   "/api/auth/register",
   "/api/branding",
   "/api/branding/logo/:tenant",
+  // The Teams bot's endpoint: the Bot Framework's signed token is its check (platform/integrations/teams).
+  "/api/integrations/teams/messages",
 ]);
+
+/**
+ * The public API (platform/integrations): bearer tokens from its own token
+ * endpoint, checked by its own guard. No session, no Origin check -- a
+ * bearer token is not sent by a browser on its own, so it cannot be ridden
+ * cross-site the way a cookie can.
+ */
+const PUBLIC_API_PREFIX = "/api/public/";
 
 /**
  * Sessions still waiting for an authenticator code, by request. They are not
@@ -113,8 +123,13 @@ export function registerAuth(app: FastifyInstance, services: Services): void {
     // (they can still sign out or see the sign-in page) and is refused on
     // every other one.
     const caller = resolution.refused ? undefined : signedIn;
-    enterRequestContext(caller, resolution.tenant);
     const path = request.routeOptions.url;
+    if (path?.startsWith(PUBLIC_API_PREFIX)) {
+      // Nobody is bound from a cookie here: the public API's guard binds the client.
+      enterRequestContext(undefined, undefined);
+      return;
+    }
+    enterRequestContext(caller, resolution.tenant);
     if (resolution.refused && signedIn && !(path !== undefined && PUBLIC_PATHS.has(path))) {
       throw resolution.refused;
     }

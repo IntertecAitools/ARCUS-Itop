@@ -118,6 +118,7 @@ import { SubjectRequestService } from "./platform/data-rights/subject-requests.j
 import { CustomerExportService } from "./platform/data-rights/customer-export.js";
 import { ContractEndService } from "./platform/data-rights/contract-end.js";
 import type { SignInPolicy } from "./config/env.js";
+import { buildIntegrations, type Integrations } from "./platform/integrations/index.js";
 
 /** No MFA, no single sign-on: what a Config without a sign-in policy (tests) means. */
 const PASSWORD_ONLY: SignInPolicy = {
@@ -218,6 +219,8 @@ export interface Services {
   customerExport: CustomerExportService;
   /** Contract-end deletion and its certificate (BKP-14). */
   contractEnd: ContractEndService;
+  /** Public API, webhooks and Teams (platform/integrations); absent without INTEGRATIONS config (tests). */
+  integrations?: Integrations;
 }
 
 export interface BuildServicesOptions {
@@ -266,6 +269,12 @@ export interface BuildServicesOptions {
   licenceRegister?: RegisterStore;
   /** Stands in for Intertec's activation and revocation addresses in tests. */
   licenceFetch?: typeof fetch;
+  /** Stands in for the network (webhook receivers, Microsoft), DNS and the clock of the integrations, in tests. */
+  integrationFetch?: typeof fetch;
+  integrationLookup?: (host: string) => Promise<string[]>;
+  integrationClock?: () => number;
+  /** 0: webhook events wait for an explicit flush (tests). */
+  integrationEventDelayMs?: number;
   logger?: Logger;
 }
 
@@ -334,7 +343,8 @@ export function buildServices(config: Config, options: BuildServicesOptions = {}
     options.navigation ?? Navigation.fromFile(config.navigationPath, schema);
   // Every service talks to iTop through the tenant guard: the one place
   // tenancy is enforced (platform/tenancy/scoped-client.ts).
-  const client = new TenantScopedClient(options.client ?? new ItopClient(config, options.logger), schema).asClient();
+  const scoped = new TenantScopedClient(options.client ?? new ItopClient(config, options.logger), schema);
+  const client = scoped.asClient();
   const objects = new ObjectsService(client, schema, config.itop.defaultComment, config.itop.timezone);
   const currentContact = new CurrentContact(client, config.itop.user);
   const defaultOrganization = new DefaultOrganization(
@@ -539,6 +549,29 @@ export function buildServices(config: Config, options: BuildServicesOptions = {}
     contractEnd: new ContractEndService(client, bffRecords),
   };
   wireUsage(services, options);
+  if (config.integrations) {
+    services.integrations = buildIntegrations({
+      config: config.integrations,
+      secret: config.auth.secret,
+      appBaseUrl: config.appBaseUrl ?? "",
+      productName: config.publicName ?? "Servicedesk",
+      documents,
+      schema,
+      objects,
+      scoped,
+      client,
+      tenancy,
+      tenantStore,
+      approvals: services.approvals,
+      portal,
+      audit: signInAudit,
+      ...(options.logger ? { logger: options.logger } : {}),
+      ...(options.integrationFetch ? { fetch: options.integrationFetch } : {}),
+      ...(options.integrationLookup ? { lookup: options.integrationLookup } : {}),
+      ...(options.integrationClock ? { now: options.integrationClock } : {}),
+      ...(options.integrationEventDelayMs !== undefined ? { eventDelayMs: options.integrationEventDelayMs } : {}),
+    });
+  }
   return services;
 }
 

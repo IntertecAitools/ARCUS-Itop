@@ -4,6 +4,23 @@ Every test run, newest last. Entries are appended automatically by `.claude/hook
 
 ## Sessions
 
+### 2026-12-04 — Public API, webhooks, Teams (FUN-17, SEC-14, FUN-09, PAT-13)
+
+Branch `claude/readiness-public-api-b7734b`. Unit and route tests only: Docker Desktop was not running, so nothing ran against a real engine, and no Microsoft tenant exists for the bot. The automatic hook did not record these runs from this worktree, so they are listed here by hand.
+
+| Check | Result |
+|---|---|
+| `test/integrations.test.ts` (new, 41 tests) | passed, 41/41, three runs in a row |
+| Backend unit tests (`npm test`) | passed, 1099/1099 |
+| Backend typecheck, build | passed |
+| `npm run api:openapi` | wrote `docs/api/openapi.json`; a test compares it with the served document and checks it never names the engine |
+
+What the new tests cover: the OAuth token endpoint (Basic and form credentials, wrong secret, wrong grant, scope narrowing and `invalid_scope`, failed-attempt slow-down); the bearer guard (no token, forged, expired, revoked by secret rotation, disable and scope narrowing; a session cookie is not a way in); scopes per route; per-client rate limits with `RateLimit-*` and `Retry-After`, independent per client; IP allow-lists at the token endpoint and on every call (v4, v6, mapped); tenant isolation end to end over a small two-tenant engine (lists, filters, reads, updates, lifecycle actions and creates cannot cross tenants; client and webhook administration kept to the tenant; every engine call ran as the service account); webhooks (Standard Webhooks test vector, verify/tamper/replay, delivery only to the record's own tenant, events from the public API and from a staff screen, retry schedule, give-up after 7 attempts, redeliver, refusal of http, private, loopback and metadata addresses at save and at send); the deprecation register (12-month rule, `Deprecation`/`Sunset`/`Link`, 410 after sunset); the Teams bot (Bot Framework JWT: missing, wrong audience, issuer, expiry, service URL, unknown key, forged signature; link codes made signed-in, single use; raising a request as the linked person; a disabled account stops the bot; replies never sent to a non-Microsoft host; unlink).
+
+Bugs found and fixed before the commit: the Teams handler returned un-awaited reply promises inside `try`, so a failed reply escaped as a 500 (now the whole dispatch is awaited); delivery-log keys made in the same millisecond sorted at random (a sequence number now keeps them in order).
+
+Not covered: the public API against the real engine (field validation of real creates, lifecycle actions, polymorphic CI and change reads); webhooks to a real receiver over the internet (and the production egress rules, which do not allow it yet); the Teams bot against a real Azure Bot and Teams client (single-tenant token issuer, card rendering, Action.Submit payloads); MySQL-backed stores for clients, webhooks and links (memory store only in tests).
+
 ### 2026-12-03/04 — Performance readiness (PRF-01, 02, 03, 05, 12): load, soak, large history, database tuning
 
 Branch `claude/readiness-performance-bb6b91`. Docker Desktop was down on 2026-12-03 (C: had ~200 MB free; Docker's disk image is on C:) and not running on 2026-12-04, and the laptop had 1–3 GB of free memory and 80–100 % CPU from other sessions. So **nothing ran against the real engine**: load and soak ran against the real BFF with a stand-in engine (`backend/scripts/load/fake-itop.mjs`, a queue model of 4 cores × 70 ms), and the large-history generator ran on a scratch MySQL 8.0.46 instance (data on D:, port 3399) with tables shaped like the engine's. Details and numbers: `docs/performance-load-test.md`, `docs/performance-db-tuning.md`.

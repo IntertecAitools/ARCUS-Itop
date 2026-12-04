@@ -27,6 +27,7 @@ import { registerInboxRoutes } from "./platform/inbox/inbox.routes.js";
 import { registerPortalRoutes } from "./platform/portal/portal.routes.js";
 import { registerApprovalRoutes } from "./platform/approvals/approvals.routes.js";
 import { registerLicensing } from "./platform/licensing/index.js";
+import { registerIntegrationGuard, registerIntegrations } from "./platform/integrations/index.js";
 import { buildServices, type BuildServicesOptions, type Services } from "./services.js";
 
 export interface BuildAppResult {
@@ -98,6 +99,9 @@ export function buildApp(config: Config, options: BuildServicesOptions = {}): Bu
   // First: the guard binds the signed-in user to every request after it.
   registerAuth(app, services);
   app.addHook("onClose", async () => services.sessions.close());
+  // Then the public API's own guard (bearer tokens), which binds the API
+  // client and its tenant the way the sign-in guard binds a user.
+  registerIntegrationGuard(app, services);
   // Then the licence guard (LICENSING=warn|enforce; not loaded when off):
   // read-only mode needs the caller and tenant the sign-in guard bound.
   if (services.licensing) {
@@ -137,6 +141,7 @@ export function buildApp(config: Config, options: BuildServicesOptions = {}): Bu
   registerApprovalRoutes(app, services);
   registerLookupRoutes(app, services);
   registerAttachmentRoutes(app, services);
+  registerIntegrations(app, services);
 
   // Business modules come from the registry — this file never names one.
   // Adding a module is one entry in src/config/modules.ts and nothing here.
