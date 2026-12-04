@@ -1,0 +1,3 @@
+name,org_id->name,status,business_criticity,location_id->name,serialnumber,asset_number,cpu,ram,managementip,move2production,description
+example-dc01,Example Trading LLC,production,high,Example HQ Dubai,SN-DC01,A-0001,8,32768,10.0.0.10,2024-03-01,Domain controller
+example-erp01,Example Trading LLC,production,high,Example HQ Dubai,SN-ERP01,A-0002,16,65536,10.0.0.20,2024-05-15,ERP application server

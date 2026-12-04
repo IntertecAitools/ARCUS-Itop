@@ -1,0 +1,3 @@
+name,org_id->name,status,business_criticity,description
+Example ERP,Example Trading LLC,active,high,Finance and supply chain
+Example Email,Example Trading LLC,active,medium,Corporate email
