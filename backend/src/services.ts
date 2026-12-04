@@ -123,6 +123,9 @@ import { FeatureFlags } from "./platform/feature-flags/feature-flags.js";
 import { encryptingClient } from "./platform/field-encryption/encrypting-client.js";
 import { FieldCipher, keyProviderFromConfig } from "./platform/field-encryption/field-crypto.js";
 import { FieldEncryptionService } from "./platform/field-encryption/field-encryption.service.js";
+import { OrdersService } from "./platform/orders/orders.service.js";
+import { deskIssuer } from "./platform/orders/licence-issuer.js";
+import { EvaluationsService } from "./platform/evaluations/evaluations.service.js";
 
 /** No MFA, no single sign-on: what a Config without a sign-in policy (tests) means. */
 const PASSWORD_ONLY: SignInPolicy = {
@@ -229,6 +232,12 @@ export interface Services {
   featureFlags: FeatureFlags;
   /** Sensitive fields encrypted before they reach iTop (DPP-08). */
   fieldEncryption: FieldEncryptionService;
+  /** Outgoing mail, when a mail server is configured. */
+  mailer?: Mailer;
+  /** Orders: tenant, licence and invoice schedule; renewal reminders (SAS-03). */
+  orders: OrdersService;
+  /** Thirty-day evaluation tenants with demo data (SAS-05). */
+  evaluations: EvaluationsService;
 }
 
 export interface BuildServicesOptions {
@@ -564,8 +573,28 @@ export function buildServices(config: Config, options: BuildServicesOptions = {}
     documents,
     featureFlags,
     fieldEncryption,
+    ...(mailer ? { mailer } : {}),
+    // Replaced below, once the licence module (and its desk) is known.
+    orders: undefined as unknown as OrdersService,
+    evaluations: undefined as unknown as EvaluationsService,
   };
   wireUsage(services, options);
+  const issuer = deskIssuer(services.licensing, services.licenceDesk);
+  const productName = config.publicName ?? "Servicedesk";
+  const platformDeps = {
+    store: documents,
+    tenants: tenantStore,
+    client,
+    flags: featureFlags,
+    tenancy: tenancy.enabled,
+    ...(issuer ? { issuer } : {}),
+    ...(mailer ? { mailer } : {}),
+    productName,
+    ...(options.logger ? { logger: options.logger } : {}),
+    ...(options.licenceClock ? { now: options.licenceClock } : {}),
+  };
+  services.orders = new OrdersService({ ...platformDeps, ...(product.orders.notifyEmail ? { notifyEmail: product.orders.notifyEmail } : {}) });
+  services.evaluations = new EvaluationsService({ ...platformDeps, days: product.evaluation.days });
   return services;
 }
 
