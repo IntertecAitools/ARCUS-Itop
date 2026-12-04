@@ -15,9 +15,11 @@
  *
  * Single-tenant restore and restore into a sandbox (docs/operations/tenant-restore.md);
  * every one is a dry run unless --apply is given, and needs the tenant_restore flag:
- *   npm run data -- restore-plan --from D:estorecme-snapshot --tenant acme [--out plan.json]
- *   npm run data -- restore --from <snapshot> --tenant acme --mode recreate-deleted|revert-changed  *        [--type Ticket] [--id 812] [--apply]
- *   npm run data -- restore-copy --from <snapshot> --tenant acme-sandbox --org-map 12=301 [--org-map 13=302]  *        [--keep-outside-keys] [--apply]
+ *   npm run data -- restore-plan --from D:\restore\acme-snapshot --tenant acme [--out plan.json]
+ *   npm run data -- restore --from <snapshot> --tenant acme --mode recreate-deleted|revert-changed \
+ *        [--type Ticket] [--id 812] [--apply]
+ *   npm run data -- restore-copy --from <snapshot> --tenant acme-sandbox --org-map 12=301 [--org-map 13=302] \
+ *        [--keep-outside-keys] [--apply]
  *
  * In production, in the bff container (dist/cli/data.js), with --out on a
  * mounted volume. `delete` cannot be undone: take the export first, and run

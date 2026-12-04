@@ -9,7 +9,7 @@ import type { ImportRequest } from "../../modules/data-import/data-import.types.
  * other import (modules/data-import).
  *
  * The mapping spec for every vendor, including the objects not loaded
- * here (tickets, history), is docs/migration/FUN-12-migration-mapping.md.
+ * here (tickets, history), is docs/delivery/FUN-12-migration-mapping.md.
  */
 export const VENDORS = {
   servicenow: "ServiceNow",
