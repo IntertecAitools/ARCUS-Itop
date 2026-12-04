@@ -77,7 +77,8 @@ async function main() {
         env: {
           EVENTS_TOKEN: TOKEN,
           EVENTS_INTERVAL_MS: '500',
-          EVENTS_BATCH: '200',
+          EVENTS_BATCH: arg('worker-batch', '500'),
+          EVENTS_WORKER_CONCURRENCY: BACKGROUND_CAP,
           EVENTS_QUEUE_MAX: QUEUE_MAX,
           ITOP_MAX_CONCURRENCY: String(CORES * 2),
           ITOP_BACKGROUND_MAX_CONCURRENCY: BACKGROUND_CAP,
@@ -115,7 +116,7 @@ async function main() {
     while (probing) {
       try {
         const l = await (await fetch(`${stack.bff}/health/lanes`)).json();
-        queue.push({ t: (Date.now() - startedAt) / 1000, depth: l.events?.depth ?? NaN, created: l.events?.totals?.created ?? 0, appended: l.events?.totals?.appended ?? 0, accepted: l.events?.totals?.accepted ?? 0, refused: l.events?.totals?.refused ?? 0, interactiveQueued: l.lanes?.interactive?.queued ?? 0, backgroundActive: l.lanes?.background?.active ?? 0 });
+        queue.push({ t: (Date.now() - startedAt) / 1000, depth: l.events?.depth ?? NaN, created: l.events?.totals?.created ?? 0, appended: l.events?.totals?.appended ?? 0, incidents: l.events?.totals?.incidents ?? 0, entries: l.events?.totals?.entries ?? 0, accepted: l.events?.totals?.accepted ?? 0, refused: l.events?.totals?.refused ?? 0, interactiveQueued: l.lanes?.interactive?.queued ?? 0, backgroundActive: l.lanes?.background?.active ?? 0 });
       } catch {
         /* skip */
       }
@@ -161,8 +162,8 @@ async function main() {
   await Promise.all(inflight);
   const stormSeconds = DURATION / 1000;
 
-  // ---- drain: wait until the queue is empty (or 3 more minutes), then probe "after" ----
-  const drainUntil = Date.now() + 180_000;
+  // ---- drain: wait until the queue is empty (or 5 more minutes), then probe "after" ----
+  const drainUntil = Date.now() + 300_000;
   let drainedAt = NaN;
   while (Date.now() < drainUntil) {
     const last = queue.at(-1);
@@ -197,7 +198,8 @@ async function main() {
     ingestP50: pct(ingest.ms, 50),
     ingestP95: pct(ingest.ms, 95),
     processedEvents: processed,
-    incidentsCreated: final.created ?? 0,
+    incidentsCreated: final.incidents ?? 0,
+    caseLogEntries: final.entries ?? 0,
     processedPerSecond: Number.isNaN(drainSeconds) ? null : Number((processed / drainSeconds).toFixed(1)),
     drainSeconds: Number.isNaN(drainSeconds) ? null : Math.round(drainSeconds),
     peakQueueDepth: Math.max(0, ...queue.map((q) => q.depth || 0)),
@@ -208,14 +210,14 @@ async function main() {
     '',
     EXTERNAL ? `Existing stack ${stack.bff}.` : `**Stand-in engine** (fake-itop.mjs, ${CORES} cores × 70 ms) and one real BFF process with an in-memory queue, on the shared test laptop. Not real-engine numbers.`,
     '',
-    `Storm: ${RATE} events/s offered for ${stormSeconds} s in batches of ${BATCH}, ${FAULTS} distinct faults; worker every 500 ms, 200 a batch, background lane cap ${BACKGROUND_CAP}.`,
+    `Storm: ${RATE} events/s offered for ${stormSeconds} s in batches of ${BATCH}, ${FAULTS} distinct faults; worker every 500 ms, ${arg('worker-batch', '500')} a batch, background lane cap ${BACKGROUND_CAP}.`,
     '',
     '| | Result |',
     '| --- | --- |',
     `| Accepted | **${result.acceptedPerSecond} events/s** (${ingest.accepted} of ${ingest.sent}); ingest p50 ${result.ingestP50} ms, p95 ${result.ingestP95} ms |`,
     `| Refused (429, back-pressure) | ${ingest.refused} |`,
     `| Errors | ${ingest.errors} |`,
-    `| Processed by the worker | ${processed} events into **${result.incidentsCreated} incidents** (${result.incidentsCreated ? (processed / result.incidentsCreated).toFixed(0) : '–'} events per incident) |`,
+    `| Processed by the worker | ${processed} events into **${result.incidentsCreated} incidents** and ${result.caseLogEntries} case-log entries: ${result.incidentsCreated + result.caseLogEntries ? (processed / (result.incidentsCreated + result.caseLogEntries)).toFixed(1) : '–'} events per engine write |`,
     `| Drain rate | ${result.processedPerSecond ?? 'not drained in time'} events/s; queue empty ${result.drainSeconds ?? '–'} s after the storm began; peak depth ${result.peakQueueDepth} |`,
     '',
     '## Agent list read (one a second) before, during and after',

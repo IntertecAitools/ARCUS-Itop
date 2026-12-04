@@ -41,15 +41,18 @@ export interface EventsConfig {
   correlationWindowMs: number;
   leaseMs: number;
   maxAttempts: number;
+  /** Groups written to the engine at once; keep at or under the background lane's cap. */
+  concurrency: number;
 }
 
 export const DEFAULT_EVENTS: Omit<EventsConfig, "token"> = {
   queueMax: 50_000,
-  batchSize: 100,
+  batchSize: 500,
   intervalMs: 2_000,
   correlationWindowMs: 15 * 60_000,
   leaseMs: 120_000,
   maxAttempts: 5,
+  concurrency: 2,
 };
 
 const SEVERITIES: readonly Severity[] = ["critical", "major", "minor", "warning", "info", "ok"];
@@ -58,12 +61,15 @@ const MAX_TEXT = 4_000;
 /** Events listed in one case-log entry; the rest are counted. */
 const LOG_LIST = 20;
 
+/** Counts of events, except `incidents` (incidents opened) and `entries` (case-log entries added). */
 export interface DrainResult {
   claimed: number;
   created: number;
   appended: number;
   dropped: number;
   failed: number;
+  incidents: number;
+  entries: number;
 }
 
 export interface EventsTotals extends DrainResult {
@@ -133,7 +139,7 @@ const line = (e: QueuedEvent) =>
 export class EventIntakeService {
   private timer?: NodeJS.Timeout;
   private inFlight?: Promise<DrainResult>;
-  private readonly totals: EventsTotals = { accepted: 0, refused: 0, claimed: 0, created: 0, appended: 0, dropped: 0, failed: 0 };
+  private readonly totals: EventsTotals = { accepted: 0, refused: 0, claimed: 0, created: 0, appended: 0, dropped: 0, failed: 0, incidents: 0, entries: 0 };
 
   constructor(
     readonly config: EventsConfig,
@@ -207,25 +213,33 @@ export class EventIntakeService {
   }
 
   private async drainOnce(): Promise<DrainResult> {
-    const result: DrainResult = { claimed: 0, created: 0, appended: 0, dropped: 0, failed: 0 };
+    const result: DrainResult = { claimed: 0, created: 0, appended: 0, dropped: 0, failed: 0, incidents: 0, entries: 0 };
     const events = await this.queue.claim(this.config.batchSize, this.config.leaseMs);
     result.claimed = events.length;
     // Grouped by key, each group in time order: one engine write per group.
     const groups = new Map<string, QueuedEvent[]>();
     for (const e of events) (groups.get(e.key) ?? groups.set(e.key, []).get(e.key)!).push(e);
-    for (const group of groups.values()) {
-      group.sort((a, b) => a.occurredAt.localeCompare(b.occurredAt));
-      try {
-        const outcome = await this.handleGroup(group);
-        result[outcome] += group.length;
-        await this.queue.ack(group.map((e) => e.id));
-      } catch (error) {
-        result.failed += group.length;
-        this.logger?.warn({ err: error, key: group[0]!.key, events: group.length }, "event intake: group failed, will retry");
-        await this.queue.retry(group.map((e) => e.id), this.config.maxAttempts);
+    // Groups have distinct keys, so they can be written side by side; the
+    // background lane's cap still bounds what reaches the engine.
+    const pending = [...groups.values()];
+    const work = async () => {
+      for (let group = pending.shift(); group; group = pending.shift()) {
+        group.sort((a, b) => a.occurredAt.localeCompare(b.occurredAt));
+        try {
+          const outcome = await this.handleGroup(group);
+          result[outcome] += group.length;
+          if (outcome === "created") result.incidents += 1;
+          if (outcome === "appended") result.entries += 1;
+          await this.queue.ack(group.map((e) => e.id));
+        } catch (error) {
+          result.failed += group.length;
+          this.logger?.warn({ err: error, key: group[0]!.key, events: group.length }, "event intake: group failed, will retry");
+          await this.queue.retry(group.map((e) => e.id), this.config.maxAttempts);
+        }
       }
-    }
-    for (const k of ["claimed", "created", "appended", "dropped", "failed"] as const) this.totals[k] += result[k];
+    };
+    await Promise.all(Array.from({ length: Math.max(1, this.config.concurrency) }, work));
+    for (const k of ["claimed", "created", "appended", "dropped", "failed", "incidents", "entries"] as const) this.totals[k] += result[k];
     return result;
   }
 

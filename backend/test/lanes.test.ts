@@ -44,6 +44,14 @@ async function engine(name: string) {
 }
 
 const tick = (ms = 30) => new Promise((r) => setTimeout(r, ms));
+/** Waits for a condition (the host may be slow), failing after `ms`. */
+async function until(cond: () => boolean, ms = 10_000): Promise<void> {
+  const end = Date.now() + ms;
+  while (!cond()) {
+    if (Date.now() > end) throw new Error("condition not met in time");
+    await tick(10);
+  }
+}
 
 describe("lanes (PRF-06)", () => {
   it("classifies dashboards, dashlets, exports and saved-query results as reporting", () => {
@@ -89,15 +97,14 @@ describe("lanes (PRF-06)", () => {
     primary.hold(true);
     // Five heavy reports: one runs, four wait in the reporting lane.
     const reports = Array.from({ length: 5 }, () => runInLane("reporting", () => client.call("core/get", { class: "Ticket", key: "SELECT Ticket" })));
-    await tick();
+    await until(() => client.laneStats().reporting.queued === 4 && primary.held === 1);
     assert.equal(client.laneStats().reporting.active, 1);
-    assert.equal(client.laneStats().reporting.queued, 4);
     // An agent's read still gets a slot straight away.
     const agent = client.call("core/get", { class: "UserRequest", key: 7 });
-    await tick();
+    await until(() => primary.held === 2);
     assert.equal(client.laneStats().interactive.active, 1);
     assert.equal(client.laneStats().interactive.queued, 0);
-    assert.equal(primary.held, 2);
+    assert.equal(client.laneStats().reporting.queued, 4);
     primary.hold(false);
     primary.releaseAll();
     await agent;

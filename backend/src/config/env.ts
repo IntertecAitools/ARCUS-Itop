@@ -260,6 +260,7 @@ export interface EventsEnvConfig {
   intervalMs: number;
   correlationWindowMs: number;
   worker: boolean;
+  concurrency: number;
 }
 
 function eventsConfig(): EventsEnvConfig | undefined {
@@ -269,10 +270,11 @@ function eventsConfig(): EventsEnvConfig | undefined {
   return {
     token,
     queueMax: integer("EVENTS_QUEUE_MAX", 50_000, 100, 10_000_000),
-    batchSize: integer("EVENTS_BATCH", 100, 1, 1_000),
+    batchSize: integer("EVENTS_BATCH", 500, 1, 5_000),
     intervalMs: integer("EVENTS_INTERVAL_MS", 2_000, 100, 600_000),
     correlationWindowMs: integer("EVENTS_CORRELATION_MINUTES", 15, 0, 1_440) * 60_000,
     worker: optional("EVENTS_WORKER", "on").toLowerCase() !== "off",
+    concurrency: integer("EVENTS_WORKER_CONCURRENCY", 2, 1, 32),
   };
 }
 

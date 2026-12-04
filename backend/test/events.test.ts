@@ -61,6 +61,7 @@ describe("event intake (ARC-17)", () => {
     await events.accept(parseEvents(storm));
     const first = await events.drain();
     assert.equal(first.created, 300);
+    assert.equal(first.incidents, 1);
     assert.equal(created.length, 1);
     assert.equal(created[0]!.lane, "background");
     assert.equal(created[0]!.asService, true);
@@ -69,6 +70,7 @@ describe("event intake (ARC-17)", () => {
     await events.accept(parseEvents([{ source: "prom", resource: "web1", title: "CPU 99%", severity: "critical", occurredAt: at(600_000) }]));
     const second = await events.drain();
     assert.equal(second.appended, 1);
+    assert.equal(second.entries, 1);
     assert.equal(created.length, 1);
     assert.equal(logs.length, 1);
     assert.match(logs[0]!.text, /301 in all/);
@@ -138,7 +140,7 @@ describe("event intake routes", () => {
     const fake = new FakeItopClient();
     const schema = sampleSchema();
     const config = testConfig();
-    config.events = { token: TOKEN, queueMax: 3, batchSize: 10, intervalMs: 60_000, correlationWindowMs: 60_000, worker: false };
+    config.events = { token: TOKEN, queueMax: 3, batchSize: 10, intervalMs: 60_000, correlationWindowMs: 60_000, worker: false, concurrency: 2 };
     const built = buildApp(config, {
       client: fake.asClient(),
       schema,

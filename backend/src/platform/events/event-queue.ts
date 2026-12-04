@@ -135,13 +135,14 @@ export class MemoryEventQueue implements EventQueue {
   }
 }
 
-const iso = (v: unknown) => (v instanceof Date ? v.toISOString() : new Date(String(v)).toISOString());
+/** Times are stored as UTC wall-clock text and read back formatted as UTC (never through the driver's local zone). */
+const iso = (v: unknown) => new Date(String(v)).toISOString();
 const sqlTime = (isoText: string) => isoText.replace("T", " ").replace("Z", "").slice(0, 23);
 
 /**
  * In the BFF's database (tables bff_event_queue, bff_event_correlation):
- * durable, and shared by every BFF pod. Claims use SKIP LOCKED, so two
- * workers never take the same event (MySQL 8.0+).
+ * durable, and shared by every BFF pod. A claim is one UPDATE with a
+ * token, so two workers never take the same event.
  */
 export class MySqlEventQueue implements EventQueue {
   private init?: Promise<void>;
@@ -157,9 +158,11 @@ export class MySqlEventQueue implements EventQueue {
            body TEXT NOT NULL,
            received_at DATETIME(3) NOT NULL,
            lease_until DATETIME(3) NULL,
+           claim_token CHAR(36) NULL,
            attempts INT NOT NULL DEFAULT 0,
            failed TINYINT NOT NULL DEFAULT 0,
-           KEY waiting (failed, lease_until, received_at)
+           KEY waiting (failed, received_at),
+           KEY claimed (claim_token)
          ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
       );
       await this.pool.query(
@@ -188,29 +191,22 @@ export class MySqlEventQueue implements EventQueue {
 
   async claim(n: number, leaseMs: number): Promise<QueuedEvent[]> {
     await this.ready();
-    const conn = await this.pool.getConnection();
-    try {
-      await conn.beginTransaction();
-      const [rows] = await conn.query<RowDataPacket[]>(
-        `SELECT id, body, attempts FROM bff_event_queue
-          WHERE failed = 0 AND (lease_until IS NULL OR lease_until < UTC_TIMESTAMP(3))
-          ORDER BY received_at LIMIT ? FOR UPDATE SKIP LOCKED`,
-        [n],
-      );
-      if (rows.length) {
-        await conn.query(`UPDATE bff_event_queue SET lease_until = UTC_TIMESTAMP(3) + INTERVAL ? MICROSECOND WHERE id IN (?)`, [
-          leaseMs * 1000,
-          rows.map((r) => String(r["id"])),
-        ]);
-      }
-      await conn.commit();
-      return rows.map((r) => ({ ...(JSON.parse(String(r["body"])) as QueuedEvent), attempts: Number(r["attempts"]) }));
-    } catch (error) {
-      await conn.rollback().catch(() => undefined);
-      throw error;
-    } finally {
-      conn.release();
-    }
+    // One UPDATE claims the batch: InnoDB re-checks the WHERE on the row's
+    // latest version after taking its lock, so two workers can never both
+    // claim an event. (A SELECT ... FOR UPDATE SKIP LOCKED first version
+    // handed the same event to two workers in the MySQL 8.0.46 test.)
+    const token = randomUUID();
+    await this.pool.query(
+      `UPDATE bff_event_queue SET lease_until = UTC_TIMESTAMP(3) + INTERVAL ? MICROSECOND, claim_token = ?
+        WHERE failed = 0 AND (lease_until IS NULL OR lease_until < UTC_TIMESTAMP(3))
+        ORDER BY received_at LIMIT ?`,
+      [leaseMs * 1000, token, n],
+    );
+    const [rows] = await this.pool.query<RowDataPacket[]>(
+      `SELECT body, attempts FROM bff_event_queue WHERE claim_token = ? ORDER BY received_at`,
+      [token],
+    );
+    return rows.map((r) => ({ ...(JSON.parse(String(r["body"])) as QueuedEvent), attempts: Number(r["attempts"]) }));
   }
 
   async ack(ids: string[]): Promise<void> {
@@ -248,7 +244,10 @@ export class MySqlEventQueue implements EventQueue {
 
   async correlation(key: string): Promise<Correlation | undefined> {
     await this.ready();
-    const [rows] = await this.pool.query<RowDataPacket[]>(`SELECT * FROM bff_event_correlation WHERE corr_key = ?`, [key]);
+    const [rows] = await this.pool.query<RowDataPacket[]>(`SELECT incident_id, ref, event_count,
+              CONCAT(DATE_FORMAT(first_seen, '%Y-%m-%dT%H:%i:%s.%f'), 'Z') AS first_seen,
+              CONCAT(DATE_FORMAT(last_seen, '%Y-%m-%dT%H:%i:%s.%f'), 'Z') AS last_seen
+         FROM bff_event_correlation WHERE corr_key = ?`, [key]);
     const r = rows[0];
     if (!r) return undefined;
     return {
