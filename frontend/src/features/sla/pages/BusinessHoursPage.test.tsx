@@ -74,3 +74,14 @@ describe('BusinessHoursPage', () => {
     expect(screen.queryByRole('button', { name: /New window/ })).not.toBeInTheDocument();
   });
 });
+
+describe('BusinessHoursPage regional calendars (FUN-07)', () => {
+  it('adds the KSA public holidays and says which dates are provisional', async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<BusinessHoursPage />);
+    await user.click(await screen.findByRole('button', { name: 'Add KSA public holidays' }));
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      'KSA public holidays: 11 added, 0 already there. 9 Islamic holiday dates are expected dates',
+    );
+  });
+});

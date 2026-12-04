@@ -36,6 +36,8 @@ Branch `claude/gaps-reliability-data-bd0565`. Backend checks were run by Claude;
 - An AI provider outage surfaced as a 500; it is now a 503 "try again later".
 - A password-reset test expected the old synchronous throw; updated for the async limiter.
 
+**Merge with `origin/main` (later on 2026-12-04):** conflicts in `mailer.ts` (kept both `dedupeKey` and main's `attachments`), `services.ts` (the outbox now wraps main's `createMailer`, so Graph or SMTP both go through it) and this log. Afterwards: backend `tsc --noEmit` clean, `npm test` 1287/1287 pass.
+
 **PR #106 CI, first run:** three checks failed and were fixed in the follow-up commit.
 - *Deployment files*: the new scripts were committed without the executable bit (Windows checkout); set with `git update-index --chmod=+x`. Shellcheck info SC2086 in `docker/backup/pitr.sh` fixed. Local shellcheck over the CI file set then passed.
 - *Kubernetes chart*: the Helm chart's copies `deploy/helm/arcus/files/{backup,loop}.sh` were stale; copied from `docker/backup/`.
@@ -45,6 +47,22 @@ Branch `claude/gaps-reliability-data-bd0565`. Backend checks were run by Claude;
 - The three Docker tests above. Drive C: filled up and Docker Desktop stopped answering at about 13:05 UTC. They need a re-run once Docker works.
 - MySQL-backed stores were run against in-memory and fake pools only. The opt-in real-MySQL suite in `rate-limiter.test.ts` (`RATE_TEST_MYSQL_URL`) was not run.
 - Nothing was applied to AWS or Azure.
+
+### 2026-12-04 — Product gaps (FUN-04, FUN-05, FUN-06, FUN-07, FUN-08, FUN-10, FUN-11, FUN-20, SUP-06)
+
+Branch `claude/gaps-product-features-bf632d`, merged with `origin/main` at `7ab83adf`. Long runs went to the background, so some are not in the hook section; all are listed here.
+
+| What ran | Result |
+|---|---|
+| Backend `npm test` (full suite, after the merge with main) | ✅ 1250/1250 pass, 312 suites. New: `regional-calendars` (13), `baseline` (11, full incident on the baseline: Premium P3 TTO 2 h / TTR 24 h, KSA-week timer, lifecycle, bilingual RTL notifications), `mail-graph` (17, mocked Graph read and send), `reports` (23), `data-import-volume` (10,000 rows), `data-import-kinds`, `event-management` (2), `practice-run` (3) |
+| Backend `tsc --noEmit` | ✅ clean |
+| Frontend `npx vitest run` (full suite) | ✅ 371/371 pass, 71 files |
+| Frontend `tsc -b` | ❌ then ✅: `tests/journeys/mobile.spec.ts` used `document`/`window` in `page.evaluate` callbacks (the journeys' tsconfig has no DOM lib). Fixed by passing the expression as a string, like the other specs |
+| Playwright `mobile-android` + `mobile-iphone` projects (mock mode) | ✅ 6/6 (portal request through the menu, agent drawer to team queue and a ticket, approvals) |
+
+Bugs found and fixed on this branch: the in-memory test fake split OQL on `AND` inside quoted names (sticky-regex parser); `EventConsolePage` used a Badge tone that does not exist (`success`; now `good`); the mobile agent journey looked for Incidents inside a folded module (now uses "My team’s queue"); the Sidebar test expected the old ServiceManagement page list (adds `report-schedules`); the mobile spec typecheck above.
+
+Not covered (needs an owner or a live stack): a real Microsoft 365 tenant for the Graph mail path (FUN-08); a native Arabic reviewer for templates and content (FUN-06); `npm run practice:run` on a release candidate against a live stack (FUN-05); live `npm run e2e:events` and `e2e:data-import`; the 2027 Q3 native-app date (FUN-10) is proposed, not agreed; Hijri-calendar holidays are provisional and need a yearly check.
 
 ### 2026-12-04 — Gap documents (SEC-01, SEC-22/DOC-04, DOC-01…06, IMP-04, IMP-07, LEG-04, GTM-05, SUP-11, OPS-11, PRF-11)
 

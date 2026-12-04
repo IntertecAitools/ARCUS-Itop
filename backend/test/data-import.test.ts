@@ -414,8 +414,9 @@ describe("data-import routes", () => {
     assert.equal(classes.statusCode, 200);
     // Only the classes the schema has.
     assert.deepEqual(classes.json().classes, [
-      { name: "Organization", label: "Organization", defaultKeys: ["name"] },
-      { name: "Server", label: "Server", defaultKeys: ["name", "org_id->name"] },
+      // Template columns the sample schema lacks (code, location_id's target) are dropped.
+      { name: "Organization", label: "Organization", kind: "records", defaultKeys: ["name"], template: ["name", "parent_id->name"] },
+      { name: "Server", label: "Server", kind: "records", defaultKeys: ["name", "org_id->name"], template: ["name", "org_id->name", "status", "location_id->name"] },
     ]);
 
     const read = await server.inject({

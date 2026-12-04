@@ -2,15 +2,17 @@ import { ImapFlow } from "imapflow";
 import { simpleParser } from "mailparser";
 
 import type { MailIntakeConfig } from "../../config/env.js";
+import { GraphClient, type GraphClientOptions, userPath } from "../../platform/auth/graph-mail.js";
 import type { InboundMail, MailSource } from "./mail-intake.types.js";
 import { htmlToText } from "./parse.js";
 
 /**
- * The support mailbox, behind one interface: the real one over IMAP, or the
- * local test mailbox (Mailpit) over its HTTP API.
+ * The support mailbox, behind one interface: the real one over IMAP or
+ * Microsoft Graph, or the local test mailbox (Mailpit) over its HTTP API.
  */
 export function createMailSource(config: MailIntakeConfig): MailSource {
   if (config.source === "mailpit") return new MailpitSource(config.mailpit!.url, config.address);
+  if (config.source === "graph") return new GraphSource(config.graph!);
   return new ImapSource(config.imap!);
 }
 
@@ -22,6 +24,23 @@ const headerMap = (entries: Iterable<[string, unknown]>): Record<string, string>
   }
   return out;
 };
+
+/**
+ * A raw RFC 822 message as InboundMail: the same mapping for every source that
+ * hands us MIME (IMAP, Graph), so threading headers come through alike.
+ */
+export async function fromMime(id: string, source: Buffer, fallbackMessageId: string): Promise<InboundMail> {
+  const parsed = await simpleParser(source);
+  const from = parsed.from?.value[0];
+  return {
+    id,
+    messageId: parsed.messageId ?? fallbackMessageId,
+    from: { address: (from?.address ?? "").toLowerCase(), name: from?.name ?? "" },
+    subject: parsed.subject ?? "",
+    text: parsed.text?.trim() ? parsed.text : htmlToText(typeof parsed.html === "string" ? parsed.html : ""),
+    headers: headerMap(parsed.headers.entries() as Iterable<[string, unknown]>),
+  };
+}
 
 /* ------------------------------------------------------------------------ *
  * Mailpit (development and e2e only)
@@ -153,16 +172,7 @@ export class ImapSource implements MailSource {
     for (const uid of uids) {
       const message = await client.fetchOne(String(uid), { source: true }, { uid: true });
       if (!message || !message.source) continue;
-      const parsed = await simpleParser(message.source);
-      const from = parsed.from?.value[0];
-      out.push({
-        id: String(uid),
-        messageId: parsed.messageId ?? `uid-${uid}`,
-        from: { address: (from?.address ?? "").toLowerCase(), name: from?.name ?? "" },
-        subject: parsed.subject ?? "",
-        text: parsed.text?.trim() ? parsed.text : htmlToText(typeof parsed.html === "string" ? parsed.html : ""),
-        headers: headerMap(parsed.headers.entries() as Iterable<[string, unknown]>),
-      });
+      out.push(await fromMime(String(uid), message.source, `uid-${uid}`));
     }
     return out;
   }
@@ -181,5 +191,56 @@ export class ImapSource implements MailSource {
     const client = this.client;
     this.client = undefined;
     if (client) await client.logout().catch(() => undefined);
+  }
+}
+
+/* ------------------------------------------------------------------------ *
+ * Microsoft Graph (Microsoft 365, no IMAP)
+ * ------------------------------------------------------------------------ */
+
+type GraphSourceConfig = NonNullable<MailIntakeConfig["graph"]>;
+
+/**
+ * Microsoft 365 over Microsoft Graph, app-only (Mail.ReadWrite). Unread mail
+ * in the mailbox's Inbox is new, oldest first; each message's MIME is read
+ * and parsed like IMAP's, and processed messages are marked read.
+ */
+export class GraphSource implements MailSource {
+  readonly kind = "graph";
+  private readonly client: GraphClient;
+
+  constructor(
+    private readonly config: GraphSourceConfig,
+    options: GraphClientOptions | GraphClient = {},
+  ) {
+    this.client = options instanceof GraphClient ? options : new GraphClient(config, options);
+  }
+
+  private get mailbox(): string {
+    return userPath(this.config.mailbox);
+  }
+
+  async fetch(limit: number): Promise<InboundMail[]> {
+    // Graph wants every $orderby property in $filter too, first and in order.
+    const filter = encodeURIComponent("receivedDateTime ge 1900-01-01T00:00:00Z and isRead eq false");
+    const orderby = encodeURIComponent("receivedDateTime asc");
+    const listed = await this.client.json<{ value?: Array<{ id: string; internetMessageId?: string }> }>(
+      "GET",
+      `${this.mailbox}/mailFolders/inbox/messages?$filter=${filter}&$orderby=${orderby}&$top=${limit}&$select=id,internetMessageId`,
+    );
+    const out: InboundMail[] = [];
+    for (const item of (listed?.value ?? []).slice(0, limit)) {
+      const response = await this.client.request(
+        "GET",
+        `${this.mailbox}/messages/${encodeURIComponent(item.id)}/$value`,
+      );
+      const source = Buffer.from(await response.arrayBuffer());
+      out.push(await fromMime(item.id, source, item.internetMessageId || `graph-${item.id}`));
+    }
+    return out;
+  }
+
+  async markProcessed(mail: InboundMail): Promise<void> {
+    await this.client.json("PATCH", `${this.mailbox}/messages/${encodeURIComponent(mail.id)}`, { isRead: true });
   }
 }

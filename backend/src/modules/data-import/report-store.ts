@@ -49,11 +49,22 @@ export class MySqlImportReportStore implements ImportReportStore {
            id VARCHAR(64) NOT NULL,
            tenant_id VARCHAR(64) NOT NULL,
            finished_at VARCHAR(32) NOT NULL,
-           report MEDIUMTEXT NOT NULL,
+           report LONGTEXT NOT NULL,
            PRIMARY KEY (id),
            KEY tenant_finished (tenant_id, finished_at)
          ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
       )
+      // A 50,000-row report can pass MEDIUMTEXT's 16 MB; tables made before kept that.
+      .then(() =>
+        this.pool.query(
+          `SELECT DATA_TYPE AS t FROM information_schema.COLUMNS
+            WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'bff_import_reports' AND COLUMN_NAME = 'report'`,
+        ),
+      )
+      .then(async ([rows]) => {
+        const type = String((rows as RowDataPacket[])[0]?.["t"] ?? "").toLowerCase();
+        if (type && type !== "longtext") await this.pool.query("ALTER TABLE bff_import_reports MODIFY report LONGTEXT NOT NULL");
+      })
       .then(() => undefined)
       .catch((error: unknown) => {
         this.ready = undefined;

@@ -186,6 +186,18 @@ export class EventIntakeService {
     return Math.max(1, Math.min(300, Math.ceil(this.config.queueMax / 10 / Math.max(1, perSecond))));
   }
 
+  /**
+   * The event console: which faults are feeding which incident, how many
+   * events each has had, and whether the last one cleared it.
+   */
+  async correlations(limit = 50): Promise<Array<Correlation & { state: "open" | "cleared" | "quiet" }>> {
+    const now = this.now();
+    return (await this.queue.recentCorrelations(limit)).map((c) => ({
+      ...c,
+      state: c.clearedAt ? "cleared" : now - Date.parse(c.lastSeen) > this.config.correlationWindowMs ? "quiet" : "open",
+    }));
+  }
+
   async stats(): Promise<QueueStats & { totals: EventsTotals; queueMax: number }> {
     return { ...(await this.queue.stats()), totals: { ...this.totals }, queueMax: this.config.queueMax };
   }
@@ -255,7 +267,13 @@ export class EventIntakeService {
       const text = this.logText(group, existing.count);
       try {
         await this.sink.addLogEntry(existing.incidentId, text);
-        await this.queue.saveCorrelation({ ...existing, lastSeen: last.occurredAt, count: existing.count + group.length });
+        // The last word decides: "ok" marks the fault cleared, a new problem opens it again.
+        const { clearedAt: _cleared, ...open } = existing;
+        await this.queue.saveCorrelation({
+          ...(last.severity === "ok" ? { ...existing, clearedAt: last.occurredAt } : open),
+          lastSeen: last.occurredAt,
+          count: existing.count + group.length,
+        });
         return "appended";
       } catch (error) {
         // The incident is gone or closed: start a new one (below). A transport
@@ -282,6 +300,8 @@ export class EventIntakeService {
       firstSeen: first.occurredAt,
       lastSeen: last.occurredAt,
       count: group.length,
+      title: head.title,
+      ...(last.severity === "ok" ? { clearedAt: last.occurredAt } : {}),
     };
     await this.queue.saveCorrelation(correlation);
     return "created";
