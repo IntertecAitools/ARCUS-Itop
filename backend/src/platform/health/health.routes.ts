@@ -18,7 +18,7 @@ export function registerHealthRoutes(app: FastifyInstance, services: Services): 
    * Readiness: proves the BFF can actually reach iTop and authenticate.
    * Returns 503 rather than throwing so a load balancer gets a clean signal.
    */
-  app.get("/health/upstream", async (_request, reply) => {
+  app.get("/health/upstream", async (request, reply) => {
     const startedAt = Date.now();
     try {
       const authorized = await services.client.checkCredentials();
@@ -36,11 +36,13 @@ export function registerHealthRoutes(app: FastifyInstance, services: Services): 
         };
       }
 
-      return { status: "ok", latencyMs, itop: services.config.itop.baseUrl };
+      return { status: "ok", latencyMs };
     } catch (error) {
       reply.code(503);
-      const message = error instanceof AppError ? error.message : (error as Error).message;
-      return { status: "unreachable", latencyMs: Date.now() - startedAt, error: message };
+      // The engine's address and the raw socket error go to the log, not to
+      // whoever asked: this route needs no sign-in (SEC-11).
+      request.log.warn({ err: error }, "Upstream health check failed");
+      return { status: "unreachable", latencyMs: Date.now() - startedAt };
     }
   });
 

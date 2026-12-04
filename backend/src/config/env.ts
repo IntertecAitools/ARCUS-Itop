@@ -3,6 +3,7 @@ import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { DEFAULT_ITOP_TIMEZONE } from "../shared/itop-time.js";
 import type { TenancyConfig } from "../platform/tenancy/resolve.js";
+import { DEFAULT_AI_BUDGET, type AiBudgetConfig } from "../platform/ai-budget/ai-budget.js";
 import { retentionPolicyFromEnv, type RetentionPolicy } from "../platform/data-rights/retention.js";
 import { siemConfigFromEnv, type SiemConfig } from "../platform/siem/siem.config.js";
 import { statusFile } from "../platform/status/status.config.js";
@@ -151,6 +152,8 @@ export interface Config {
   autoCloseIntervalMs?: number;
   /** Root-cause help on problems (modules/problems). Defaults apply when absent. */
   rca?: RcaConfig;
+  /** Token budgets and cost alerts for the AI features (platform/ai-budget). Defaults apply when absent. */
+  aiBudget?: AiBudgetConfig;
   /** Retention per record type (RETENTION_*); defaults when absent. docs/operations/data-retention.md */
   retention?: RetentionPolicy;
   /** The licence module (platform/licensing). Absent: LICENSING=off, not loaded. */
@@ -159,6 +162,8 @@ export interface Config {
   siem?: SiemConfig;
   /** The customer status page's incidents and maintenance file (platform/status), STATUS_FILE. */
   statusFile?: string;
+  /** Public API, webhooks and Microsoft Teams (platform/integrations). Off when absent. */
+  integrations?: IntegrationsConfig;
   auth: {
     /**
      * When true (the default) every /api route except sign-in needs a session,
@@ -188,6 +193,42 @@ export interface Config {
     /** MFA, single sign-on and break-glass rules. Absent: password only, no MFA. */
     signIn?: SignInPolicy;
   };
+}
+
+/**
+ * The integration layer (platform/integrations): the public REST API with
+ * OAuth 2.0 client credentials, outbound webhooks, and Microsoft Teams.
+ * docs/api/README.md.
+ */
+export interface IntegrationsConfig {
+  /** PUBLIC_API=on: /api/public/v1 and the token endpoint answer. */
+  publicApi: boolean;
+  /** PUBLIC_API_TOKEN_TTL_SECONDS: how long an access token lives (default 3600). */
+  tokenTtlSeconds: number;
+  /** PUBLIC_API_RATE_LIMIT: requests per minute a new client gets (default 600). */
+  defaultRateLimitPerMinute: number;
+  webhooks: {
+    /** WEBHOOKS_ALLOW_HTTP=on: plain-http endpoints (development only). */
+    allowHttp: boolean;
+    /** WEBHOOKS_ALLOW_PRIVATE=on: endpoints on private or loopback addresses (development only). */
+    allowPrivateNetworks: boolean;
+    /** WEBHOOKS_POLL_SECONDS: how often due retries are sent (0: only when an event is queued). */
+    pollIntervalMs: number;
+  };
+  /** TEAMS=on with an app id and password. Absent: no Teams bot. */
+  teams?: TeamsConfig;
+}
+
+/** The Teams bot's Azure app registration (docs/api/teams.md). */
+export interface TeamsConfig {
+  /** TEAMS_APP_ID: the bot's Microsoft App ID (client id of the app registration). */
+  appId: string;
+  /** TEAMS_APP_PASSWORD: a client secret of that app registration. */
+  appPassword: string;
+  /** TEAMS_APP_TENANT_ID: the Entra tenant of a single-tenant bot; "botframework.com" for multi-tenant. */
+  appTenantId: string;
+  /** TEAMS_SERVICE_URL_HOSTS: hosts the bot may answer to (Bot Connector service URLs). */
+  serviceUrlHosts: string[];
 }
 
 export interface SignInPolicy {
@@ -357,6 +398,82 @@ function tenancyConfig(sessionStore: SessionStoreConfig): TenancyConfig {
       .map((l) => l.trim())
       .filter(Boolean),
     ...(file ? { tenantsFile: resolve(PACKAGE_ROOT, file) } : {}),
+    staffAccess: {
+      mode: oneOf("STAFF_ACCESS", "open", ["open", "jit"]),
+      maxHours: integer("STAFF_ACCESS_MAX_HOURS", 8, 1, 72),
+    },
+  };
+}
+
+/**
+ * AI token budgets, per tenant. AI_BUDGET_TENANTS overrides the monthly
+ * allowance per tenant: "acme=5000000,globex=0" (0 turns AI off for one).
+ */
+export function aiBudgetConfig(): AiBudgetConfig {
+  const tenantMonthlyTokens: Record<string, number> = {};
+  for (const entry of list(optional("AI_BUDGET_TENANTS", ""))) {
+    const [tenant, value] = entry.split("=").map((part) => part.trim());
+    const tokens = Number(value);
+    if (!tenant || !Number.isInteger(tokens) || tokens < 0) {
+      throw new Error(`AI_BUDGET_TENANTS entries must be tenant=tokens, not "${entry}".`);
+    }
+    tenantMonthlyTokens[tenant] = tokens;
+  }
+  const alertPercents = list(optional("AI_BUDGET_ALERT_PERCENT", "80,100"))
+    .map(Number)
+    .sort((a, b) => a - b);
+  if (alertPercents.some((p) => !Number.isInteger(p) || p < 1 || p > 1000)) {
+    throw new Error("AI_BUDGET_ALERT_PERCENT must be a list of whole percentages, e.g. 80,100.");
+  }
+  const price = (name: string, fallback: number) => {
+    const value = Number(optional(name, String(fallback)));
+    if (!Number.isFinite(value) || value < 0) throw new Error(`${name} must be a price in USD per million tokens.`);
+    return value;
+  };
+  return {
+    monthlyTokens: integer("AI_BUDGET_MONTHLY_TOKENS", DEFAULT_AI_BUDGET.monthlyTokens, 0, 10_000_000_000),
+    dailyTokens: integer("AI_BUDGET_DAILY_TOKENS", DEFAULT_AI_BUDGET.dailyTokens, 0, 10_000_000_000),
+    tenantMonthlyTokens,
+    userRequestsPerHour: integer("AI_BUDGET_USER_PER_HOUR", DEFAULT_AI_BUDGET.userRequestsPerHour, 0, 10_000),
+    alertPercents,
+    priceInputPerMTok: price("AI_PRICE_INPUT_PER_MTOK", DEFAULT_AI_BUDGET.priceInputPerMTok),
+    priceOutputPerMTok: price("AI_PRICE_OUTPUT_PER_MTOK", DEFAULT_AI_BUDGET.priceOutputPerMTok),
+  };
+}
+
+function onOff(name: string): boolean {
+  const value = optional(name, "off").toLowerCase();
+  if (value !== "on" && value !== "off") throw new Error(`${name} must be "on" or "off", not "${value}".`);
+  return value === "on";
+}
+
+function integrationsConfig(): IntegrationsConfig {
+  const teams = onOff("TEAMS");
+  const appId = optional("TEAMS_APP_ID", "");
+  const appPassword = optional("TEAMS_APP_PASSWORD", "");
+  if (teams && (!appId || !appPassword)) throw new Error("TEAMS=on needs TEAMS_APP_ID and TEAMS_APP_PASSWORD.");
+  return {
+    publicApi: onOff("PUBLIC_API"),
+    tokenTtlSeconds: integer("PUBLIC_API_TOKEN_TTL_SECONDS", 3_600, 60, 86_400),
+    defaultRateLimitPerMinute: integer("PUBLIC_API_RATE_LIMIT", 600, 1, 100_000),
+    webhooks: {
+      allowHttp: onOff("WEBHOOKS_ALLOW_HTTP"),
+      allowPrivateNetworks: onOff("WEBHOOKS_ALLOW_PRIVATE"),
+      pollIntervalMs: integer("WEBHOOKS_POLL_SECONDS", 15, 0, 3_600) * 1000,
+    },
+    ...(teams
+      ? {
+          teams: {
+            appId,
+            appPassword,
+            appTenantId: optional("TEAMS_APP_TENANT_ID", "botframework.com"),
+            serviceUrlHosts: optional("TEAMS_SERVICE_URL_HOSTS", "smba.trafficmanager.net,*.botframework.com")
+              .split(",")
+              .map((h) => h.trim().toLowerCase())
+              .filter(Boolean),
+          },
+        }
+      : {}),
   };
 }
 
@@ -779,6 +896,11 @@ export function loadLicenceIssuerConfig(envFile = resolve(PACKAGE_ROOT, ".env"))
 export function loadConfig(envFile = resolve(PACKAGE_ROOT, ".env")): Config {
   loadDotEnv(envFile);
 
+  // SEC-11: a production image never starts with the sign-in guard off.
+  if (optional("NODE_ENV", "development").toLowerCase() === "production" && optional("AUTH_REQUIRED", "true").toLowerCase() === "false") {
+    throw new Error("AUTH_REQUIRED=false is refused with NODE_ENV=production: it turns sign-in off for the whole API.");
+  }
+
   const baseUrl = optional("ITOP_BASE_URL", "http://localhost:8080").replace(/\/+$/, "");
   if (!/^https?:\/\//i.test(baseUrl)) {
     throw new Error(`ITOP_BASE_URL must start with http:// or https://, got "${baseUrl}".`);
@@ -852,10 +974,12 @@ export function loadConfig(envFile = resolve(PACKAGE_ROOT, ".env")): Config {
     ...(mailIntakeConfig() ? { mailIntake: mailIntakeConfig()! } : {}),
     autoCloseIntervalMs: integer("AUTO_CLOSE_CHECK_MINUTES", 60, 0, 1_440) * 60_000,
     rca: rcaConfig(),
+    aiBudget: aiBudgetConfig(),
     retention: retentionPolicyFromEnv(),
     ...(licensingConfig() ? { licensing: licensingConfig()! } : {}),
     ...siemPart(),
     statusFile: statusFile(optional("STATUS_FILE", ""), PACKAGE_ROOT),
+    integrations: integrationsConfig(),
     auth: {
       required: optional("AUTH_REQUIRED", "true").toLowerCase() !== "false",
       sessionIdleMs: integer("SESSION_IDLE_MINUTES", 60, 5, 24 * 60) * 60_000,

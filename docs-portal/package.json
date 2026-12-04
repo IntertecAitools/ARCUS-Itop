@@ -1,0 +1,31 @@
+{
+  "name": "arcus-docs-portal",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Arcus Service Desk documentation portal (DOC-08): the customer user guides, versioned per release, English and Arabic.",
+  "scripts": {
+    "start": "docusaurus start",
+    "start:ar": "docusaurus start --locale ar",
+    "build": "docusaurus build",
+    "serve": "docusaurus serve",
+    "clear": "docusaurus clear",
+    "version:cut": "docusaurus docs:version"
+  },
+  "dependencies": {
+    "@docusaurus/core": "3.10.2",
+    "@docusaurus/preset-classic": "3.10.2",
+    "@mdx-js/react": "^3.1.0",
+    "clsx": "^2.1.1",
+    "prism-react-renderer": "^2.4.1",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "engines": {
+    "node": ">=20.0"
+  },
+  "overrides": {
+    "serialize-javascript": "^7.0.3",
+    "tinypool": "^2.1.2",
+    "websocket-driver": "^0.8.2"
+  }
+}

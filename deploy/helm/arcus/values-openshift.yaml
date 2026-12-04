@@ -1,0 +1,8 @@
+# OpenShift: a Route in place of the Ingress. The web, engine and bundled database
+# images start as root and drop privileges, so their service account needs the
+# anyuid SCC (to verify: docs/deployment/platform-matrix.md):
+#   oc adm policy add-scc-to-user anyuid -z <release>-arcus -n <namespace>
+ingress:
+  enabled: false
+route:
+  enabled: true

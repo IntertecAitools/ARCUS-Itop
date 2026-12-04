@@ -28,6 +28,7 @@
 - [Approvals](#approvals)
 - [Notifications and mail](#notifications-and-mail)
 - [Import and export](#import-and-export)
+- [Integrations (public API, webhooks, Teams)](#integrations-public-api-webhooks-teams)
 - [Search and saved queries](#search-and-saved-queries)
 - [Dashboards and reporting](#dashboards-and-reporting)
 - [Administration](#administration)
@@ -233,6 +234,19 @@ Backend: `backend/src/modules/data-import/`, `platform/transfer/`, `platform/obj
 | Scheduled imports | Load a feed on a timetable without a person | — | ❌ Not built — sync sources run when someone uploads a file | — |
 | Export | Any list or saved query, every page of it, to CSV, Excel or PDF, with a column picker | Everyone with access | ✅ Built | Export menu; `GET /api/objects/:class/export`, `GET /api/queries/:id/export` |
 | Bulk actions | Select rows to edit, delete (with a delete plan) or apply a lifecycle action | Agents, administrators | ✅ Built | Record lists; `POST /api/objects/:class/bulk` |
+
+## Integrations (public API, webhooks, Teams)
+
+Backend: `backend/src/platform/integrations/`. Customer documentation: [docs/api/](../api/README.md). Off unless `PUBLIC_API=on` / `TEAMS=on`.
+
+| Feature | What it does | Who uses it | Status | Where |
+|---|---|---|---|---|
+| Public REST API v1 | Tickets (incidents, requests, problems, changes), contacts, organisations, CIs and knowledge: list, read, create, update, lifecycle actions; OpenAPI 3.1 document | Customers' systems | ✅ Built (FUN-17) | `/api/public/v1/*`; `GET /api/public/v1/openapi.json`; `docs/api/openapi.json` |
+| API clients | OAuth 2.0 client credentials; scopes, per-client rate limits, IP allow-lists; secret shown once, rotation; tenant-bound | Administrators | 🟡 Built — API only, no screen (SEC-14) | `POST /api/public/oauth/token`; `/api/admin/integrations/clients` |
+| Webhooks | Per-tenant subscriptions to ticket, contact and CI events; Standard Webhooks signatures; retries with backoff for about 31 hours; delivery log and redeliver | Administrators, customers' systems | 🟡 Built — API only, no screen; production egress not opened | `/api/admin/integrations/webhooks`, `/api/public/v1/webhooks` |
+| Teams channel notifications | Events as Adaptive Cards in a Teams channel through a Workflows webhook | Administrators | ✅ Built (FUN-09) | Webhook with `format: "teams"` |
+| Teams bot | Approve or reject approvals, raise a request, from a chat with the bot | Approvers, end users | 🟡 Built behind `TEAMS=on`; not registered with a live tenant; the profile button to get a link code is not built | `/api/integrations/teams/messages`; `/api/me/teams/*`; [docs/api/teams.md](../api/teams.md) |
+| Deprecation policy | 12 months' notice; Deprecation and Sunset headers; 410 after sunset | Customers | ✅ Built (PAT-13) | [docs/api/deprecation-policy.md](../api/deprecation-policy.md) |
 
 ## Search and saved queries
 

@@ -1,0 +1,53 @@
+# Flux: Arcus from this repository's chart. docs/deployment/gitops.md.
+# Replace every example.* value; keep secrets out of Git (existingSecret).
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: GitRepository
+metadata:
+  name: arcus
+  namespace: flux-system
+spec:
+  interval: 10m
+  url: https://github.com/example-org/arcus.git
+  ref:
+    tag: v1.0.0
+  ignore: |
+    /*
+    !/deploy/helm/arcus/
+---
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: arcus
+  namespace: arcus
+spec:
+  interval: 30m
+  releaseName: arcus
+  chart:
+    spec:
+      chart: deploy/helm/arcus
+      sourceRef:
+        kind: GitRepository
+        name: arcus
+        namespace: flux-system
+      reconcileStrategy: Revision
+  install:
+    createNamespace: true
+    # The first install runs the engine setup (several minutes).
+    timeout: 20m
+    remediation: { retries: 2 }
+  upgrade:
+    timeout: 20m
+    # Never roll back automatically: an upgrade migrates the database, and the
+    # previous image cannot read the new schema. Restore from backup instead.
+    remediation: { retries: 0 }
+  values:
+    publicUrl: https://helpdesk.example.com
+    existingSecret: arcus-secrets
+    global:
+      imageRegistry: registry.example.com/arcus/
+  valuesFrom:
+    # Optional: more values from a ConfigMap you manage.
+    - kind: ConfigMap
+      name: arcus-values
+      valuesKey: values.yaml
+      optional: true

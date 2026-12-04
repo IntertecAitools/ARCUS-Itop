@@ -149,6 +149,8 @@ describe("sign-in audit entries as security events", () => {
       tenant: "acme",
     });
     assert.equal(fromSignInEntry({ at: AT, event: "mfa_failed", login: "x", method: "password" }).outcome, "failure");
+    const api = fromSignInEntry({ at: AT, event: "api_token_refused", login: "client-7", method: "admin" });
+    assert.deepEqual([api.category, api.outcome, api.severity], ["integration", "failure", "warning"]);
   });
 });
 

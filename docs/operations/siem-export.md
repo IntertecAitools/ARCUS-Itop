@@ -10,7 +10,7 @@ Code: `backend/src/platform/siem/`. Tests: `backend/test/siem.test.ts`.
 
 ## What is sent
 
-Every entry of the sign-in audit log, at the moment it is written. The same
+Every entry of the sign-in audit log, at the moment it is written: sign-ins and access (category `authentication`) and the public API and integrations (category `integration`). The same
 entries are kept in the platform's database (Admin → sign-in log) whether or
 not the export is on.
 
@@ -26,6 +26,12 @@ not the export is on.
 | `break_glass_sign_in` | an emergency (break-glass) account signed in | alert (1) | 9 | success |
 | `break_glass_refused` | an emergency account's sign-in was refused | alert (1) | 9 | failure |
 | `break_glass_request` | each request an emergency account made (method, path, status) | warning (4) | 6 | success |
+| `api_client_changed` | an API client was added, changed or revoked (category `integration`) | notice (5) | 5 | success |
+| `api_token_issued` | an API client got a token | info (6) | 3 | success |
+| `api_token_refused` | an API token request or token was refused | warning (4) | 6 | failure |
+| `api_request` | a write through the public API | info (6) | 3 | success |
+| `webhook_changed` | a webhook was added, changed or removed | notice (5) | 5 | success |
+| `teams_linked` | a Microsoft Teams link was made | notice (5) | 5 | success |
 
 Each event carries: the time (UTC, milliseconds), the account (login or
 email), the account id when known, the method (`password`, `sso`,

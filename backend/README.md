@@ -295,6 +295,8 @@ limited to those organisations; iTop itself knows nothing of tenants.
     (`PLATFORM_LOGINS`): unscoped on the platform's own address, held to the
     tenant on a tenant's domain;
   - a disabled tenant is refused.
+  - with `STAFF_ACCESS=jit`, a platform operator on a tenant's domain is
+    refused unless they hold an approved grant (below).
 - **One enforcement point.** Every service talks to iTop through
   `TenantScopedClient` (`platform/tenancy/scoped-client.ts`), wrapped around
   the iTop client in `services.ts`. While a tenant is bound to the request
@@ -404,6 +406,40 @@ choice in `bff_user_prefs` (memory without a database); `GET /api/auth/me`
 returns it as `user.language`, and the app applies it at sign-in on any
 device. iTop's User `language` is set too when iTop has the language (English
 → `EN US`); iTop ships no Arabic dictionary, so Arabic lives only here.
+
+### Just-in-time staff access (DPP-11)
+
+With `STAFF_ACCESS=jit`, Intertec's platform operators see a customer's data
+only on a grant that another operator approved, for a limited time
+(`platform/tenancy/staff-access.ts`):
+
+1. On the platform's own address, the operator asks:
+   `POST /api/admin/staff-access` `{ tenantId, reason, hours }` — a reason of
+   at least 10 characters (the ticket being worked), 1 to
+   `STAFF_ACCESS_MAX_HOURS` hours (default 8, max 72).
+2. A **different** operator approves (`POST /api/admin/staff-access/:id/approve`)
+   or denies (`…/deny`). The grant runs from approval for the hours asked.
+3. On the tenant's domain the operator is now scoped to that tenant until the
+   grant expires or someone revokes it (`…/revoke`). Without a grant they get
+   403 there, like a user of another tenant.
+4. `GET /api/admin/staff-access` lists every grant, newest first.
+
+Every step is logged (`staff_access_requested`, `_approved`, `_denied`,
+`_revoked`, with the whole grant) and so is **every API request made under a
+grant** (`staff_access_use`: grant id, tenant, login, method, route). Grants
+stay in `bff_staff_access_grants` and are never deleted. Only
+`PLATFORM_LOGINS` on the platform address (no tenant bound) can use these
+routes. Customers' own administrators are not affected. On the platform
+address itself an operator gets only the platform's routes
+(`PLATFORM_ROUTE_PREFIXES` in `platform/tenancy/resolve.ts`: sign-in, tenants,
+licence, staff access, the retention of the platform's own tables), never a
+customer's records unscoped; data-subject requests need a grant like any
+other customer data.
+
+`STAFF_ACCESS=open` (the default) keeps the earlier behaviour. Production
+should run `jit` once two operators are named; the AWS-side access
+(Session Manager to the server, the database) is covered by the process in
+`docs/policies/DPP-11-staff-access.md`.
 
 ## Notifications
 
@@ -878,6 +914,34 @@ and History.
 | `RCA_AI_EFFORT` | `high` | `low`, `medium`, `high`, `xhigh` or `max`: how hard the model thinks (cost and time grow with it) |
 | `RCA_AI_PRIVATE_LOGS` | `off` | `on` also sends the incidents' and the problem's **private** logs |
 | `RCA_AI_DISABLED_TENANTS` | — | Comma-separated tenant ids (`TENANCY=on`) for which AI drafting is off |
+
+### AI budgets and cost alerts (AI-15)
+
+Every call to the model spends from the tenant's token budget
+(`platform/ai-budget/ai-budget.ts`; tenant `""` without tenancy). Before a
+call the BFF reserves its likely size (input text / 3 + the 16,000-token
+output cap) and refuses it with **429** when that would pass the tenant's
+monthly or daily allowance, or when the user has used their requests for the
+hour. After the call it records the provider's reported usage. Parallel calls
+count each other's reservations, so a burst cannot overshoot.
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `AI_BUDGET_MONTHLY_TOKENS` | `2000000` | Input + output tokens per tenant per calendar month (UTC). `0` refuses AI |
+| `AI_BUDGET_DAILY_TOKENS` | `500000` | Per tenant per day (UTC); `0` = no daily cap |
+| `AI_BUDGET_TENANTS` | — | Monthly overrides: `acme=5000000,globex=0` |
+| `AI_BUDGET_USER_PER_HOUR` | `20` | Requests per user per hour; `0` = no cap |
+| `AI_BUDGET_ALERT_PERCENT` | `80,100` | Thresholds of the monthly allowance that raise an alert |
+| `AI_PRICE_INPUT_PER_MTOK` / `AI_PRICE_OUTPUT_PER_MTOK` | `4` / `20` | USD per million tokens, for the cost **estimate** only (first-party Opus 5.5 list prices; set your contract's) |
+
+Usage is kept per tenant and day in `bff_ai_usage`, alerts in
+`bff_ai_budget_alerts` (BFF database; memory with `SESSION_STORE=memory`).
+Log events: `ai_usage` (info, every call), `ai_budget_refused` (warn) and
+`ai_budget_alert` (warn, once per tenant, month and threshold, across
+instances). To be paged, add a CloudWatch / Azure Monitor metric filter on
+`"ai_budget_alert"` in the server's container logs. `GET /api/admin/ai-usage`
+shows an administrator the month's usage, allowance, percentage and estimated
+cost for their tenant.
 
 On Bedrock the request is the same (structured JSON, adaptive thinking,
 effort) except that Bedrock has no server-side fallback: if the model declines
@@ -1653,6 +1717,19 @@ checks the delete policy obsoletes a server that left the feed, and reads
 the logs. With `E2E_TENANT_BFF` (a second BFF with `TENANCY=on` and the
 `npm run tenants -- seed-test` tenants) it adds the tenant checks.
 Everything it creates is deleted at the end.
+
+## Integrations: public API, webhooks, Microsoft Teams
+
+`src/platform/integrations/`. Customer-facing documentation is in `docs/api/` (the OpenAPI document, webhooks, Teams, the deprecation policy); this is how it works inside.
+
+- **API clients** (`clients.ts`) are kept in the document store's `_platform` partition (the token endpoint must find a client before it knows the tenant); each names its tenant. The secret is a salted scrypt hash. `tokenVersion` rises on secret rotation, disable and scope changes, and tokens carry it, so those void tokens at once (other instances: within the 30 s client cache).
+- **Tokens** (`tokens.ts`) are HMAC-SHA256-signed claims keyed from `SESSION_SECRET` (random per process without it: one instance only).
+- **The guard** (`public-api.ts`, `registerPublicApiGuard`) runs right after the sign-in guard on `/api/public/v1/*`: bearer token, client still valid, IP allow-list, per-client rate limit (in memory, per instance, like the sign-in limits), the route's `config.scope`. It binds a caller `api:<client id>` with `enterServiceContext`, so every iTop call runs as the service account **with the client's tenant bound**: the tenant guard (`platform/tenancy/scoped-client.ts`) isolates exactly as for people. The sign-in guard skips `/api/public/`; the licence guard after it sees the client (read-only mode refuses API writes). Writes are audited (`api_request` in the sign-in audit log).
+- **Resources** (`resources.ts`) map public paths to classes; reads and writes go through `ObjectsService`, so validation, create listeners (dispatch, knowledge drafts) and transition guards (change gates) apply. The OpenAPI document is generated from the same table (`openapi.ts`); `npm run api:openapi` rewrites `docs/api/openapi.json`, and a test fails when it is stale.
+- **Webhooks** (`webhooks.ts`, `events.ts`): the scoped client reports every create, update and stimulus iTop accepted (`addWriteListener`); `EventSource` coalesces them per record for a second, re-reads the record unscoped as the service account, finds its tenant by `org_id`, and queues a delivery for each matching subscription. Subscriptions, the delivery log and the retry queue are documents in the tenant's partition (so contract-end deletion removes them). Signed per Standard Webhooks; retries after 30 s, 2 min, 10 min, 1 h, 6 h, 24 h; `WEBHOOKS_POLL_SECONDS` drives the retry loop. Destinations resolving to private addresses are refused at send time (a DNS-rebinding window remains between the check and the connect).
+- **Teams** (`teams/`, `TEAMS=on`): `POST /api/integrations/teams/messages` checks the Bot Framework JWT (`bot-auth.ts`, keys from Microsoft's OpenID metadata, no extra dependency), then `TeamsService` handles `link`, `approvals`, approve/reject (Action.Submit), `new`. Replies go through `connector.ts` only to `TEAMS_SERVICE_URL_HOSTS`. Links live in `_platform` (`teams_link`), codes in `teams_code`. Actions run as the linked person via `runAs` + `runAsServiceAccount` with the tenant bound, after re-reading the iTop User (`status`, `contactid`).
+
+Settings: `.env.example`, "Integrations". Tests: `test/integrations.test.ts` (auth, scopes, rate limit, IP allow-list, tenant isolation over a small two-tenant iTop, webhook signing, retries and SSRF, the Teams JWT and commands).
 
 ## Licensing
 

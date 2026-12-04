@@ -1,0 +1,10 @@
+# An existing MySQL 8.4 (Azure Database for MySQL, Amazon RDS, a MySQL operator...).
+# Create the two databases and users first: docker/mysql-init/01-databases.sh has the
+# statements (docs/deployment/kubernetes.md, "External database").
+database:
+  bundled: false
+  external:
+    host: mysql.example.internal
+    port: 3306
+    # tls: "1"
+    # tlsCa: /etc/ssl/certs/ca-certificates.crt

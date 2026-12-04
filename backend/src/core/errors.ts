@@ -12,6 +12,8 @@ export type ErrorCode =
   | "forbidden"
   | "not_found"
   | "conflict"
+  /** The endpoint was retired after its deprecation period (the public API's Sunset date). */
+  | "gone"
   | "unsafe_operation"
   /** The upload exceeded the size the backend will accept. */
   | "payload_too_large"
@@ -36,6 +38,7 @@ const STATUS_BY_CODE: Record<ErrorCode, number> = {
   forbidden: 403,
   not_found: 404,
   conflict: 409,
+  gone: 410,
   unsafe_operation: 409,
   payload_too_large: 413,
   unsupported_media_type: 415,
