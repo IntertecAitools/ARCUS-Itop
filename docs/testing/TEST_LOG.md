@@ -17,6 +17,7 @@ Branch `claude/readiness-people-prep-ddfe3d`. Documents only, plus one generated
 | CMP-01 SoA summary counts recounted from the table by script | ✅ 93 controls: 13 Met, 56 Partly, 23 Gap, 1 excluded (first draft of the summary was wrong; corrected before commit) |
 
 Not covered: no document has been reviewed by its owner; standard/regulator IDs (ISO, NCA ECC/CCC, SOC 2 TSC), Azure Marketplace limits and tax questions are from knowledge, not checked against official sources (flagged ⚑ in the files). The workbook was not opened in LibreOffice or Google Sheets.
+
 ### 2026-12-04 — Kubernetes deployment (ARC-01, ARC-03, ARC-11, INS-03, INS-11, INS-12, INS-13, INS-15, INS-16)
 
 Branch `claude/readiness-k8s-helm-b31d97`. Docker Desktop did not answer (`docker info` hung, as in the performance session), and no kind/k3d/kubeconform is installed, so **no cluster ran**: the chart was checked with Helm 4.2.2 locally, and kubeconform runs in the new CI job "Kubernetes chart".

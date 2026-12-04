@@ -57,9 +57,11 @@ These come out of preparing the packs; each is explained in the document named.
    trademark clearance before spending on branding and the marketplace listing
    (LEG-08 D6).
 5. **Liability caps and insurance must be decided together** (LEG-06).
-6. Several documents reference work in open PRs (#93 security/release
-   policies, #95 compliance register, #97 sales/support docs, #98 public API).
-   Check those references when the PRs merge.
+6. Several documents reference work from PRs #93 (security/release
+   policies), #94/#96 (deployed and Kubernetes packs), #95 (compliance
+   register), #97 (sales/support docs) and #98 (public API). All are now merged
+   into `main`; the referenced files exist. Statuses taken from the compliance
+   register should be refreshed when its `controls.py` changes.
 
 ## Things to verify against official sources
 

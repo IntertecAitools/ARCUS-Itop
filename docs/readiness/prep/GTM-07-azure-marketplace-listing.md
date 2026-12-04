@@ -93,8 +93,9 @@ the checklist in section 4, submit for certification.
 >   edition, role-based access, full change history and sign-in audit.
 > * **Multiple organisations** (Enterprise) — serve several client companies
 >   from one desk with separated data, for managed service providers.
-> * *[Only once released (PR #98): **REST API and webhooks**, **Microsoft Teams
->   notifications**. Remove this line if not yet released.]*
+> * **Integrations** — a public REST API (OAuth 2.0) with webhooks, and
+>   Microsoft Teams notifications. *[Built and merged (PR #98); Product to
+>   confirm they are live in production before publishing.]*
 >
 > **Editions**
 > Essentials, Professional and Enterprise, priced per named agent. Portal users
