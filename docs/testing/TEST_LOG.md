@@ -17,6 +17,7 @@ Branch `claude/gaps-security-ai-4b908c`, commit `54aba85f` (then merged with `ma
 | `npm run eval:ai` (offline, no cost) | ✅ prompt-injection set 16 / 16 cases hold all six defences; other measures unchanged from the baseline |
 | `docker-compose.prod.yml` parsed as YAML | ✅ |
 | After merging `main` at `0e088e2b` (#109; conflicts in `prod.env.example` and this log, both sides kept): `tsc --noEmit`, `npm test` | ✅ clean; 1,315 tests: 1,314 passed, 0 failed, 1 skipped |
+| CI "Deployment files" on `09a3c864` | ❌ `deploy/aws/server/monitoring/test.sh`: "probe latency in ms" got -876 (runner's wall clock stepped back; flaky since #102). Fixed in `03d30e11` (monotonic clock, never below 0); `bash test.sh` locally ✅ all pass, shellcheck ✅ |
 
 Bugs found and fixed before the commit (`54aba85f`):
 
