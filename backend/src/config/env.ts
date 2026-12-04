@@ -3,6 +3,7 @@ import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { DEFAULT_ITOP_TIMEZONE } from "../shared/itop-time.js";
 import type { TenancyConfig } from "../platform/tenancy/resolve.js";
+import { DEFAULT_AI_BUDGET, type AiBudgetConfig } from "../platform/ai-budget/ai-budget.js";
 
 /**
  * Relative paths in .env resolve against the package root (the directory
@@ -143,6 +144,8 @@ export interface Config {
   autoCloseIntervalMs?: number;
   /** Root-cause help on problems (modules/problems). Defaults apply when absent. */
   rca?: RcaConfig;
+  /** Token budgets and cost alerts for the AI features (platform/ai-budget). Defaults apply when absent. */
+  aiBudget?: AiBudgetConfig;
   /** The licence module (platform/licensing). Absent: LICENSING=off, not loaded. */
   licensing?: LicensingConfig;
   auth: {
@@ -343,6 +346,42 @@ function tenancyConfig(sessionStore: SessionStoreConfig): TenancyConfig {
       .map((l) => l.trim())
       .filter(Boolean),
     ...(file ? { tenantsFile: resolve(PACKAGE_ROOT, file) } : {}),
+  };
+}
+
+/**
+ * AI token budgets, per tenant. AI_BUDGET_TENANTS overrides the monthly
+ * allowance per tenant: "acme=5000000,globex=0" (0 turns AI off for one).
+ */
+export function aiBudgetConfig(): AiBudgetConfig {
+  const tenantMonthlyTokens: Record<string, number> = {};
+  for (const entry of list(optional("AI_BUDGET_TENANTS", ""))) {
+    const [tenant, value] = entry.split("=").map((part) => part.trim());
+    const tokens = Number(value);
+    if (!tenant || !Number.isInteger(tokens) || tokens < 0) {
+      throw new Error(`AI_BUDGET_TENANTS entries must be tenant=tokens, not "${entry}".`);
+    }
+    tenantMonthlyTokens[tenant] = tokens;
+  }
+  const alertPercents = list(optional("AI_BUDGET_ALERT_PERCENT", "80,100"))
+    .map(Number)
+    .sort((a, b) => a - b);
+  if (alertPercents.some((p) => !Number.isInteger(p) || p < 1 || p > 1000)) {
+    throw new Error("AI_BUDGET_ALERT_PERCENT must be a list of whole percentages, e.g. 80,100.");
+  }
+  const price = (name: string, fallback: number) => {
+    const value = Number(optional(name, String(fallback)));
+    if (!Number.isFinite(value) || value < 0) throw new Error(`${name} must be a price in USD per million tokens.`);
+    return value;
+  };
+  return {
+    monthlyTokens: integer("AI_BUDGET_MONTHLY_TOKENS", DEFAULT_AI_BUDGET.monthlyTokens, 0, 10_000_000_000),
+    dailyTokens: integer("AI_BUDGET_DAILY_TOKENS", DEFAULT_AI_BUDGET.dailyTokens, 0, 10_000_000_000),
+    tenantMonthlyTokens,
+    userRequestsPerHour: integer("AI_BUDGET_USER_PER_HOUR", DEFAULT_AI_BUDGET.userRequestsPerHour, 0, 10_000),
+    alertPercents,
+    priceInputPerMTok: price("AI_PRICE_INPUT_PER_MTOK", DEFAULT_AI_BUDGET.priceInputPerMTok),
+    priceOutputPerMTok: price("AI_PRICE_OUTPUT_PER_MTOK", DEFAULT_AI_BUDGET.priceOutputPerMTok),
   };
 }
 
@@ -826,6 +865,7 @@ export function loadConfig(envFile = resolve(PACKAGE_ROOT, ".env")): Config {
     ...(mailIntakeConfig() ? { mailIntake: mailIntakeConfig()! } : {}),
     autoCloseIntervalMs: integer("AUTO_CLOSE_CHECK_MINUTES", 60, 0, 1_440) * 60_000,
     rca: rcaConfig(),
+    aiBudget: aiBudgetConfig(),
     ...(licensingConfig() ? { licensing: licensingConfig()! } : {}),
     auth: {
       required: optional("AUTH_REQUIRED", "true").toLowerCase() !== "false",

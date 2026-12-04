@@ -6,6 +6,15 @@ import { DashboardService } from "./modules/dashboard/index.js";
 import { DirectoryService } from "./modules/directory/index.js";
 import { IncidentsService, TicketExtras } from "./modules/incidents/index.js";
 import {
+  AiBudget,
+  BudgetedModel,
+  MemoryAiUsageStore,
+  MySqlAiUsageStore,
+  SILENT_BUDGET_LOG,
+  DEFAULT_AI_BUDGET,
+  type AiUsageStore,
+} from "./platform/ai-budget/ai-budget.js";
+import {
   anthropicRcaModel,
   bedrockRcaModel,
   ProblemsService,
@@ -155,6 +164,7 @@ export interface Services {
   problems: ProblemsService;
   /** Root-cause evidence and the AI draft on problems. */
   rca: RcaService;
+  aiBudget: AiBudget;
   sla: SlaService;
   /** Coverage windows and holidays (Combodo's business-hours modules). */
   businessHours: BusinessHoursService;
@@ -239,6 +249,10 @@ export interface BuildServicesOptions {
   mailSource?: MailSource;
   /** Stands in for the Claude API in tests. */
   rcaModel?: RcaModel;
+  /** AI usage counts for tests; otherwise in the BFF database, or memory. */
+  aiUsage?: AiUsageStore;
+  /** The AI budget's clock, for tests. */
+  aiClock?: () => Date;
   /** Licence tables for tests; otherwise in the BFF database, or memory. */
   licenceStore?: LicenceStore;
   /** The licence module's clock, for tests. */
@@ -371,7 +385,16 @@ export function buildServices(config: Config, options: BuildServicesOptions = {}
   const rcaEvidence = new RcaEvidenceService(objects, relations, client, schema, config.itop.timezone, () =>
     rca ? rca.aiEnabled() : false,
   );
-  rca = new RcaService(rcaEvidence, objects, rcaConfig, rcaModel);
+  // Every AI call spends from the tenant's token budget (platform/ai-budget).
+  const aiBudget = new AiBudget(
+    config.aiBudget ?? DEFAULT_AI_BUDGET,
+    options.aiUsage ?? (stores?.pool ? new MySqlAiUsageStore(stores.pool) : new MemoryAiUsageStore()),
+    options.logger
+      ? { info: (obj, msg) => options.logger!.info?.(obj, msg), warn: (obj, msg) => options.logger!.warn(obj, msg) }
+      : SILENT_BUDGET_LOG,
+    options.aiClock,
+  );
+  rca = new RcaService(rcaEvidence, objects, rcaConfig, rcaModel ? new BudgetedModel(rcaModel, aiBudget, "rca_draft") : undefined);
   const incidents = new IncidentsService(objects, schema, defaultOrganization, ticketExtras, mailer);
   const dispatch = new DispatchService(
     client,
@@ -469,6 +492,7 @@ export function buildServices(config: Config, options: BuildServicesOptions = {}
     ticketExtras,
     problems: new ProblemsService(objects, client, config.itop.timezone),
     rca,
+    aiBudget,
     sla: new SlaService(objects, config.itop.timezone, businessHours),
     businessHours,
     serviceLevels: new ServiceLevelsService(client),
