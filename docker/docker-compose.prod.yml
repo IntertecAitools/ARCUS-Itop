@@ -36,6 +36,19 @@ x-itop-env: &itop-env
   # itop.env holds MySQL's root password for `db`; iTop never needs it.
   MYSQL_ROOT_PASSWORD: ""
 
+# Container hardening (SEC-06): no Linux capabilities, no privilege gain
+# through setuid binaries. Services that need a capability add back exactly
+# that one below. Each service also logs to json-file with a size limit, so
+# logs cannot fill the disk (DPP-09); LOG_MAX_SIZE / LOG_MAX_FILES change it.
+x-hardened: &hardened
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  logging:
+    driver: json-file
+    options:
+      max-size: ${LOG_MAX_SIZE:-20m}
+      max-file: "${LOG_MAX_FILES:-5}"
+
 x-itop-volumes: &itop-volumes
   - itop-conf:/var/www/html/conf
   - itop-data:/var/www/html/data
@@ -44,11 +57,15 @@ x-itop-volumes: &itop-volumes
 
 services:
   bff:
+    <<: *hardened
     build:
       context: ..
       dockerfile: backend/Dockerfile
     image: ${ARCUS_REGISTRY:-}arcus-bff:${ARCUS_VERSION:-latest}
     restart: unless-stopped
+    # Runs as `node`; writes nothing but temporary files.
+    read_only: true
+    tmpfs: [/tmp]
     # Relative to this folder. Set ARCUS_ENV_FILE in the shell to use another.
     env_file: ${ARCUS_ENV_FILE:-prod.env}
     environment:
@@ -99,6 +116,13 @@ services:
         VITE_DEFAULT_LOCALE: ${VITE_DEFAULT_LOCALE:-en}
     image: ${ARCUS_REGISTRY:-}arcus-web:${ARCUS_VERSION:-latest}
     restart: unless-stopped
+    <<: *hardened
+    # Runs as `nginx` (101); writes only its rendered config, cache and pid file.
+    read_only: true
+    tmpfs:
+      - /etc/nginx/conf.d:uid=101,gid=101,mode=0755
+      - /var/cache/nginx:uid=101,gid=101,mode=0755
+      - /tmp:uid=101,gid=101,mode=1777
     environment:
       BFF_UPSTREAM: http://bff:4000
       # The installation's names (docs/deployment.md, "The product's name"),
@@ -135,6 +159,9 @@ services:
       dockerfile: docker/itop-prod/Dockerfile
     image: ${ARCUS_REGISTRY:-}arcus-itop:${ARCUS_ITOP_VERSION:-${ARCUS_VERSION:-latest}}
     restart: unless-stopped
+    # Runs as www-data (the image's USER). Not read-only: the setup compiles
+    # the engine's data model into its code folder (env-production-build).
+    <<: *hardened
     env_file: ${ITOP_ENV_FILE:-itop.env}
     environment:
       <<: *itop-env
@@ -150,6 +177,7 @@ services:
   itop-cron:
     image: ${ARCUS_REGISTRY:-}arcus-itop:${ARCUS_ITOP_VERSION:-${ARCUS_VERSION:-latest}}
     restart: unless-stopped
+    <<: *hardened
     user: www-data
     command: ["itop-cron"]
     env_file: ${ITOP_ENV_FILE:-itop.env}
@@ -172,6 +200,10 @@ services:
     image: ${MYSQL_IMAGE:-mysql:8.4.13}
     profiles: [bundled-db]
     restart: unless-stopped
+    <<: *hardened
+    # MySQL's entrypoint prepares its data folder as root, then becomes `mysql`:
+    # only the capabilities that needs.
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
     env_file: ${ITOP_ENV_FILE:-itop.env}
     environment:
       SESSION_DB_NAME: ${SESSION_DB_NAME:-arcus_bff}
@@ -210,6 +242,9 @@ services:
   backup:
     image: ${MYSQL_IMAGE:-mysql:8.4.13}
     restart: unless-stopped
+    <<: *hardened
+    # Reads the engine's files (owned by www-data) to copy them.
+    cap_add: [DAC_OVERRIDE, DAC_READ_SEARCH]
     entrypoint: ["/scripts/loop.sh"]
     env_file: ${ITOP_ENV_FILE:-itop.env}
     environment:
@@ -225,6 +260,23 @@ services:
       - itop-conf:/itop/conf
       - itop-data:/itop/data
       - itop-env:/itop/env-production
+    networks: [itop, egress]
+
+  # Malware scanning of uploads (SEC-13), off unless COMPOSE_PROFILES has
+  # malware-scan and prod.env sets UPLOAD_SCAN=clamav (CLAMAV_HOST=clamav).
+  # `egress` so freshclam can fetch signature updates; `itop` for the BFF.
+  clamav:
+    image: ${CLAMAV_IMAGE:-clamav/clamav:1.4.3}
+    profiles: [malware-scan]
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    logging:
+      driver: json-file
+      options:
+        max-size: ${LOG_MAX_SIZE:-20m}
+        max-file: "${LOG_MAX_FILES:-5}"
+    volumes:
+      - clamav-db:/var/lib/clamav
     networks: [itop, egress]
 
 networks:
@@ -243,3 +295,4 @@ volumes:
   itop-env:
   itop-log:
   db-data:
+  clamav-db:

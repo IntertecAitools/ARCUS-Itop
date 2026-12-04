@@ -11,6 +11,7 @@ import { ITOP_LANGUAGE, LANGUAGES } from "./preferences.store.js";
 import { registerMfaRoutes } from "./mfa.routes.js";
 import { SESSION_COOKIE, SignInFlow, sessionCookie } from "./sign-in.flow.js";
 import { registerSsoRoutes } from "./sso.routes.js";
+import { registerSamlRoutes, SAML_ACS_PATH, SAML_PUBLIC_PATHS } from "./saml.routes.js";
 
 export { SESSION_COOKIE };
 
@@ -31,6 +32,7 @@ const PUBLIC_PATHS = new Set([
   "/api/auth/reset-password",
   "/api/auth/sso/start",
   "/api/auth/sso/callback",
+  ...SAML_PUBLIC_PATHS,
   "/api/auth/mfa/verify",
   "/api/auth/mfa/enrol",
   "/api/auth/register",
@@ -154,7 +156,9 @@ export function registerAuth(app: FastifyInstance, services: Services): void {
     }
     if (!config.auth.required || request.method === "OPTIONS") return;
 
-    if (!["GET", "HEAD"].includes(request.method) && !allowedOrigin(request)) {
+    // The SAML ACS is posted by the IdP's page (another origin); the signed
+    // assertion bound to the browser's sealed cookie is its check.
+    if (!["GET", "HEAD"].includes(request.method) && request.routeOptions.url !== SAML_ACS_PATH && !allowedOrigin(request)) {
       throw new AppError("forbidden", "This request did not come from an allowed origin.");
     }
 
@@ -251,6 +255,7 @@ export function registerAuth(app: FastifyInstance, services: Services): void {
   app.get("/api/auth/options", async () => ({
     passwordReset: passwordReset.enabled,
     sso: services.sso ? { label: services.sso.config.label } : null,
+    saml: services.saml ? { label: services.saml.idpFor(undefined)?.idp.label ?? "Sign in with your organisation" } : null,
     passwordSignIn: config.auth.signIn?.passwordSignIn ?? "all",
     selfRegistration: registration.enabled,
   }));
@@ -388,4 +393,5 @@ export function registerAuth(app: FastifyInstance, services: Services): void {
 
   registerMfaRoutes(app, services, flow);
   registerSsoRoutes(app, services, flow);
+  registerSamlRoutes(app, services, flow);
 }

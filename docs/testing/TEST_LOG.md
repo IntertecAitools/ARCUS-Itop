@@ -4,6 +4,31 @@ Every test run, newest last. Entries are appended automatically by `.claude/hook
 
 ## Sessions
 
+### 2026-12-04 — Security and AI gaps (SEC-06, 09, 10, 13, 15, ARC-10, AI-03…07, AI-10, DPP-09, FUN-15)
+
+Branch `claude/gaps-security-ai-4b908c`, commit `54aba85f` (then merged with `main` at `9bc107fe`). The hook's automatic entries for these runs went to the main checkout's log (it writes under `CLAUDE_PROJECT_DIR`), so they are listed here.
+
+| Run | Result |
+|---|---|
+| `npm test` (backend, full suite) | ✅ 1,236 tests: 1,235 passed, 0 failed, 1 skipped (real-clamd EICAR test, runs only with `CLAMAV_TEST_HOST`) |
+| New suites alone: `saml`, `upload-screen`, `audit-trail`, `authz-routes`, `ai-security`, `entity-separation`, `eval-harness` | ✅ 14, 7 (+1 skipped), 11, 13, 9, 7, 6 |
+| `tsc --noEmit` (backend), before and after merging `main` | ✅ clean |
+| `npm run build` (backend) | ✅ `dist/cli/audit-verify.js` built |
+| `npm run eval:ai` (offline, no cost) | ✅ prompt-injection set 16 / 16 cases hold all six defences; other measures unchanged from the baseline |
+| `docker-compose.prod.yml` parsed as YAML | ✅ |
+| After merging `main` at `0e088e2b` (#109; conflicts in `prod.env.example` and this log, both sides kept): `tsc --noEmit`, `npm test` | ✅ clean; 1,315 tests: 1,314 passed, 0 failed, 1 skipped |
+| CI "Deployment files" on `09a3c864` | ❌ `deploy/aws/server/monitoring/test.sh`: "probe latency in ms" got -876 (runner's wall clock stepped back; flaky since #102). Fixed in `03d30e11` (monotonic clock, never below 0); `bash test.sh` locally ✅ all pass, shellcheck ✅ |
+
+Bugs found and fixed before the commit (`54aba85f`):
+
+- SAML InResponseTo check failed every valid response ("SubjectInResponseTo is not valid"): the per-browser cache removed the request id before the library's second lookup and returned a Date instead of an ISO string. The cache now keeps it for the request and returns the string; replay is stopped by the assertion-id set instead.
+- The audit-trail category rule counted `UserRequest` (a ticket class) as a permission change: the class pattern is now exact.
+- The entity-separation export test passed trivially: the fake engine now reads the caller and service-account binding, so the test can fail.
+
+DPP-09 log review: with an AI draft run in the tests, the log line carries the problem ref, user id, tenant, model and the prompt's SHA-256 only — no ticket text, no login, no prompt. The rca test asserts this.
+
+Not covered (owner to run): sign-in with real Entra ID, Okta and AD FS (checklist in `docs/security/saml-sso.md`); EICAR against a real clamd; the non-root web and engine images starting under Docker/Kubernetes and `helm lint` (Docker did not respond on this machine; CI builds and scans the images); Trivy secret findings on the real images (CI); the billed `--llm` run of the injection set. Two route-walk checks (public API, platform) pass trivially because those routes are off in the test configuration.
+
 ### 2026-12-04 — Product gaps (FUN-04, FUN-05, FUN-06, FUN-07, FUN-08, FUN-10, FUN-11, FUN-20, SUP-06)
 
 Branch `claude/gaps-product-features-bf632d`, merged with `origin/main` at `7ab83adf`. Long runs went to the background, so some are not in the hook section; all are listed here.

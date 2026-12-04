@@ -23,7 +23,11 @@ bff_container() {
     docker ps -q --filter label=com.docker.compose.service=bff --filter status=running | head -n 1
 }
 
-now_ms() { date +%s%3N; }
+# A monotonic clock (time since boot): the wall clock can step back under NTP
+# and make the probe look negative. date only where /proc is missing.
+now_ms() {
+    if [ -r /proc/uptime ]; then awk '{ printf "%d", $1 * 1000 }' /proc/uptime; else date +%s%3N; fi
+}
 
 # 1) Availability: the page through nginx, then the BFF's upstream check
 # (which signs in as the service account), both within 10 seconds.
@@ -35,6 +39,7 @@ if curl -fsS -m 10 -o /dev/null "http://127.0.0.1:$WEB_PORT/healthz" &&
     up=100
 fi
 probe_ms=$(( $(now_ms) - start ))
+[ "$probe_ms" -ge 0 ] || probe_ms=0
 
 # 2) Real traffic, last complete minute.
 declare -A s=()
