@@ -18,7 +18,9 @@ Branch `claude/readiness-sales-support-docs-b0e334`. Documents only, plus a new 
 | Engine or vendor name in the new documents (`itop`, `combodo`, `oql`) | none found |
 | Package-day sums in IMP-02 (12 / 30 / 55, +8 per organisation) | checked by hand against each phase table |
 
-Bugs found: none. Not covered: the Arabic texts in SUP-04 and the portal home page have not been reviewed by a native speaker; competitor statements in GTM-02 are unverified by design (marked **[verify]**); the docs site is not hosted anywhere, and no CI job builds it yet.
+CI on the PR (head `9e85d8dd`): every job passed except **Security scans**: the dependency scan (Trivy) found 9 HIGH/CRITICAL in `docs-portal/package-lock.json`, all from Docusaurus's own dependencies: `serialize-javascript` 6.0.2, `tinypool` 1.1.1, `websocket-driver` 0.7.5. Fixed with npm `overrides` in `docs-portal/package.json` (7.1.4, 2.2.0, 0.8.3); after that `npm run build` passed again (both locales) and `npm start` served `/agent-guide` (200). Trivy was not run locally (not installed here); the re-run on the PR is the check.
+
+Bugs found: the docs-portal dependency vulnerabilities above. Not covered: the Arabic texts in SUP-04 and the portal home page have not been reviewed by a native speaker; competitor statements in GTM-02 are unverified by design (marked **[verify]**); the docs site is not hosted anywhere, and no CI job builds it yet.
 
 ### 2026-12-03/04 — Performance readiness (PRF-01, 02, 03, 05, 12): load, soak, large history, database tuning
 
