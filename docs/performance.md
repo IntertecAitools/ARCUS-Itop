@@ -287,7 +287,7 @@ For ~500 staff and portal users, with tens of thousands of tickets a year:
 | BFF | 1 instance, ~300 MB | 246–337 MB during a 50,000-row export (dev mode) |
 | Disk | 20 GB to start, plus backups (dumps ~10 MB a day at this size) and binary-log retention | |
 
-In `docker/docker-compose.prod.yml` the bundled MySQL runs with defaults. Add `--innodb-buffer-pool-size=1G` to `db.command` once the server has the memory.
+Set `MYSQL_INNODB_BUFFER_POOL_SIZE=1G` in `prod.env` once the server has the memory (`docker/prod.env.example`; `docs/performance-db-tuning.md`).
 
 If screens slow down under real use, watch iTop's CPU first and add cores before anything else.
 

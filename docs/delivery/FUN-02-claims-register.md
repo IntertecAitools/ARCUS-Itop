@@ -12,6 +12,8 @@
 | Delivery pack (this folder) | `docs/delivery/` | Written to claim only what is built; gaps named (table C) |
 | Marketing site | `weftbase-site/` | Not checked: the repository README says it is an unrelated site |
 | Decks | — | No slide decks are in the repository |
+| Capability deck, slide 15 (delivery roadmap, "build-ready" wording) | Held outside the repository | **Owner to correct** and record here |
+| Module count (13 vs 12) across collateral | Held outside the repository | **Owner to correct** and record here |
 
 Each claim was checked against the code (module registry, backend modules) and `backend/README.md`.
 
@@ -62,3 +64,13 @@ Also worth Product's eye: row 31 says sync sources are Enterprise; the edition t
 2. Approve B1–B2 and who edits the workbook.
 3. Delete the superseded v1 comparison workbook?
 4. When real customers agree, replace the sector strip and the role goals with real logos and attributed quotes.
+
+## Sign-off
+
+This register is the collateral review checklist (FUN-02). It is complete when
+the deck rows above are corrected and the owner signs here.
+
+| Role | Name | Date |
+|---|---|---|
+| Presales owner | | |
+| Product owner | | |
