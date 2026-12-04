@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Indexes for large ticket histories (docs/performance-db-tuning.md).
+     Measured on 400,000 tickets: a 7-day window 2.7-3.4 s without the
+     start_date index, 5 ms with it; the open queue (status in assigned,
+     pending) 0.8 s without the status index, 0.22 s with it. -->
+<itop_design xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" version="3.2">
+  <classes>
+    <!-- Ticket already declares an index (ref): add to it. -->
+    <class id="Ticket" _delta="must_exist">
+      <properties>
+        <indexes>
+          <!-- Dashboards, reports and the history views read date windows. -->
+          <index id="start_date" _delta="define">
+            <attributes>
+              <attribute id="start_date"/>
+            </attributes>
+          </index>
+        </indexes>
+      </properties>
+    </class>
+    <!-- The open queues and every "status in (...)" filter. -->
+    <class id="UserRequest" _delta="must_exist">
+      <properties>
+        <indexes _delta="define">
+          <index id="status">
+            <attributes>
+              <attribute id="status"/>
+            </attributes>
+          </index>
+        </indexes>
+      </properties>
+    </class>
+    <class id="Incident" _delta="must_exist">
+      <properties>
+        <indexes _delta="define">
+          <index id="status">
+            <attributes>
+              <attribute id="status"/>
+            </attributes>
+          </index>
+        </indexes>
+      </properties>
+    </class>
+    <class id="Change" _delta="must_exist">
+      <properties>
+        <indexes _delta="define">
+          <index id="status">
+            <attributes>
+              <attribute id="status"/>
+            </attributes>
+          </index>
+        </indexes>
+      </properties>
+    </class>
+  </classes>
+</itop_design>

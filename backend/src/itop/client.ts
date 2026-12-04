@@ -1,6 +1,7 @@
 import { AppError } from "../core/errors.js";
 import type { Config } from "../config/env.js";
 import { ItopCode, itopCodeToErrorCode, looksLikeAmbiguous, looksLikeNotFound } from "./codes.js";
+import { CallGate } from "./call-gate.js";
 import { cleanMessage } from "./normalize.js";
 import { currentCaller, serviceAccountBound, type ItopCredentials } from "../core/request-context.js";
 import type { ItopResult, ItopVerb } from "./types.js";
@@ -68,11 +69,13 @@ export class ItopClient {
   private readonly cfg: Config["itop"];
   private readonly log: Logger;
   private readonly authRequired: boolean;
+  private readonly gate: CallGate;
 
   constructor(config: Config, logger: Logger = NOOP_LOGGER) {
     this.cfg = config.itop;
     this.log = logger;
     this.authRequired = config.auth.required;
+    this.gate = new CallGate(config.itop.maxConcurrency ?? 0);
   }
 
   /**
@@ -116,7 +119,7 @@ export class ItopClient {
 
     for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
       try {
-        return await this.attempt<T>(verb, body, options.signal, authHeaders);
+        return await this.gate.run(() => this.attempt<T>(verb, body, options.signal, authHeaders), options.signal);
       } catch (error) {
         // Application-level failures are deterministic; only transport faults
         // are worth another attempt.

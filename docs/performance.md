@@ -1,5 +1,7 @@
 # Data-volume check: report, 2026-10-21
 
+> Related: the performance targets ([performance-targets.md](performance-targets.md)), the load, soak and large-history tests ([performance-load-test.md](performance-load-test.md)) and database tuning ([performance-db-tuning.md](performance-db-tuning.md)).
+
 This report covers how the platform behaves with production-sized data, measured before going live:
 
 - how fast every screen answers;
