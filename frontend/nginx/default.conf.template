@@ -28,6 +28,9 @@ server {
   add_header X-Frame-Options DENY always;
   add_header Referrer-Policy strict-origin-when-cross-origin always;
   add_header Permissions-Policy "camera=(), microphone=(), geolocation=()" always;
+  # HSTS (SEC-11): browsers ignore it over plain HTTP, so a local http run is
+  # unaffected; behind the TLS proxy (CloudFront, Front Door) it pins HTTPS.
+  add_header Strict-Transport-Security "max-age=31536000" always;
   # The page loads scripts, styles and fonts from this origin only and talks
   # to the BFF on it; nothing may frame it. 'unsafe-inline' for styles covers
   # the style attributes chart and layout code sets; scripts get no such leave
@@ -73,6 +76,25 @@ server {
     return 200 "ok\n";
   }
 
+  # RFC 9116 security.txt (SEC-21): where to report a vulnerability. The
+  # contact, policy page and expiry are runtime settings (SECURITY_CONTACT,
+  # SECURITY_POLICY_URL, SECURITY_TXT_EXPIRES); renew the expiry within a
+  # year (docs/security/vulnerability-disclosure.md).
+  location = /.well-known/security.txt {
+    default_type text/plain;
+    charset utf-8;
+    add_header Cache-Control "public, max-age=86400" always;
+    add_header X-Content-Type-Options nosniff always;
+    return 200 "Contact: ${SECURITY_CONTACT}
+Expires: ${SECURITY_TXT_EXPIRES}
+Policy: ${SECURITY_POLICY_URL}
+Preferred-Languages: en, ar
+";
+  }
+  location = /security.txt {
+    return 301 /.well-known/security.txt;
+  }
+
   # The installation's names, read by the page before anything else
   # (index.html, config/env.ts): one build runs as any product.
   location = /config.js {
@@ -97,6 +119,9 @@ server {
     add_header X-Frame-Options DENY always;
     add_header Referrer-Policy strict-origin-when-cross-origin always;
     add_header Permissions-Policy "camera=(), microphone=(), geolocation=()" always;
+  # HSTS (SEC-11): browsers ignore it over plain HTTP, so a local http run is
+  # unaffected; behind the TLS proxy (CloudFront, Front Door) it pins HTTPS.
+  add_header Strict-Transport-Security "max-age=31536000" always;
     add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'" always;
     try_files $uri $uri/ /index.html;
   }

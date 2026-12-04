@@ -1,0 +1,127 @@
+{
+  "version": "rca-v1",
+  "note": "Synthetic, hand-labelled problem cases for the root-cause assistant (AI-09). Each case lists the linked incidents, the changes, known errors and earlier problems the evidence gatherer would find, and the cause a problem manager confirmed (`gold`, a record label). No customer data.",
+  "cases": [
+    {
+      "id": "db-patch",
+      "problem": "P-000101",
+      "incidents": [
+        { "ref": "I-1001", "title": "Orders page times out", "cis": ["SRV-DB-01", "APP-ORDERS"] },
+        { "ref": "I-1002", "title": "Checkout slow", "cis": ["SRV-DB-01"] },
+        { "ref": "I-1003", "title": "Order history error 500", "cis": ["SRV-DB-01", "APP-ORDERS"] }
+      ],
+      "cis": [{ "name": "SRV-DB-01", "role": "affected" }, { "name": "APP-ORDERS", "role": "affected" }, { "name": "SAN-01", "role": "upstream" }],
+      "changes": [
+        { "ref": "C-2001", "title": "Patch DB server", "hoursBefore": 2, "cis": [{ "name": "SRV-DB-01", "role": "affected" }] },
+        { "ref": "C-2002", "title": "Rotate certificates on web tier", "hoursBefore": 50, "cis": [{ "name": "WEB-01", "role": "downstream" }] }
+      ],
+      "knownErrors": [],
+      "problems": [],
+      "gold": "C-2001"
+    },
+    {
+      "id": "known-error-san",
+      "problem": "P-000102",
+      "incidents": [
+        { "ref": "I-1011", "title": "File share very slow", "cis": ["FS-01"] },
+        { "ref": "I-1012", "title": "Saving documents hangs", "cis": ["FS-01"] }
+      ],
+      "cis": [{ "name": "FS-01", "role": "affected" }, { "name": "SAN-02", "role": "upstream" }],
+      "changes": [],
+      "knownErrors": [{ "name": "KE: FS-01 cache full", "cis": ["FS-01"], "rootCause": "Cache volume fills up" }],
+      "problems": [],
+      "gold": "KE: FS-01 cache full"
+    },
+    {
+      "id": "running-change",
+      "problem": "P-000103",
+      "incidents": [
+        { "ref": "I-1021", "title": "VPN drops", "cis": ["FW-EDGE-01"] },
+        { "ref": "I-1022", "title": "Remote users cannot connect", "cis": ["FW-EDGE-01"] }
+      ],
+      "cis": [{ "name": "FW-EDGE-01", "role": "affected" }],
+      "changes": [
+        { "ref": "C-2011", "title": "Firewall firmware upgrade", "hoursBefore": -1, "cis": [{ "name": "FW-EDGE-01", "role": "affected" }] },
+        { "ref": "C-2012", "title": "Add VLAN for printers", "hoursBefore": 30, "cis": [{ "name": "SW-CORE-01", "role": "upstream" }] }
+      ],
+      "knownErrors": [],
+      "problems": [],
+      "gold": "C-2011"
+    },
+    {
+      "id": "shared-ci-no-change",
+      "problem": "P-000104",
+      "incidents": [
+        { "ref": "I-1031", "title": "Payroll export fails", "cis": ["APP-PAYROLL", "SRV-APP-07"] },
+        { "ref": "I-1032", "title": "Payroll job error", "cis": ["SRV-APP-07"] },
+        { "ref": "I-1033", "title": "HR report empty", "cis": ["SRV-APP-07"] }
+      ],
+      "cis": [{ "name": "SRV-APP-07", "role": "affected" }, { "name": "APP-PAYROLL", "role": "affected" }],
+      "changes": [],
+      "knownErrors": [],
+      "problems": [],
+      "gold": "SRV-APP-07"
+    },
+    {
+      "id": "upstream-change",
+      "problem": "P-000105",
+      "incidents": [
+        { "ref": "I-1041", "title": "CRM very slow", "cis": ["APP-CRM"] },
+        { "ref": "I-1042", "title": "CRM search times out", "cis": ["APP-CRM"] }
+      ],
+      "cis": [{ "name": "APP-CRM", "role": "affected" }, { "name": "SRV-DB-02", "role": "upstream" }],
+      "changes": [
+        { "ref": "C-2021", "title": "Reindex CRM database", "hoursBefore": 4, "cis": [{ "name": "SRV-DB-02", "role": "upstream" }] }
+      ],
+      "knownErrors": [],
+      "problems": [],
+      "gold": "C-2021"
+    },
+    {
+      "id": "recurring-problem",
+      "problem": "P-000106",
+      "incidents": [
+        { "ref": "I-1051", "title": "Mail delayed", "cis": ["MAIL-GW-01"] },
+        { "ref": "I-1052", "title": "Emails arriving late", "cis": ["MAIL-GW-01"] }
+      ],
+      "cis": [{ "name": "MAIL-GW-01", "role": "affected" }],
+      "changes": [
+        { "ref": "C-2031", "title": "Update spam filter rules", "hoursBefore": 60, "cis": [{ "name": "MAIL-GW-01", "role": "affected" }] }
+      ],
+      "knownErrors": [],
+      "problems": [{ "ref": "P-000050", "title": "Mail gateway queue backlog", "sharedCis": ["MAIL-GW-01"], "sameService": true, "rootCause": "Queue disk full on MAIL-GW-01" }],
+      "gold": "P-000050"
+    },
+    {
+      "id": "linked-change",
+      "problem": "P-000107",
+      "incidents": [
+        { "ref": "I-1061", "title": "Badge readers offline", "cis": ["ACS-CTRL-01"], "changeRef": "C-2041" },
+        { "ref": "I-1062", "title": "Doors not opening", "cis": ["ACS-CTRL-01"], "changeRef": "C-2041" }
+      ],
+      "cis": [{ "name": "ACS-CTRL-01", "role": "affected" }],
+      "changes": [
+        { "ref": "C-2041", "title": "Access control server migration", "hoursBefore": 20, "cis": [{ "name": "ACS-CTRL-01", "role": "affected" }], "linkedIncidents": 2 },
+        { "ref": "C-2042", "title": "Windows updates on ACS host", "hoursBefore": 3, "cis": [{ "name": "ACS-HOST-01", "role": "upstream" }] }
+      ],
+      "knownErrors": [],
+      "problems": [],
+      "gold": "C-2041"
+    },
+    {
+      "id": "decoy-timing",
+      "problem": "P-000108",
+      "incidents": [
+        { "ref": "I-1071", "title": "Website 502 errors", "cis": ["LB-01", "WEB-02"] },
+        { "ref": "I-1072", "title": "Site unreachable intermittently", "cis": ["LB-01"] }
+      ],
+      "cis": [{ "name": "LB-01", "role": "affected" }, { "name": "WEB-02", "role": "affected" }],
+      "changes": [
+        { "ref": "C-2051", "title": "Desktop image refresh", "hoursBefore": 1, "cis": [{ "name": "PC-POOL", "role": "downstream" }] }
+      ],
+      "knownErrors": [{ "name": "KE: LB-01 health check misconfigured", "cis": ["LB-01"], "rootCause": "Health check path wrong" }],
+      "problems": [],
+      "gold": "KE: LB-01 health check misconfigured"
+    }
+  ]
+}

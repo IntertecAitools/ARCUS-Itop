@@ -165,5 +165,8 @@ export class SsoService {
 /** Only a path on our own site: never another host (no open redirect). */
 export function safeReturnTo(value: string | undefined): string {
   if (!value || !value.startsWith("/") || value.startsWith("//") || value.includes("\\")) return "/";
+  // Browsers drop tabs, newlines and other controls from a URL: "/\t/evil.com"
+  // would become "//evil.com", another host (SEC-11).
+  if (/[\x00-\x20\x7f]/.test(value)) return "/";
   return value.slice(0, 500);
 }
