@@ -312,6 +312,24 @@ jobs:
           docker compose -f docker-compose.prod.yml -f docker-compose.prod.itop-admin.yml --env-file prod.env.example config -q
           docker compose -f docker-compose.prod.yml -f docker-compose.prod.localtest.yml --env-file prod.env.example config -q
           docker compose -f docker-compose.local.yml config -q
+      - name: CodeBuild buildspecs are valid (every command a string)
+        # An unquoted ": " in a command makes YAML read it as a map, and
+        # CodeBuild then fails the whole release with YAML_FILE_ERROR.
+        run: |
+          python3 - <<'PY'
+          import glob, sys, yaml
+          bad = []
+          for f in sorted(glob.glob('deploy/aws/buildspec-*.yml')):
+              spec = yaml.safe_load(open(f))
+              for phase, body in (spec.get('phases') or {}).items():
+                  for key in ('commands', 'finally'):
+                      for i, c in enumerate((body or {}).get(key) or []):
+                          if not isinstance(c, str):
+                              bad.append(f"{f}: phases.{phase}.{key}[{i}] is not a string: {c!r}")
+          for b in bad:
+              print(f"::error::{b}")
+          sys.exit(1 if bad else 0)
+          PY
       - name: Shell scripts (shellcheck, executable)
         run: |
           shellcheck docker/itop-prod/*.sh docker/backup/*.sh docker/mysql-init/*.sh

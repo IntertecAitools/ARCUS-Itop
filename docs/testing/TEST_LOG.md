@@ -24,11 +24,37 @@ Branch `claude/readiness-product-leftovers-170e94`. All against fakes (`FakeItop
 | Merged main again (#106: `cli/data.ts` kept both the customer import and the restore commands; TEST_LOG both sides) | backend typecheck and `npm test` 1338/1338 passed (no frontend change in #106) |
 | Merged main again (#107: `app.ts` imports kept both, licensing activation and product routes; TEST_LOG both sides) | backend typecheck and `npm test` 1352/1352, release gate 5/5, frontend typecheck, help and router tests 45/45: passed |
 | Merged main again (#108: only TEST_LOG conflicted; its changes to the scoped client, services and the evaluation harness merged cleanly) | backend `npm ci`, typecheck, `npm test` 1416/1417 passed, 0 failed (skipped: tests that need a real MySQL or ClamAV) |
+| Merged main again (#110: CI and buildspec only; TEST_LOG both sides) | `ci.yml` and `buildspec-build.yml` parse, release gate step still present, release gate 5/5: passed (no app code changed, backend and frontend not re-run) |
 | Frontend full vitest | 351/355; the 4 failures (`ChangeExtras` 2, `ProblemAnalysisPanel` 2) are slow tests timing out under full-suite load on this laptop (typed text came out scrambled); both files pass alone (8/8, 6/6) and neither is touched by this branch |
 
 Bugs found and fixed on the way (before commit, in this branch's own code): `AppError` details passed without the `{ details }` wrapper; schema lookups used a method that does not exist (`getClass` for `get`); a phone field offered for encryption though its type is not text; decryption changed the caller's object in place; the usage comment of `src/cli/data.ts` had a Windows path turned into control characters (fixed in 038ffee9). Merge with main: conflicts in `app.ts`, `config/env.ts`, `services.ts` (integrations from #98 beside the product features; the encrypting client now wraps main's `scoped` client) and the policies index; both sides kept.
 
 Not covered: any run against the real engine (field encryption on real records and their history, a config package import into a real tenant, order and evaluation tenant creation, migration loads); a restore from a real backup on a scratch stack, and binlog replay (binlogs are not enabled); a real KMS key (not created); real mail for reminders and notices; licence issue with a real signer; the help tours in a real browser (jsdom only), and the Arabic layout by eye.
+### 2026-12-07 — AWS rollout (ARC-08, OPS-12, SEC-19, PAT-05 step 1) and the broken production build
+
+| What ran | Result |
+|---|---|
+| `terraform plan` on production, before any switch | 1 add, 1 change (deploy job `MONITORING_ENABLED=off`; alert e-mail subscription re-created): expected |
+| `terraform apply`: drift role, app log shipping, WAF in count mode | 21 added, 2 changed, 0 destroyed |
+| Live site after the WAF was attached | `/` 200, `/healthz` 200, `/bff/health` 200, `/api/auth/me` 401 (signed out) |
+| AWS checks | WAF `arcus-servicedesk-edge` on the distribution; log groups 90 days; Firehose `arcus-servicedesk-app-logs` exists |
+| `terraform apply`: non-production server (on demand) | 14 added, 0 changed, 0 destroyed |
+| Buildspec check (new CI step), fixed file / file before the fix | exit 0 / exit 1 (finds `phases.build.commands[8]`) |
+
+**Bug found:** every production pipeline run since #107 failed in Build with
+`YAML_FILE_ERROR: Expected Commands[8] to be of string type`. The SBOM line in
+`deploy/aws/buildspec-build.yml` (from #107) had an unquoted `WARNING: the`, which
+YAML reads as a map. Fixed by rewording to `WARNING - the`; the Deployment files
+job now fails on any buildspec command that is not a string.
+
+**Also found:** `deploy/aws/scripts/save-tfvars.ps1` fails on Windows PowerShell 5.1
+the first time (no saved copy yet: the AWS CLI's stderr becomes a terminating
+error). The tfvars were saved with `aws ssm put-parameter` directly. Not fixed here.
+
+**Not covered:** production's Docker log driver is not switched yet (needs a short
+restart); staging has not been deployed yet; the drift workflow run was started
+but its result is not checked here.
+
 ### 2026-12-04 — Security and AI gaps (SEC-06, 09, 10, 13, 15, ARC-10, AI-03…07, AI-10, DPP-09, FUN-15)
 
 Branch `claude/gaps-security-ai-4b908c`, commit `54aba85f` (then merged with `main` at `9bc107fe`). The hook's automatic entries for these runs went to the main checkout's log (it writes under `CLAUDE_PROJECT_DIR`), so they are listed here.
