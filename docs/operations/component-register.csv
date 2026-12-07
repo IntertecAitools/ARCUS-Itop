@@ -1,0 +1,14 @@
+component,vendor,version,line,eol,daysLeft,status,gate,pinnedIn,note,source
+"Node.js (BFF runtime, web build)",OpenJS Foundation,24.22.1,24,2028-04-30,513,supported,true,backend/Dockerfile,,https://github.com/nodejs/release#release-schedule
+Alpine Linux (BFF and web base OS),Alpine Linux,3.24,3.24,2028-05-01 (approx.),514,supported,true,backend/Dockerfile,,https://alpinelinux.org/releases/
+nginx (web server),F5 / nginx.org,1.30.7,1.30,2027-04-30 (approx.),147,ending,true,frontend/Dockerfile,Stable branches are fixed until the next stable branch (about a year).,https://nginx.org/en/download.html
+PHP (engine runtime),The PHP Group,8.4,8.4,2028-12-31,758,supported,true,docker/itop-prod/Dockerfile,Active support ends 2026-12-31; security fixes until 2028-12-31.,https://www.php.net/supported-versions.php
+MySQL (database),Oracle,8.4.13,8.4,2032-04-30,1974,supported,true,docker/docker-compose.prod.yml,"8.4 LTS: premier support to April 2029, extended to April 2032.",https://www.oracle.com/us/support/library/lifetime-support-technology-069183.pdf
+"iTop (engine, internal component)",Combodo,3.4.0,3.4,none published,,no date,false,iTop/core/config.class.inc.php,Built from source in this repository; supported by us. Track Combodo's 3.x LTS notices for security fixes to merge.,https://www.itophub.io/wiki/page?id=latest:release:start
+Ubuntu Server (production EC2 host),Canonical,24.04,24.04,2029-05-31,909,supported,true,deploy/aws/terraform/server.tf,Standard support; ESM to 2034.,https://ubuntu.com/about/release-cycle
+Kubernetes (supported cluster versions),CNCF,1.36,1.36,2027-06-28 (approx.),206,supported,true,docs/deployment/platform-matrix.md,The oldest minor we support; each minor gets about 14 months of patches. 1.37 is supported to about 2027-10.,https://kubernetes.io/releases/
+Fastify (BFF framework),OpenJS Foundation,5.2.1,5,none published,,no date,false,backend/package.json,Current major; a major is supported for 6 months after the next one ships.,https://fastify.dev/docs/latest/Reference/LTS/
+React (web app),Meta,19.0.0,19,none published,,no date,false,frontend/package.json,Current major.,https://react.dev/versions
+Helm (CI rendering of the chart; customers' own tool),CNCF,3.18.4,3,2026-11-11,-23,end-of-life,false,.github/workflows/ci.yml,Helm 3 security fixes ended 2026-11-11; move CI to Helm 4 (the chart is unchanged).,https://helm.sh/blog/helm-4-released/
+Trivy (scanner),Aqua Security,0.76.1,0.76,none published,,no date,false,security/versions.env,Rolling: only the latest release is supported; upgraded under security/versions.env.,https://github.com/aquasecurity/trivy/releases
+Cosign (image signing),Sigstore,2.6.5,2,none published,,no date,false,security/versions.env,Rolling.,https://github.com/sigstore/cosign/releases

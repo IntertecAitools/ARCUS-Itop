@@ -84,7 +84,16 @@ spec:
         - name: volume-layout
           image: {{ include "arcus.image" (dict "root" . "image" .Values.engine.image) }}
           imagePullPolicy: {{ .Values.engine.image.pullPolicy }}
-          command: ["sh", "-c", "mkdir -p /engine/conf /engine/data /engine/env-production /engine/log"]
+          # Volumes that ignore fsGroup (NFS, EFS, hostPath) must be writable by
+          # uid/gid 33 already: say so instead of only "Permission denied".
+          command:
+            - sh
+            - -c
+            - >-
+              mkdir -p /engine/conf /engine/data /engine/env-production /engine/log ||
+              { echo "The engine volume is not writable by uid/gid 33 (www-data): $(ls -nd /engine).
+              On NFS, EFS or Azure Files give the volume root to 33:33 (EFS: an access point with
+              PosixUser and root directory owner 33:33). docs/deployment/ha-install-runbook.md" >&2; exit 1; }
           securityContext:
             {{- include "arcus.restrictedContainer" . | nindent 12 }}
             runAsNonRoot: true

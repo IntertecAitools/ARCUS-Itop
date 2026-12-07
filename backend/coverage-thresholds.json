@@ -1,0 +1,6 @@
+{
+  "_about": "PAT-06: minimum coverage of backend/src (per cent), checked by npm run test:coverage in CI. Set from the measured coverage less a small margin; raise as tests are added, never lower to get a change through.",
+  "lines": 60,
+  "branches": 50,
+  "functions": 50
+}

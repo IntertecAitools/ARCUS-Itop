@@ -23,10 +23,15 @@ bff_container() {
     docker ps -q --filter label=com.docker.compose.service=bff --filter status=running | head -n 1
 }
 
-# A monotonic clock (time since boot): the wall clock can step back under NTP
-# and make the probe look negative. date only where /proc is missing.
+# A monotonic clock (seconds since boot), so a clock step during the probe
+# (NTP) cannot give a negative or inflated latency; the wall clock elsewhere.
 now_ms() {
-    if [ -r /proc/uptime ]; then awk '{ printf "%d", $1 * 1000 }' /proc/uptime; else date +%s%3N; fi
+    local up
+    if read -r up _ </proc/uptime 2>/dev/null; then
+        echo $(( 10#${up%.*} * 1000 + 10#${up#*.} * 10 ))
+    else
+        date +%s%3N
+    fi
 }
 
 # 1) Availability: the page through nginx, then the BFF's upstream check

@@ -317,6 +317,52 @@ resource "aws_codepipeline" "app" {
     }
   }
 
+  # PAT-05 (release-stages.tf): staging deploy and smoke test, before anyone approves.
+  dynamic "stage" {
+    for_each = local.staging_pipeline ? [1] : []
+    content {
+      name = "Staging"
+      action {
+        name            = "DeployToStaging"
+        category        = "Build"
+        owner           = "AWS"
+        provider        = "CodeBuild"
+        version         = "1"
+        run_order       = 1
+        input_artifacts = ["source"]
+        configuration = {
+          ProjectName = aws_codebuild_project.deploy.name
+          EnvironmentVariables = jsonencode([
+            { name = "APP_TAG", value = "#{BuildVariables.APP_TAG}", type = "PLAINTEXT" },
+            { name = "ITOP_TAG", value = "#{BuildVariables.ITOP_TAG}", type = "PLAINTEXT" },
+            { name = "INSTANCE_ID", value = aws_instance.nonprod[0].id, type = "PLAINTEXT" },
+            { name = "ARCUS_STACK", value = "staging", type = "PLAINTEXT" },
+            { name = "PARAM_PATH", value = "/${var.project}/staging", type = "PLAINTEXT" },
+            { name = "BACKUP_BUCKET", value = "none", type = "PLAINTEXT" },
+            { name = "DEPLOY_LOG_GROUP", value = aws_cloudwatch_log_group.nonprod_deploy[0].name, type = "PLAINTEXT" },
+            { name = "MONITORING_ENABLED", value = "off", type = "PLAINTEXT" },
+          ])
+        }
+      }
+      action {
+        name            = "SmokeTestStaging"
+        category        = "Build"
+        owner           = "AWS"
+        provider        = "CodeBuild"
+        version         = "1"
+        run_order       = 2
+        input_artifacts = ["source"]
+        configuration = {
+          ProjectName = aws_codebuild_project.smoke[0].name
+          EnvironmentVariables = jsonencode([
+            { name = "SMOKE_URL", value = local.staging_url, type = "PLAINTEXT" },
+            { name = "EXPECT_TAG", value = "#{BuildVariables.APP_TAG}", type = "PLAINTEXT" },
+          ])
+        }
+      }
+    }
+  }
+
   stage {
     name = "Approval"
     action {
@@ -329,6 +375,64 @@ resource "aws_codepipeline" "app" {
         NotificationArn    = aws_sns_topic.notify.arn
         CustomData         = "Deploy #{SourceVariables.CommitId} to production (app #{BuildVariables.APP_TAG}, iTop #{BuildVariables.ITOP_TAG}): #{SourceVariables.CommitMessage}"
         ExternalEntityLink = "https://github.com/${var.github_repository}/commit/#{SourceVariables.CommitId}"
+      }
+    }
+  }
+
+  # PAT-05: canary waves (release-stages.tf, release_waves), each deployed,
+  # smoke-tested and held for the soak time before the next, then production.
+  dynamic "stage" {
+    for_each = var.release_waves
+    content {
+      name = "Wave-${stage.value.name}"
+      action {
+        name            = "Deploy-${stage.value.name}"
+        category        = "Build"
+        owner           = "AWS"
+        provider        = "CodeBuild"
+        version         = "1"
+        run_order       = 1
+        input_artifacts = ["source"]
+        configuration = {
+          ProjectName = aws_codebuild_project.deploy.name
+          EnvironmentVariables = jsonencode([
+            { name = "APP_TAG", value = "#{BuildVariables.APP_TAG}", type = "PLAINTEXT" },
+            { name = "ITOP_TAG", value = "#{BuildVariables.ITOP_TAG}", type = "PLAINTEXT" },
+            { name = "INSTANCE_ID", value = stage.value.instance_id, type = "PLAINTEXT" },
+            { name = "PARAM_PATH", value = stage.value.param_path, type = "PLAINTEXT" },
+          ])
+        }
+      }
+      action {
+        name            = "SmokeTest-${stage.value.name}"
+        category        = "Build"
+        owner           = "AWS"
+        provider        = "CodeBuild"
+        version         = "1"
+        run_order       = 2
+        input_artifacts = ["source"]
+        configuration = {
+          ProjectName = aws_codebuild_project.smoke[0].name
+          EnvironmentVariables = jsonencode([
+            { name = "SMOKE_URL", value = stage.value.url, type = "PLAINTEXT" },
+            { name = "EXPECT_TAG", value = "#{BuildVariables.APP_TAG}", type = "PLAINTEXT" },
+          ])
+        }
+      }
+      dynamic "action" {
+        for_each = var.release_wave_soak_minutes > 0 ? [1] : []
+        content {
+          name      = "Promote-${stage.value.name}"
+          category  = "Approval"
+          owner     = "AWS"
+          provider  = "Manual"
+          version   = "1"
+          run_order = 3
+          configuration = {
+            NotificationArn = aws_sns_topic.notify.arn
+            CustomData      = "Wave ${stage.value.name} runs #{BuildVariables.APP_TAG}. Promote after ${var.release_wave_soak_minutes} minutes with no new errors (docs/operations/release-pipeline.md)."
+          }
+        }
       }
     }
   }
@@ -348,6 +452,25 @@ resource "aws_codepipeline" "app" {
           { name = "APP_TAG", value = "#{BuildVariables.APP_TAG}", type = "PLAINTEXT" },
           { name = "ITOP_TAG", value = "#{BuildVariables.ITOP_TAG}", type = "PLAINTEXT" },
         ])
+      }
+    }
+    # PAT-05: the smoke test of production, when the release stages are on.
+    dynamic "action" {
+      for_each = local.smoke_enabled ? [1] : []
+      content {
+        name            = "SmokeTestProduction"
+        category        = "Build"
+        owner           = "AWS"
+        provider        = "CodeBuild"
+        version         = "1"
+        run_order       = 2
+        input_artifacts = ["source"]
+        configuration = {
+          ProjectName = aws_codebuild_project.smoke[0].name
+          EnvironmentVariables = jsonencode([
+            { name = "EXPECT_TAG", value = "#{BuildVariables.APP_TAG}", type = "PLAINTEXT" },
+          ])
+        }
       }
     }
   }

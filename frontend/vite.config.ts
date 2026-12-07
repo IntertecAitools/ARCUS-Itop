@@ -75,6 +75,16 @@ export default defineConfig(({ mode }) => {
     // a shared CI runner one can pass 5 s, Vitest's default, and fail for no
     // reason. A real hang still fails, just later.
     testTimeout: 20_000,
+    // PAT-06: `npm run test:coverage` (CI) fails below these. Raise them as
+    // coverage grows; never lower them to get a change through.
+    coverage: {
+      provider: 'v8',
+      include: ['src/**/*.{ts,tsx}'],
+      exclude: ['src/**/*.{test,spec}.{ts,tsx}', 'src/test/**', 'src/mocks/**', 'src/**/*.d.ts', 'src/main.tsx'],
+      reporter: ['text-summary', 'json-summary', 'lcov', 'html'],
+      reportsDirectory: 'coverage',
+      thresholds: { lines: 60, statements: 60, functions: 50, branches: 50 },
+    },
   },
   // Cast because `test` belongs to Vitest's config, not Vite's, and importing
   // vitest/config here would pull the test runner into the build.

@@ -278,6 +278,25 @@ against the demo stack (its header shows the command; the network is
 **Never** restore a production backup on this server: its role refuses the
 backup bucket, and its secrets would not open one anyway.
 
+## Off until turned on: edge security, server access, drift check, release stages
+
+Each is Terraform behind a variable that defaults off: a routine
+`terraform apply` creates nothing for them. Turn one on by setting its
+variable in `terraform.tfvars`, `terraform plan`, review, apply, then
+`.deployawsscriptssave-tfvars.ps1` (so the drift check knows).
+
+| Feature | Variables | File | Cost | Steps and procedure |
+|---|---|---|---|---|
+| AWS WAF on CloudFront (SEC-19) | `waf_enabled`, `waf_mode` (count, then block), `waf_rate_limit`, `waf_login_rate_limit` | `edge-security.tf` | about USD 11 / month + USD 0.60 per million requests | [docs/security/ddos-response-plan.md](../../docs/security/ddos-response-plan.md) |
+| Custom domain with TLS 1.2 minimum (DPP-06) | `certificate_arn`, `cdn_aliases` | `cdn.tf` | none | [certificate-renewal.md §1](../../docs/operations/runbooks/certificate-renewal.md) |
+| TLS from CloudFront to the server (DPP-06) | `origin_tls_domain`, `origin_tls_zone_id`, then `origin_tls_active`, then `origin_tls_close_http` | `edge-security.tf`, `server/origin-tls/` | none (Route 53 record) | [certificate-renewal.md §2](../../docs/operations/runbooks/certificate-renewal.md): four steps, in order |
+| Just-in-time server access, recorded sessions (SEC-20) | `server_jit_access_enabled`, `server_jit_principals` | `jit-access.tf`, `scripts/server-access.ps1` | KMS key USD 1 / month + log storage | [docs/policies/SEC-20-server-access.md](../../docs/policies/SEC-20-server-access.md) |
+| Infrastructure drift check (ARC-08) | `drift_check_enabled`, `github_oidc_provider_arn` | `drift.tf`, `.github/workflows/drift.yml` | none | [docs/operations/drift-detection.md](../../docs/operations/drift-detection.md) |
+| Staging stage and canary waves in the pipeline (PAT-05) | `staging_pipeline_enabled` (needs `nonprod_enabled`), `release_waves`, `release_wave_soak_minutes`, `smoke_url` | `release-stages.tf`, `pipeline.tf` | the staging server (see above) | [docs/operations/release-pipeline.md](../../docs/operations/release-pipeline.md) |
+| Operations dashboard (OPS-01) | comes with `monitoring_enabled` | `dashboard.tf` | USD 3 / month | [docs/operations/tracing.md](../../docs/operations/tracing.md) |
+
+All runbooks: [docs/operations/runbooks/](../../docs/operations/runbooks/README.md).
+
 ## Mail, once IT provides the mailbox
 
 | File | Setting | Value |
