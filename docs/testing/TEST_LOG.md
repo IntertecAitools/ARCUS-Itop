@@ -4,6 +4,31 @@ Every test run, newest last. Entries are appended automatically by `.claude/hook
 
 ## Sessions
 
+### 2026-12-07 — AWS rollout (ARC-08, OPS-12, SEC-19, PAT-05 step 1) and the broken production build
+
+| What ran | Result |
+|---|---|
+| `terraform plan` on production, before any switch | 1 add, 1 change (deploy job `MONITORING_ENABLED=off`; alert e-mail subscription re-created): expected |
+| `terraform apply`: drift role, app log shipping, WAF in count mode | 21 added, 2 changed, 0 destroyed |
+| Live site after the WAF was attached | `/` 200, `/healthz` 200, `/bff/health` 200, `/api/auth/me` 401 (signed out) |
+| AWS checks | WAF `arcus-servicedesk-edge` on the distribution; log groups 90 days; Firehose `arcus-servicedesk-app-logs` exists |
+| `terraform apply`: non-production server (on demand) | 14 added, 0 changed, 0 destroyed |
+| Buildspec check (new CI step), fixed file / file before the fix | exit 0 / exit 1 (finds `phases.build.commands[8]`) |
+
+**Bug found:** every production pipeline run since #107 failed in Build with
+`YAML_FILE_ERROR: Expected Commands[8] to be of string type`. The SBOM line in
+`deploy/aws/buildspec-build.yml` (from #107) had an unquoted `WARNING: the`, which
+YAML reads as a map. Fixed by rewording to `WARNING - the`; the Deployment files
+job now fails on any buildspec command that is not a string.
+
+**Also found:** `deploy/aws/scripts/save-tfvars.ps1` fails on Windows PowerShell 5.1
+the first time (no saved copy yet: the AWS CLI's stderr becomes a terminating
+error). The tfvars were saved with `aws ssm put-parameter` directly. Not fixed here.
+
+**Not covered:** production's Docker log driver is not switched yet (needs a short
+restart); staging has not been deployed yet; the drift workflow run was started
+but its result is not checked here.
+
 ### 2026-12-04 — Security and AI gaps (SEC-06, 09, 10, 13, 15, ARC-10, AI-03…07, AI-10, DPP-09, FUN-15)
 
 Branch `claude/gaps-security-ai-4b908c`, commit `54aba85f` (then merged with `main` at `9bc107fe`). The hook's automatic entries for these runs went to the main checkout's log (it writes under `CLAUDE_PROJECT_DIR`), so they are listed here.
