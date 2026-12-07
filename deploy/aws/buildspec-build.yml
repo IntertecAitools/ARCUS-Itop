@@ -100,6 +100,7 @@ phases:
       # scripts it mounts, the deploy script, and the signature check.
       - >-
         tar -czf bundle.tgz docker/docker-compose.prod.yml docker/backup docker/mysql-init deploy/aws/server
+        deploy/smoke deploy/verify-backup.sh deploy/dr deploy/uninstall.sh
         security/versions.env security/install-cosign.sh security/verify-image.sh
       - aws s3 cp bundle.tgz "s3://$ARTIFACT_BUCKET/bundles/$APP_TAG.tgz" --only-show-errors
     finally:

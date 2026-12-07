@@ -1,4 +1,5 @@
 import { badRequest, notFound } from "../../core/errors.js";
+import type { StorageQuota } from "../../platform/tenancy/tenant-limits.js";
 import type { CmdbSchema } from "../../schema/load.js";
 import type { ItopClient } from "../../itop/client.js";
 import { normalizeObjects } from "../../itop/normalize.js";
@@ -82,6 +83,13 @@ export class AttachmentsService {
     /** For the repair, which reads and writes as the service account. */
     private readonly client?: ItopClient,
   ) {}
+
+  private quota?: StorageQuota;
+
+  /** Per-tenant storage quota (PRF-07): uploads are counted and refused past it. */
+  useStorageQuota(quota: StorageQuota): void {
+    this.quota = quota;
+  }
 
   /**
    * Rejects a host class iTop would not attach to.
@@ -212,7 +220,10 @@ export class AttachmentsService {
 
     const orgId = await this.itemOrg(itemClass, itemId);
 
-    const created = await this.objects.create(
+    const undo = this.quota ? await this.quota.reserve(file.content.byteLength) : undefined;
+    let created;
+    try {
+      created = await this.objects.create(
       "Attachment",
       {
         item_class: itemClass,
@@ -234,6 +245,10 @@ export class AttachmentsService {
           : `Attached ${file.filename}`,
       },
     );
+    } catch (error) {
+      await undo?.().catch(() => undefined);
+      throw error;
+    }
 
     return this.toDto(created.object) as AttachmentDto;
   }
@@ -309,10 +324,12 @@ export class AttachmentsService {
 
   async remove(itemClass: string, itemId: string, attachmentId: string): Promise<void> {
     const row = await this.requireAttachment(itemClass, itemId, attachmentId);
+    const size = this.quota ? (await this.download(itemClass, itemId, attachmentId)).size : 0;
     await this.objects.remove("Attachment", row.id, {
       simulate: false,
       comment: `Removed attachment ${attachmentId}`,
     });
+    if (this.quota && size > 0) await this.quota.release(size).catch(() => undefined);
   }
 
   /**

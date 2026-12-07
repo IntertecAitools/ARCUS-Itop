@@ -45,6 +45,50 @@ Not covered here:
 - None of the Terraform was planned against or applied to the AWS account. Staging and canary waves, the WAF, origin TLS, JIT access and the drift role are untested in AWS.
 - The full backend suite with coverage runs out of memory on this machine; CI runs it.
 
+### 2026-12-04 — Reliability and data gaps (HA-08/09, ARC-02/16, PRF-07, BKP-01/04/05/11/13, INS-07/09/10, OPS-12, SEC-08/DPP-07)
+
+Branch `claude/gaps-reliability-data-bd0565`. Backend checks were run by Claude; the script and Terraform checks were run by a helper agent in the same worktree.
+
+| What ran | Result |
+|---|---|
+| Backend typecheck (`npm run typecheck`), after merging main (#105) | ✅ clean |
+| Backend unit tests (`npm test`), after merging main | ✅ 1208 passed, 0 failed |
+| New: `rate-limiter.test.ts` — two instances share one limit, fallback when the store is down, hashed keys | ✅ |
+| New: `integrations.test.ts` "per-tenant request budget (PRF-07)" — one tenant floods 60 requests: 20 served, 40 refused (429 + Retry-After); the other tenant gets 30/30 | ✅ |
+| New: `integrations.test.ts` "graceful degradation (HA-09)" — webhook receivers unreachable, then SMTP down: tickets created, read, edited; email queued and delivered once when SMTP is back | ✅ |
+| New: `rca.test.ts` — AI provider down: draft answers 503, evidence still works | ✅ |
+| New: `mail-intake.test.ts` "after a crash (HA-08)" — killed after filing, timed-out write that landed, redelivery after restart, poison mail counted across restarts, reply not added twice, two servers on one mailbox, crashed claim's lease | ✅ 23/23 in the file |
+| New: `auto-close.test.ts` — killed after the reminder, before its mark: one reminder | ✅ |
+| New: `outbox.test.ts` — back-off, set aside, one email per key, two drainers, lease after a killed sender, sealed storage; tenant storage quota | ✅ 8/8 |
+| New: `timezones-gulf.test.ts` — UTC, Asia/Dubai, Asia/Riyadh (midnight, year end, OQL filters) | ✅ |
+| New: `data-roundtrip.test.ts` — export → import into empty install → export again equal; tampered/missing file refused; dry run; self-service .tar.gz downloads and imports, other tenant refused | ✅ 4/4 |
+| Terraform `fmt -check`, `init -backend=false`, `validate` (deploy/aws/terraform) | ✅ valid; user-data byte-identical with the new flags off |
+| shellcheck `-S warning` on new/changed scripts | ✅ clean |
+| `deploy/verify-backup.sh` on fake backup folders | ✅ good → 0; truncated gzip, incomplete dump, bad tar, stale folder → 1 |
+| `deploy/smoke/post-deploy-smoke.sh` against a local fake server | ✅ 5/5 healthy; 4/5 (exit 1) with a 502; 0/5 (exit 1) with nothing listening |
+| `ops/rotation/session-secret-check.ts` | ✅ 9/9 |
+| `deploy/test-uninstall-reinstall.sh` (Docker) | ⚠️ 13 passed, 0 failed, then Docker hung at the final reinstall — not complete |
+| `deploy/dr/test-pitr.sh` (Docker) | ⚠️ not complete — only the tools image built; Docker hung starting MySQL |
+| `ops/rotation/rotate-local.sh` (Docker) | ⚠️ not complete — Docker hung after MySQL started |
+
+**Bugs found and fixed (commit `fd53b105`):**
+- Concurrent requests could all pass a rate limit (check, then record). `allow()` is now one atomic step (`tryAdd`); the MySQL store inserts first and takes its row back when over.
+- Two servers reading one mailbox could both file an email. The Message-ID claim is now exclusive with a lease.
+- An AI provider outage surfaced as a 500; it is now a 503 "try again later".
+- A password-reset test expected the old synchronous throw; updated for the async limiter.
+
+**Merge with `origin/main` (later on 2026-12-04):** conflicts in `mailer.ts` (kept both `dedupeKey` and main's `attachments`), `services.ts` (the outbox now wraps main's `createMailer`, so Graph or SMTP both go through it) and this log. Afterwards: backend `tsc --noEmit` clean, `npm test` 1287/1287 pass.
+
+**PR #106 CI, first run:** three checks failed and were fixed in the follow-up commit.
+- *Deployment files*: the new scripts were committed without the executable bit (Windows checkout); set with `git update-index --chmod=+x`. Shellcheck info SC2086 in `docker/backup/pitr.sh` fixed. Local shellcheck over the CI file set then passed.
+- *Kubernetes chart*: the Helm chart's copies `deploy/helm/arcus/files/{backup,loop}.sh` were stale; copied from `docker/backup/`.
+- *Security scans*: Trivy DS-0002 (no non-root `USER`) on the restore-only `pitr-tools.Dockerfile`; recorded in `security/trivyignore.yaml` with an expiry of 2027-03-04, awaiting the owner's review.
+
+**Not covered:**
+- The three Docker tests above. Drive C: filled up and Docker Desktop stopped answering at about 13:05 UTC. They need a re-run once Docker works.
+- MySQL-backed stores were run against in-memory and fake pools only. The opt-in real-MySQL suite in `rate-limiter.test.ts` (`RATE_TEST_MYSQL_URL`) was not run.
+- Nothing was applied to AWS or Azure.
+
 ### 2026-12-04 — Product gaps (FUN-04, FUN-05, FUN-06, FUN-07, FUN-08, FUN-10, FUN-11, FUN-20, SUP-06)
 
 Branch `claude/gaps-product-features-bf632d`, merged with `origin/main` at `7ab83adf`. Long runs went to the background, so some are not in the hook section; all are listed here.

@@ -328,7 +328,14 @@ export class AutoCloseService {
         closesOn,
         ticketUrl: `${this.appBaseUrl}/portal/requests/${id}`,
       });
-      await this.mailer!.send({ to: caller.email, ...mail, headers: { "Auto-Submitted": "auto-generated" } });
+      // Keyed by the resolution: a run killed after queueing the reminder and
+      // before writing its mark queues nothing new when it runs again (HA-08).
+      await this.mailer!.send({
+        to: caller.email,
+        ...mail,
+        headers: { "Auto-Submitted": "auto-generated" },
+        dedupeKey: `auto-close:${key}:${mark}:${caller.email.toLowerCase()}`,
+      });
       await this.store.put(key, MARK_KIND, mark, { sentTo: caller.email }, "auto-close");
       return { class: cls, id, ref, action: "reminded" };
     } catch (error) {

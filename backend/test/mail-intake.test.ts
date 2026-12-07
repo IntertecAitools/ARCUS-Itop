@@ -13,6 +13,11 @@ import {
   textToHtml,
 } from "../src/modules/mail-intake/parse.js";
 import type { Mail, Mailer } from "../src/platform/auth/mailer.js";
+import { MemoryOutboxStore, OutboxMailer } from "../src/platform/auth/mail-outbox.js";
+import {
+  MemoryProcessedMailStore,
+  type ProcessedMailStore,
+} from "../src/modules/mail-intake/processed-mail.store.js";
 import type { ObjectsService } from "../src/platform/objects/objects.service.js";
 import type { DefaultOrganization } from "../src/shared/default-organization.js";
 
@@ -92,6 +97,12 @@ function harness(options: {
   incidents?: Array<{ id: number; ref: string; status: string }>;
   people?: Array<{ id: number; email: string; org_id: string }>;
   failCreate?: number;
+  /** The engine writes the incident, then the call fails anyway (a timeout). */
+  createThenFail?: number;
+  store?: ProcessedMailStore;
+  mailer?: Mailer;
+  /** Claim lease; 0 lets a "restarted" process retake a crashed run's claim at once. */
+  leaseMs?: number;
 } = {}) {
   const incidents = options.incidents ?? [];
   const people = options.people ?? [{ id: 50, email: "ana@example.com", org_id: "3" }];
@@ -100,12 +111,18 @@ function harness(options: {
   const sent: Mail[] = [];
   const processed: string[] = [];
   let failures = options.failCreate ?? 0;
+  let lateFailures = options.createThenFail ?? 0;
+  const store = options.store ?? new MemoryProcessedMailStore();
 
   const objects = {
     list: async (className: string, query: { oql: string }) => {
       const value = /'([^']*)'/.exec(query.oql)?.[1] ?? "";
-      const items =
-        className === "Incident"
+      const filed = /origin = 'mail' AND title = '([^']*)'/.exec(query.oql);
+      const items = filed
+        ? created
+            .map((c, i) => ({ id: 101 + i, fields: { ref: `I-0001${String(i + 1).padStart(2, "0")}` }, title: c["title"] }))
+            .filter((c) => c.title === filed[1])
+        : className === "Incident"
           ? incidents.filter((i) => i.ref === value).map((i) => ({ id: i.id, fields: { ref: i.ref, status: i.status } }))
           : people.filter((p) => p.email === value).map((p) => ({ id: p.id, fields: { org_id: p.org_id } }));
       return { items, total: items.length };
@@ -119,6 +136,10 @@ function harness(options: {
         throw new Error("iTop is down");
       }
       created.push(input);
+      if (lateFailures > 0) {
+        lateFailures -= 1;
+        throw new Error("socket hang up");
+      }
       return { id: String(100 + created.length), ref: `I-0001${String(created.length).padStart(2, "0")}` };
     },
     addLogEntry: async (id: string, message: string) => {
@@ -132,19 +153,25 @@ function harness(options: {
     fetch: async () => inbox.filter((m) => !processed.includes(m.id)),
     markProcessed: async (m) => void processed.push(m.id),
   };
-  const mailer: Mailer = { send: async (m) => void sent.push(m) };
+  const mailer: Mailer = options.mailer ?? { send: async (m) => void sent.push(m) };
   const defaultOrg = { resolve: async () => "1" } as unknown as DefaultOrganization;
 
-  const svc = new MailIntakeService(
-    { ...CONFIG, ...options.config },
-    source,
-    objects,
-    incidentsService,
-    defaultOrg,
-    mailer,
-    "Arcus Servicedesk <desk@arcus.test>",
-  );
-  return { svc, inbox, created, logged, sent, processed };
+  /** A BFF process: a fresh service, the same database, mailbox and engine. */
+  const start = () => {
+    const service = new MailIntakeService(
+      { ...CONFIG, ...options.config },
+      source,
+      objects,
+      incidentsService,
+      defaultOrg,
+      mailer,
+      "Arcus Servicedesk <desk@arcus.test>",
+    );
+    service.useStore(store, options.leaseMs ?? 0);
+    return service;
+  };
+  const svc = start();
+  return { svc, inbox, created, logged, sent, processed, restart: start, store };
 }
 
 describe("MailIntakeService", () => {
@@ -259,5 +286,130 @@ describe("MailIntakeService", () => {
     const run = await broken.run();
     assert.equal(run.error, "login failed");
     assert.equal(h.created.length, 0);
+  });
+});
+
+/* ------------------------------------------------------------------------ */
+
+/**
+ * HA-08: the intake is killed part-way and started again. Each case would
+ * have filed the email twice when the processed list lived in memory.
+ */
+describe("MailIntakeService after a crash (HA-08)", () => {
+  /** The store works until `killAt` calls of `done`: the process dies there. */
+  function dyingStore(inner: ProcessedMailStore, killAt = 1): ProcessedMailStore {
+    let calls = 0;
+    return {
+      ready: () => inner.ready(),
+      get: (id) => inner.get(id),
+      claim: (id, intent, at, lease) => inner.claim(id, intent, at, lease),
+      failed: (id) => inner.failed(id),
+      done: async (id, action, ref) => {
+        calls += 1;
+        if (calls === killAt) throw new Error("process killed");
+        return inner.done(id, action, ref);
+      },
+    };
+  }
+
+  it("a restart after the incident was written but before the mail was marked does not refile it", async () => {
+    const db = new MemoryProcessedMailStore();
+    const h = harness({ store: dyingStore(db) });
+    h.inbox.push(mail());
+    const first = await h.svc.run();
+    assert.equal(first.outcomes[0]?.action, "created");
+    // Killed before the "done" record and the mailbox mark.
+    assert.equal(h.processed.length, 0);
+
+    const again = await h.restart().run();
+    assert.equal(again.outcomes[0]?.action, "created");
+    assert.match(String(again.outcomes[0]?.reason), /already filed before a restart/);
+    assert.equal(h.created.length, 1, "one incident, not two");
+    assert.equal(again.outcomes[0]?.ref, "I-000101");
+    assert.equal(h.processed.length, 1);
+  });
+
+  it("a write that timed out but landed is found, not repeated", async () => {
+    const h = harness({ createThenFail: 1 });
+    h.inbox.push(mail());
+    const first = await h.svc.run();
+    assert.equal(first.outcomes[0]?.action, "failed");
+    const second = await h.restart().run();
+    assert.equal(second.outcomes[0]?.action, "created");
+    assert.equal(h.created.length, 1);
+  });
+
+  it("a message delivered again after a restart is recognised from the database", async () => {
+    const h = harness();
+    const m = mail();
+    h.inbox.push(m);
+    await h.svc.run();
+    const restarted = h.restart();
+    assert.equal((await restarted.handle(m)).reason, "already processed");
+    assert.equal(h.created.length, 1);
+  });
+
+  it("failed attempts are counted across restarts, so a poison message is still set aside", async () => {
+    const h = harness({ failCreate: 9 });
+    h.inbox.push(mail());
+    await h.svc.run();
+    await h.restart().run();
+    const third = await h.restart().run();
+    assert.match(String(third.outcomes[0]?.reason), /set aside after 3 attempts/);
+  });
+
+  it("a reply added before the crash is not added twice", async () => {
+    const db = new MemoryProcessedMailStore();
+    const h = harness({ store: dyingStore(db), incidents: [{ id: 7, ref: "I-000007", status: "assigned" }] });
+    h.inbox.push(mail({ subject: "Re: [I-000007] Printer jam", text: "Still jammed." }));
+    await h.svc.run();
+    assert.equal(h.logged.length, 1);
+    // The engine's log now holds the entry; the restarted run reads it.
+    const objectsList = h.logged.map((l) => l.message);
+    const restarted = h.restart();
+    (restarted as unknown as { objects: { list: unknown } }).objects.list = async (_c: string, q: { oql: string; fields?: string }) =>
+      q.fields === "public_log"
+        ? { items: [{ id: 7, fields: { public_log: { entries: objectsList.map((message) => ({ message })) } } }], total: 1 }
+        : { items: [{ id: 7, fields: { ref: "I-000007", status: "assigned" } }], total: 1 };
+    const again = await restarted.run();
+    assert.equal(again.outcomes[0]?.action, "updated");
+    assert.match(String(again.outcomes[0]?.reason), /already added before a restart/);
+    assert.equal(h.logged.length, 1);
+  });
+
+  it("two servers reading the same mailbox at once file each email once", async () => {
+    const h = harness({ leaseMs: 10 * 60_000 });
+    h.inbox.push(mail(), mail({ subject: "Second" }), mail({ subject: "Third" }));
+    const [a, b] = await Promise.all([h.restart().run(), h.restart().run()]);
+    assert.equal(h.created.length, 3, "three emails, three incidents");
+    const filed = [...a.outcomes, ...b.outcomes].filter((o) => o.action === "created");
+    assert.equal(filed.length, 3);
+  });
+
+  it("a crashed run's claim keeps others away until its lease runs out", async () => {
+    const db = new MemoryProcessedMailStore();
+    const m = mail();
+    // Process 1 claimed the email and died before writing anything.
+    assert.equal(await db.claim(m.messageId, "create", Date.now(), 60_000), true);
+    const h = harness({ store: db, leaseMs: 60_000 });
+    h.inbox.push(m);
+    const run = await h.svc.run();
+    assert.equal(run.outcomes.length, 0, "left alone while the lease holds");
+    assert.equal(h.created.length, 0);
+    assert.equal(h.processed.length, 0, "still unread, so it comes back");
+  });
+
+  it("the acknowledgement is sent once even when the run is repeated (outbox key)", async () => {
+    const delivered: Mail[] = [];
+    const outbox = new OutboxMailer({ send: async (m) => void delivered.push(m) }, new MemoryOutboxStore());
+    const db = new MemoryProcessedMailStore();
+    const h = harness({ store: dyingStore(db), mailer: outbox });
+    h.inbox.push(mail());
+    await h.svc.run();
+    await h.restart().run();
+    assert.equal(h.created.length, 1);
+    assert.equal(delivered.length, 1, "one acknowledgement");
+    assert.equal(delivered[0]?.dedupeKey, undefined, "the key is not sent");
+    assert.match(String(delivered[0]?.headers?.["Message-ID"]), /@outbox\.arcus>$/);
   });
 });

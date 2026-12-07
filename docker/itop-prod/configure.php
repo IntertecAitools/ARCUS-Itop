@@ -37,7 +37,9 @@ require_once ITOP_ROOT.'approot.inc.php';
 require_once APPROOT.'application/application.inc.php';
 
 $aSettings = [
-	'timezone' => env('ITOP_TIMEZONE', 'Europe/Paris'),
+	// UTC for a new install (ARC-16); an existing install sets its own zone
+	// in ITOP_TIMEZONE (docs/operations/timezone-utc.md).
+	'timezone' => env('ITOP_TIMEZONE', 'UTC'),
 	'email_asynchronous' => true,
 ];
 $sSmtpHost = env('ITOP_SMTP_HOST');

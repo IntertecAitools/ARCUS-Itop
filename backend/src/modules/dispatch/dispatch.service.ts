@@ -259,8 +259,10 @@ export class DispatchService {
         ticketUrl: `${this.appBaseUrl}${type === "incident" ? `/incidents/${id}` : `/records/UserRequest/${id}`}`,
         queueUrl: `${this.appBaseUrl}/team-queue`,
       });
+      // A retried assignment within ten minutes does not email the team twice.
+      const window = Math.floor(Date.now() / 600_000);
       for (const address of new Set(to.map((email) => email.toLowerCase()))) {
-        await mailer.send({ to: address, ...mail });
+        await mailer.send({ to: address, ...mail, dedupeKey: `dispatch:${className}:${id}:${teamId}:${address}:${window}` });
       }
     });
   }

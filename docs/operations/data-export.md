@@ -83,3 +83,49 @@ storage for the result: possible later, not needed for the readiness item.
   records needs a server with headroom (or `--no-attachments` and a second
   run per type: not offered yet).
 - Free text is exported as typed (HTML in descriptions and logs stays HTML).
+
+## Self-service export for a customer's administrator
+
+An administrator can make the same complete export from the app, without
+asking the operator (BKP-13):
+
+| Call | What it does |
+|---|---|
+| `POST /api/admin/data-export` `{ "attachments": true }` | Starts an export of the administrator's own customer (202, job id). One at a time. |
+| `GET /api/admin/data-export` | The customer's exports: running, ready (size, counts, manifest SHA-256) or failed. |
+| `GET /api/admin/data-export/:id/download` | The finished export as one `.tar.gz` (the folder layout above inside). |
+
+- Scoped like everything else: an administrator sees and downloads only their
+  own customer's exports. On a multi-tenant platform an operator with no
+  customer bound is sent to the command line.
+- Archives are written to `DATA_EXPORT_DIR` (default `backend/data-exports`,
+  mode 0600) and deleted after 72 hours. With more than one BFF instance this
+  folder must be shared storage (the job state itself is in the database).
+- Requests, completions and downloads are logged (`data_export_requested`,
+  `data_export_ready`, `data_export_downloaded`).
+
+## Loading an export (the round trip)
+
+`npm run data -- import --from <export folder> [--dry-run]` loads an export
+into an install: to move a customer to a new install, or to prove an export is
+complete by loading it into an empty one.
+
+1. Every file is checked against `manifest.json` first. A missing, damaged or
+   edited file stops the import before anything is written.
+2. Records are created in dependency order (organisations, locations, people
+   and teams, contracts, services, configuration items, documents, tickets)
+   with new ids; every link between them is rewritten to the new ids; then the
+   attached files are attached to the new records.
+3. Not carried over, by design: user accounts (recreate and invite; no
+   credentials are in an export), lifecycle states (a ticket starts in its
+   first state; its original id and status are in the History comment) and
+   values the engine computes (refs, SLA timers, dates set by the lifecycle).
+   Case logs come over as one entry that keeps each original entry's date and
+   author.
+4. Dates are copied as written. Export and import between installs on the same
+   engine time zone (UTC for new installs; see timezone-utc.md).
+
+Tested: `backend/test/data-roundtrip.test.ts` exports a customer, imports it
+into an empty install, exports again and compares the two (same records,
+links and files; ids differ), refuses a tampered export, and checks that a
+downloaded self-service archive imports.
