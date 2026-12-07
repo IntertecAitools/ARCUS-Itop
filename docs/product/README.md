@@ -38,6 +38,7 @@ the code and an older document disagreed, these documents follow the code; see
 | 12 | [Integrations](12-integrations.md) | iTop, Microsoft 365 mail, single sign-on, AI providers, licence signing, imports and exports | IT, integration engineers |
 | 13 | [Testing and QA](13-testing-qa.md) | The test layers, how to run them, CI, how test runs are recorded, the release checklist | Engineers, QA |
 | 14 | [Debugging](14-debugging.md) | Where the logs are, health checks, and a symptom → cause → fix runbook | Operators, support, engineers |
+| 15 | [Platform features](15-product-features.md) | Feature flags, configuration packages, orders and renewals, evaluation tenants, help and tours; index of restore, field encryption, migration, AI notices, releases | Engineers, operators, product |
 
 ## Reading paths
 

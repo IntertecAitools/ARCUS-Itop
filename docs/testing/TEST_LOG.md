@@ -71,6 +71,33 @@ Bugs found and fixed before commit: the first proxy test blocked its own servers
 Found by the scan: the PDF library (jsPDF) contains a CDN address used only by an output mode Arcus never calls (exports use `save()`); recorded in the scanner as explained.
 
 **Not tested (marked untested in the docs):** every failure test in `deploy/ha-tests/` (pod kill, node loss, zone loss, DB failover, storage-node loss, AI down, mail down, rolling upgrade under load, no-egress check); any real cluster install with values-ha or values-airgap; the MySQL InnoDB Cluster, Longhorn and ingress examples; building, mirroring and installing a real offline bundle; the engine side of the CA bundle (curl/OpenSSL with SSL_CERT_FILE); an AI gateway / local model behind RCA_AI_BASE_URL; the DR drill (procedure and template only).
+
+### 2026-12-04 — Product leftovers (PAT-07, BKP-15/FUN-19, BKP-08/09, DPP-08, PAT-12, AI-13, SAS-03, SAS-05, FUN-12, DOC-07)
+
+Branch `claude/readiness-product-leftovers-170e94`. All against fakes (`FakeItopClient`, `MemoryDocStore`, a fake KMS, a recording mailer); nothing ran against the local engine (Docker not used).
+
+| Check | Result |
+|---|---|
+| New backend tests: `feature-flags` (7), `field-encryption` (8), `config-package` (5), `orders-evaluations` (11), `migration` (6), `ai-notices` (6), `tenant-restore` (7) | 50/50 passed |
+| Backend typecheck, full `npm test` before merging main | passed, 1108/1108 |
+| Backend typecheck, full `npm test` after merging main (#93–#99) | passed, 1170/1170; frontend typecheck and help tests again: passed |
+| Release gate (`node --test deploy/release/*.test.mjs`, PAT-12) | 5/5 passed |
+| Frontend `help` tests (topics, en/ar text for every topic and step, panel in Arabic, tours step by step, skipped steps, Esc, first-use tour) | 7/7 passed |
+| Frontend typecheck, build | passed (build: the usual chunk-size warning only) |
+| PR #103 CI "Security scans" (semgrep `gcm-no-tag-length`, 2 blocking, `field-crypto.ts`) | fixed: tag length fixed at 16 bytes in cipher and decipher, short ciphertext refused; new test (truncated tag refused), `field-encryption` 9/9; merged main again (#100, #101; TEST_LOG kept both sides): backend typecheck and `npm test` 1187/1187 passed |
+| Merged main again (#104; TEST_LOG kept both sides) | backend typecheck and `npm test` 1188/1188 passed |
+| Merged main again (#102: conflicts in `ci.yml`, `.env.example`, `app.ts`, `config/env.ts`, `services.ts`, mock handlers, TEST_LOG; both sides kept) | backend typecheck and `npm test` 1222/1222, frontend typecheck, help 7/7, release gate 5/5: passed |
+| Merged main again (#105; only TEST_LOG conflicted, both sides kept) | backend typecheck and `npm test` 1222/1222 passed |
+| Merged main again (#109: TEST_LOG and mock handlers conflicted, both sides kept; its data-import changes sit under the migration importers) | backend typecheck and `npm test` 1301/1301, frontend typecheck, help 7/7: passed |
+| Merged main again (#106: `cli/data.ts` kept both the customer import and the restore commands; TEST_LOG both sides) | backend typecheck and `npm test` 1338/1338 passed (no frontend change in #106) |
+| Merged main again (#107: `app.ts` imports kept both, licensing activation and product routes; TEST_LOG both sides) | backend typecheck and `npm test` 1352/1352, release gate 5/5, frontend typecheck, help and router tests 45/45: passed |
+| Merged main again (#108: only TEST_LOG conflicted; its changes to the scoped client, services and the evaluation harness merged cleanly) | backend `npm ci`, typecheck, `npm test` 1416/1417 passed, 0 failed (skipped: tests that need a real MySQL or ClamAV) |
+| Merged main again (#110: CI and buildspec only; TEST_LOG both sides) | `ci.yml` and `buildspec-build.yml` parse, release gate step still present, release gate 5/5: passed (no app code changed, backend and frontend not re-run) |
+| Frontend full vitest | 351/355; the 4 failures (`ChangeExtras` 2, `ProblemAnalysisPanel` 2) are slow tests timing out under full-suite load on this laptop (typed text came out scrambled); both files pass alone (8/8, 6/6) and neither is touched by this branch |
+
+Bugs found and fixed on the way (before commit, in this branch's own code): `AppError` details passed without the `{ details }` wrapper; schema lookups used a method that does not exist (`getClass` for `get`); a phone field offered for encryption though its type is not text; decryption changed the caller's object in place; the usage comment of `src/cli/data.ts` had a Windows path turned into control characters (fixed in 038ffee9). Merge with main: conflicts in `app.ts`, `config/env.ts`, `services.ts` (integrations from #98 beside the product features; the encrypting client now wraps main's `scoped` client) and the policies index; both sides kept.
+
+Not covered: any run against the real engine (field encryption on real records and their history, a config package import into a real tenant, order and evaluation tenant creation, migration loads); a restore from a real backup on a scratch stack, and binlog replay (binlogs are not enabled); a real KMS key (not created); real mail for reminders and notices; licence issue with a real signer; the help tours in a real browser (jsdom only), and the Arabic layout by eye.
 ### 2026-12-07 — AWS rollout (ARC-08, OPS-12, SEC-19, PAT-05 step 1) and the broken production build
 
 | What ran | Result |

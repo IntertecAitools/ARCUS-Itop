@@ -6,6 +6,7 @@ import type { TenancyConfig } from "../platform/tenancy/resolve.js";
 import { DEFAULT_AI_BUDGET, type AiBudgetConfig } from "../platform/ai-budget/ai-budget.js";
 import { parseTenantLimits, type TenantLimitsConfig } from "../platform/tenancy/tenant-limits.js";
 import { retentionPolicyFromEnv, type RetentionPolicy } from "../platform/data-rights/retention.js";
+import { productConfigFromEnv, type ProductConfig } from "./product-env.js";
 import { siemConfigFromEnv, type SiemConfig } from "../platform/siem/siem.config.js";
 import { securityPart, type SecurityConfig } from "./security-env.js";
 import type { TracingConfig } from "../core/tracing.js";
@@ -197,6 +198,8 @@ export interface Config extends SecurityConfig {
   retention?: RetentionPolicy;
   /** The licence module (platform/licensing). Absent: LICENSING=off, not loaded. */
   licensing?: LicensingConfig;
+  /** Feature flags, field encryption, orders, evaluations, AI notices (config/product-env.ts). Defaults when absent. */
+  product?: ProductConfig;
   /** Security events to SIEMs by syslog (platform/siem). Absent: SIEM_EXPORT=off, the default. */
   siem?: SiemConfig;
   /** OpenTelemetry tracing (OPS-01): TRACING=on and a collector address. Absent: off. */
@@ -1229,6 +1232,7 @@ export function loadConfig(envFile = resolve(PACKAGE_ROOT, ".env")): Config {
     dataExportDir: resolve(PACKAGE_ROOT, optional("DATA_EXPORT_DIR", "./data-exports")),
     retention: retentionPolicyFromEnv(),
     ...(licensingConfig() ? { licensing: licensingConfig()! } : {}),
+    product: productConfigFromEnv(),
     ...siemPart(),
     // Audit trail key, upload policy, SAML, AI deadline (config/security-env.ts).
     ...securityPart(process.env, appBaseUrl() ?? "/"),

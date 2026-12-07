@@ -103,6 +103,7 @@ export function Sidebar({ counts = {} }: SidebarProps) {
   return (
     <aside
       id="app-sidebar"
+      data-tour="sidebar"
       className={cn(
         'fixed inset-y-0 start-0 z-30 flex w-sidebar flex-col border-e border-line bg-surface',
         'transition-[width,translate,visibility] duration-200 ease-out',

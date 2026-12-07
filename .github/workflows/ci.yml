@@ -354,6 +354,8 @@ jobs:
         run: bash deploy/aws/server/monitoring/test.sh
       - name: Ops-checks Lambda (synthetic checks, backup report)
         run: node --test deploy/aws/ops-checks/*.test.mjs
+      - name: Release gate (PAT-12) and its register
+        run: node --test deploy/release/*.test.mjs
       - name: Diagnostic bundle and masking (stubbed docker)
         run: bash ops/diag/test.sh
       - name: Capacity report (stubbed database)

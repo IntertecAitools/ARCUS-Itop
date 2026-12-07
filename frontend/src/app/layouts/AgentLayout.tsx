@@ -7,6 +7,7 @@ import { PublicTheme, SkipLink } from '@/components/public';
 import { useUiStore } from '@/stores/ui.store';
 import { useNavCounts } from '@/app/hooks/useNavCounts';
 import { LicenceBanners } from '@/features/licensing';
+import { HelpCenter } from '@/features/help';
 import { cn } from '@/lib/utils';
 
 /**
@@ -49,6 +50,7 @@ export function AgentLayout() {
         />
       ) : null}
       <Topbar />
+      <HelpCenter />
 
       <main
         id="main"

@@ -35,6 +35,7 @@ import { registerApprovalRoutes } from "./platform/approvals/approvals.routes.js
 import { registerTranslationRoutes } from "./platform/translations/translations.routes.js";
 import { registerBaselineRoutes } from "./platform/baseline/baseline.routes.js";
 import { FileActivationOrders, NodeLimit, registerLicensing } from "./platform/licensing/index.js";
+import { registerProductRoutes } from "./platform/product-routes.js";
 import { registerStatusRoutes } from "./platform/status/status.routes.js";
 import { registerIntegrationGuard, registerIntegrations } from "./platform/integrations/index.js";
 import { registerAuditTrailHooks } from "./platform/audit-trail/recorder.js";
@@ -206,6 +207,9 @@ export function buildApp(config: Config, options: BuildServicesOptions = {}): Bu
   }
   registerLookupRoutes(app, services);
   registerAttachmentRoutes(app, services);
+  // Feature flags, configuration packages, field encryption, orders,
+  // evaluations, migration, AI notices, tenant restore (platform/product-routes.ts).
+  registerProductRoutes(app, services);
   registerIntegrations(app, services);
 
   // Business modules come from the registry — this file never names one.
