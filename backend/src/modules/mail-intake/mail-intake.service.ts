@@ -13,14 +13,13 @@ import type {
   IntakeStatus,
   MailSource,
 } from "./mail-intake.types.js";
+import { MemoryProcessedMailStore, type MailRecord, type ProcessedMailStore } from "./processed-mail.store.js";
 import { cleanSubject, clip, findIncidentRef, isAutomatic, stripQuotedReply, textToHtml } from "./parse.js";
 
 /** iTop's description and log entries; the create form allows 10,000. */
 const BODY_MAX = 9_000;
 /** A message that fails this many runs is set aside (marked processed). */
 const MAX_ATTEMPTS = 3;
-/** Message-IDs remembered, so a message whose "processed" mark failed is not filed twice. */
-const SEEN_CAP = 5_000;
 
 const escapeHtml = (text: string) =>
   text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -34,8 +33,13 @@ const escapeHtml = (text: string) =>
  * skipped, so an acknowledgement can never start a loop.
  */
 export class MailIntakeService {
-  private readonly seen = new Set<string>();
-  private readonly attempts = new Map<string, number>();
+  /**
+   * Message-IDs handled, claimed or failing (HA-08). In the BFF database when
+   * there is one (useStore), so a restart or another instance never refiles.
+   */
+  private processed: ProcessedMailStore = new MemoryProcessedMailStore();
+  /** How long a claim keeps another instance away; a crashed run's claim is retaken after it. */
+  private claimLeaseMs = 10 * 60_000;
   private readonly totals: Record<IntakeAction, number> = { created: 0, updated: 0, skipped: 0, failed: 0 };
   private lastRun?: IntakeRun;
   private inFlight?: Promise<IntakeRun>;
@@ -58,6 +62,12 @@ export class MailIntakeService {
     // MAIL_FROM may be "Label <address>".
     const sender = ownSender ? (/<([^>]+)>/.exec(ownSender)?.[1] ?? ownSender) : undefined;
     this.ownAddresses = new Set([config.address, ...(sender ? [sender] : [])].map((a) => a.trim().toLowerCase()));
+  }
+
+  /** Where Message-IDs are remembered: the BFF database in production. */
+  useStore(store: ProcessedMailStore, leaseMs = 10 * 60_000): void {
+    this.processed = store;
+    this.claimLeaseMs = leaseMs;
   }
 
   /** With tenancy on: a sender no contact matches lands in their domain's organisation. */
@@ -109,18 +119,23 @@ export class MailIntakeService {
       const mails = await this.source.fetch(this.config.batchSize);
       for (const mail of mails) {
         const outcome = await this.handle(mail);
+        // Being filed by another instance: its run records it.
+        if (outcome.deferred) continue;
         outcomes.push(outcome);
         this.totals[outcome.action] += 1;
-        if (outcome.action === "failed") {
-          const tries = (this.attempts.get(mail.messageId) ?? 0) + 1;
-          this.attempts.set(mail.messageId, tries);
-          // Left unread to be tried again, unless it keeps failing.
-          if (tries < MAX_ATTEMPTS) continue;
-          outcome.reason = `${outcome.reason ?? "failed"}; set aside after ${tries} attempts`;
-        } else {
-          this.remember(mail.messageId);
+        try {
+          if (outcome.action === "failed") {
+            const tries = mail.messageId ? await this.processed.failed(mail.messageId) : MAX_ATTEMPTS;
+            // Left unread to be tried again, unless it keeps failing.
+            if (tries < MAX_ATTEMPTS) continue;
+            outcome.reason = `${outcome.reason ?? "failed"}; set aside after ${tries} attempts`;
+          }
+          if (mail.messageId) await this.processed.done(mail.messageId, outcome.action, outcome.ref);
+        } catch (storeError) {
+          // Unread mail is fetched again; the claim (if written) still guards it.
+          this.logger?.warn?.({ err: storeError, messageId: mail.messageId }, "could not record an email as processed");
+          continue;
         }
-        this.attempts.delete(mail.messageId);
         try {
           await this.source.markProcessed(mail);
         } catch (markError) {
@@ -137,17 +152,22 @@ export class MailIntakeService {
     return this.lastRun;
   }
 
-  private remember(messageId: string): void {
-    this.seen.add(messageId);
-    if (this.seen.size > SEEN_CAP) this.seen.delete(this.seen.values().next().value!);
-  }
-
   /** What one email does: file it, add it to an incident, or skip it. */
   async handle(mail: InboundMail): Promise<IntakeOutcome> {
     const base = { messageId: mail.messageId, from: mail.from.address, subject: mail.subject };
     const skip = (reason: string): IntakeOutcome => ({ ...base, action: "skipped", reason });
 
-    if (this.seen.has(mail.messageId)) return skip("already processed");
+    let record: MailRecord | undefined;
+    try {
+      record = mail.messageId ? await this.processed.get(mail.messageId) : undefined;
+    } catch (error) {
+      return { ...base, action: "failed", reason: `the processed-mail record could not be read: ${String(error)}` };
+    }
+    if (record?.state === "done") return skip("already processed");
+    // A claim with a time: an earlier run stopped while writing this one.
+    if (record && record.leaseUntil > Date.now()) return { ...skip("being filed by another server"), deferred: true };
+    // An unfinished claim: an earlier run stopped (or timed out) while writing this one.
+    const inDoubt = record?.state === "claimed" && record.intent ? record : undefined;
     if (!mail.from.address.includes("@")) return skip("no sender address");
     if (this.ownAddresses.has(mail.from.address)) return skip("sent by the platform itself");
     if (isAutomatic(mail.from.address, mail.headers)) return skip("automatic message (auto-reply, bounce or list)");
@@ -159,10 +179,13 @@ export class MailIntakeService {
         const existing = await this.findIncident(ref);
         if (existing && existing.status !== "closed") {
           const sender = mail.from.name ? `${mail.from.name} <${mail.from.address}>` : mail.from.address;
-          await this.incidents.addLogEntry(
-            existing.id,
-            `Email from ${sender}:\n\n${clip(stripQuotedReply(mail.text), BODY_MAX)}`,
-          );
+          const entry = `Email from ${sender}:\n\n${clip(stripQuotedReply(mail.text), BODY_MAX)}`;
+          const intent = `update:${existing.id}`;
+          if (inDoubt?.intent === intent && (await this.logHas(existing.id, entry))) {
+            return { ...base, action: "updated", ref, incidentId: existing.id, reason: "already added before a restart" };
+          }
+          if (!(await this.claim(mail, intent))) return { ...skip("being filed by another server"), deferred: true };
+          await this.incidents.addLogEntry(existing.id, entry);
           return { ...base, action: "updated", ref, incidentId: existing.id };
         }
         if (existing) closedRef = ref;
@@ -183,6 +206,16 @@ export class MailIntakeService {
       const description = notes.map((n) => `<p><em>${escapeHtml(n)}</em></p>`).join("") + textToHtml(body);
       const title = cleanSubject(mail.subject);
 
+      if (inDoubt?.intent === "create") {
+        const filed = await this.findFiled(title, mail.from.address, person?.id);
+        if (filed) {
+          // The acknowledgement goes through the outbox under a key of its
+          // own, so asking again never sends it twice.
+          await this.acknowledge(mail, filed.ref, title);
+          return { ...base, action: "created", ref: filed.ref, incidentId: filed.id, reason: "already filed before a restart" };
+        }
+      }
+      if (!(await this.claim(mail, "create"))) return { ...skip("being filed by another server"), deferred: true };
       const created = await this.incidents.create({
         title,
         description,
@@ -195,6 +228,37 @@ export class MailIntakeService {
     } catch (error) {
       return { ...base, action: "failed", reason: error instanceof Error ? error.message : String(error) };
     }
+  }
+
+  /** True when this instance now holds the message (always, for mail without a Message-ID). */
+  private async claim(mail: InboundMail, intent: string): Promise<boolean> {
+    return mail.messageId ? this.processed.claim(mail.messageId, intent, Date.now(), this.claimLeaseMs) : true;
+  }
+
+  /** The incident an interrupted run filed for this email, if it got that far. */
+  private async findFiled(title: string, address: string, callerId?: string): Promise<{ id: string; ref: string } | undefined> {
+    const who = callerId ? `caller_id = ${Number(callerId)}` : `description LIKE '%${oqlString(address)}%'`;
+    const result = await this.objects.list("Incident", {
+      page: 1,
+      limit: 50,
+      oql: `SELECT Incident WHERE origin = 'mail' AND title = '${oqlString(title)}' AND ${who}`,
+      fields: "ref",
+    });
+    const newest = [...result.items].sort((a, b) => Number(b.id) - Number(a.id))[0];
+    return newest ? { id: String(newest.id), ref: str(newest.fields["ref"]) } : undefined;
+  }
+
+  /** Whether the incident's public log already has this entry (compared loosely: the engine re-encodes it). */
+  private async logHas(id: string, entry: string): Promise<boolean> {
+    const result = await this.objects.list("Incident", {
+      page: 1,
+      limit: 1,
+      oql: `SELECT Incident WHERE id = ${Number(id)}`,
+      fields: "public_log",
+    });
+    const flat = (t: string) => t.replace(/\\n|\\r/g, " ").replace(/[^\p{L}\p{N}@.]+/gu, " ").replace(/\s+/g, " ").trim();
+    const want = flat(entry).slice(0, 160);
+    return want.length > 0 && flat(JSON.stringify(result.items[0]?.fields["public_log"] ?? "")).includes(want);
   }
 
   private async findIncident(ref: string): Promise<{ id: string; status: string } | undefined> {
@@ -240,6 +304,7 @@ export class MailIntakeService {
         html: `<p>We have logged your email as <strong>${escapeHtml(ref)}</strong>.</p>` +
           `<p>To add to it, reply to this email and keep [${escapeHtml(ref)}] in the subject.</p>`,
         headers: { "Auto-Submitted": "auto-generated", ...(mail.messageId ? { "In-Reply-To": mail.messageId } : {}) },
+        ...(mail.messageId ? { dedupeKey: `mail-ack:${mail.messageId}` } : {}),
       });
     } catch (error) {
       // The incident exists; a lost acknowledgement must not refile it.

@@ -54,8 +54,8 @@ export class PasswordResetService {
     private readonly config: PasswordResetConfig | undefined,
     private readonly now: () => number = Date.now,
   ) {
-    this.byAddress = new RateLimiter(PER_ADDRESS, WINDOW_MS, now);
-    this.byIdentifier = new RateLimiter(PER_IDENTIFIER, WINDOW_MS, now);
+    this.byAddress = new RateLimiter(PER_ADDRESS, WINDOW_MS, now, "reset-address");
+    this.byIdentifier = new RateLimiter(PER_IDENTIFIER, WINDOW_MS, now, "reset-identifier");
   }
 
   get enabled(): boolean {
@@ -73,15 +73,15 @@ export class PasswordResetService {
    * caller answers first and runs the work afterwards, so how long the answer
    * takes does not reveal whether the account exists.
    */
-  request(identifier: string, address: string): () => Promise<void> {
+  async request(identifier: string, address: string): Promise<() => Promise<void>> {
     this.assertEnabled();
     const asked = identifier.trim();
     if (!asked) throw badRequest("Enter your login or email address.");
-    if (!this.byAddress.allow(address)) {
+    if (!(await this.byAddress.allow(address))) {
       throw new AppError("rate_limited", "Too many requests. Try again in a few minutes.");
     }
     // Over the per-account limit the answer is unchanged; nothing is sent.
-    if (!this.byIdentifier.allow(asked.toLowerCase())) return async () => {};
+    if (!(await this.byIdentifier.allow(asked.toLowerCase()))) return async () => {};
     return () => this.sendLinks(asked);
   }
 

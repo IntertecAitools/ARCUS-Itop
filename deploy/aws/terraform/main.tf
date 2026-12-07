@@ -89,10 +89,14 @@ resource "aws_s3_bucket_public_access_block" "all" {
 resource "aws_s3_bucket_server_side_encryption_configuration" "all" {
   for_each = { backups = aws_s3_bucket.backups.id, pipeline = aws_s3_bucket.pipeline.id }
   bucket   = each.value
+  # The backups bucket moves to the separated KMS key only when
+  # enable_backup_kms_separation is true (backup-kms.tf); otherwise SSE-S3.
   rule {
     apply_server_side_encryption_by_default {
-      sse_algorithm = "AES256"
+      sse_algorithm     = each.key == "backups" && local.backup_kms_key_arn != "" ? "aws:kms" : "AES256"
+      kms_master_key_id = each.key == "backups" && local.backup_kms_key_arn != "" ? local.backup_kms_key_arn : null
     }
+    bucket_key_enabled = each.key == "backups" && local.backup_kms_key_arn != "" ? true : null
   }
 }
 
@@ -103,17 +107,41 @@ resource "aws_s3_bucket_versioning" "backups" {
   }
 }
 
+# One rule for the whole bucket (backup_retention_days, 90) unless
+# backup_lifecycle_by_prefix is true (BKP-11, backup-retention.tf): then
+# daily/ 35 days, monthly/ 365 days, binlog/ 8 days.
 resource "aws_s3_bucket_lifecycle_configuration" "backups" {
   bucket = aws_s3_bucket.backups.id
-  rule {
-    id     = "expire-old-backups"
-    status = "Enabled"
-    filter {}
-    expiration {
-      days = var.backup_retention_days
+
+  dynamic "rule" {
+    for_each = var.backup_lifecycle_by_prefix ? {} : { all = var.backup_retention_days }
+    content {
+      id     = "expire-old-backups"
+      status = "Enabled"
+      filter {}
+      expiration {
+        days = rule.value
+      }
+      noncurrent_version_expiration {
+        noncurrent_days = 7
+      }
     }
-    noncurrent_version_expiration {
-      noncurrent_days = 7
+  }
+
+  dynamic "rule" {
+    for_each = var.backup_lifecycle_by_prefix ? local.backup_prefix_retention : {}
+    content {
+      id     = "expire-${trimsuffix(rule.key, "/")}"
+      status = "Enabled"
+      filter {
+        prefix = rule.key
+      }
+      expiration {
+        days = rule.value
+      }
+      noncurrent_version_expiration {
+        noncurrent_days = 7
+      }
     }
   }
 }

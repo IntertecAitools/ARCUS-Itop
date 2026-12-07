@@ -14,6 +14,9 @@ param(
   [Parameter(Mandatory)] [string] $KeyVault,
   [Parameter(Mandatory)] [string] $AppUrl,
   [Parameter(Mandatory)] [string] $TimeZone,
+  # The engine stores times in this zone. UTC for every new install (ARC-16);
+  # an existing install keeps its own (the setting is never overwritten).
+  [string] $EngineTimeZone = 'UTC',
   [string] $AdminLogin = 'admin'
 )
 $ErrorActionPreference = 'Stop'
@@ -56,7 +59,7 @@ $prod = [ordered]@{
   WEB_BIND = '0.0.0.0'; WEB_PORT = '8088'; COMPOSE_PROFILES = 'bundled-db'
   BACKUP_DIR = '/opt/arcus/backups'; MYSQL_IMAGE = 'mysql:8.4.13'
   ITOP_BASE_URL = 'http://itop'; ITOP_USER = 'arcus-service'; ITOP_REST_VERSION = '1.4'
-  ITOP_TIMEOUT_MS = '30000'; ITOP_RETRIES = '2'; ITOP_TIMEZONE = $TimeZone
+  ITOP_TIMEOUT_MS = '30000'; ITOP_RETRIES = '2'; ITOP_TIMEZONE = $EngineTimeZone
   ITOP_DEFAULT_COMMENT = 'via arcus-backend'; LOG_LEVEL = 'info'; TRUST_PROXY = '2'
   CORS_ORIGINS = $AppUrl; APP_BASE_URL = $AppUrl; LOOKUP_CACHE_TTL = '60'; AUTO_CLOSE_CHECK_MINUTES = '60'
   AUTH_REQUIRED = 'true'; SESSION_IDLE_MINUTES = '60'; SESSION_MAX_HOURS = '12'; COOKIE_SECURE = 'true'
@@ -80,7 +83,7 @@ Write-Host "itop.env (itop--*)"
 $itop = [ordered]@{
   ITOP_DB_HOST = 'db'; ITOP_DB_PORT = '3306'; ITOP_DB_NAME = 'itop'; ITOP_DB_USER = 'itop'
   ITOP_ADMIN_USER = $AdminLogin; ITOP_LANGUAGE = 'EN US'; ITOP_APP_ROOT_URL = 'http://localhost:8089/'
-  BACKUP_TIME = '02:00'; BACKUP_KEEP_DAYS = '14'; TZ = $TimeZone
+  BACKUP_TIME = '02:00'; BACKUP_RETENTION_DAYS = '35'; BACKUP_MONTHLY_RETENTION_MONTHS = '12'; TZ = $TimeZone
 }
 foreach ($k in $itop.Keys) { Put 'itop' $k $itop[$k] }
 Put 'itop' 'MYSQL_ROOT_PASSWORD' (New-Secret) -Secret

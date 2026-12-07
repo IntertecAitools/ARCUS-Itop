@@ -100,7 +100,7 @@ function setup() {
 describe("password reset", () => {
   it("emails a one-time link, with the token in the fragment, to the account's address", async () => {
     const { service, sent } = setup();
-    await service.request("paul", "1.2.3.4")();
+    await (await service.request("paul", "1.2.3.4"))();
     assert.equal(sent.length, 1);
     assert.equal(sent[0]?.to, "paul@example.test");
     assert.match(sent[0]!.text, /https:\/\/help\.example\.test\/reset-password#token=[\w-]{43}/);
@@ -108,14 +108,14 @@ describe("password reset", () => {
 
   it("finds the account by email address too", async () => {
     const { service, sent } = setup();
-    await service.request("paul@example.test", "1.2.3.4")();
+    await (await service.request("paul@example.test", "1.2.3.4"))();
     assert.equal(sent[0]?.to, "paul@example.test");
   });
 
   it("sends nothing for accounts that cannot be reset", async () => {
     const { service, sent } = setup();
     for (const who of ["nobody", "off", "ldapuser", "nomail"]) {
-      await service.request(who, "1.2.3.4")();
+      await (await service.request(who, "1.2.3.4"))();
     }
     assert.equal(sent.length, 0);
   });
@@ -123,7 +123,7 @@ describe("password reset", () => {
   it("sets the password once, then the link is dead and the account is signed out", async () => {
     const { service, sent, passwords, sessions, tokenFrom } = setup();
     const sid = await sessions.create({ userId: 5, login: "paul" } as Caller);
-    await service.request("paul", "1.2.3.4")();
+    await (await service.request("paul", "1.2.3.4"))();
     const token = tokenFrom(sent[0]!);
 
     await service.reset(token, "a-new-password");
@@ -134,7 +134,7 @@ describe("password reset", () => {
 
   it("keeps the link usable when the password is refused", async () => {
     const { service, sent, passwords, tokenFrom } = setup();
-    await service.request("paul", "1.2.3.4")();
+    await (await service.request("paul", "1.2.3.4"))();
     const token = tokenFrom(sent[0]!);
     await assert.rejects(() => service.reset(token, "rejected-by-itop"), /policy/);
     await assert.rejects(() => service.reset(token, "short"), /at least 8/);
@@ -144,8 +144,8 @@ describe("password reset", () => {
 
   it("replaces an earlier link with a newer one", async () => {
     const { service, sent, tokenFrom } = setup();
-    await service.request("paul", "1.2.3.4")();
-    await service.request("paul", "1.2.3.4")();
+    await (await service.request("paul", "1.2.3.4"))();
+    await (await service.request("paul", "1.2.3.4"))();
     await assert.rejects(() => service.reset(tokenFrom(sent[0]!), "a-new-password"), /expired/);
     await service.reset(tokenFrom(sent[1]!), "a-new-password");
   });
@@ -158,18 +158,18 @@ describe("password reset", () => {
 
   it("limits requests per account silently, and per address with an error", async () => {
     const { service, sent } = setup();
-    for (let i = 0; i < 5; i++) await service.request("paul", `10.0.0.${i}`)();
+    for (let i = 0; i < 5; i++) await (await service.request("paul", `10.0.0.${i}`))();
     assert.equal(sent.length, 3);
 
-    for (let i = 0; i < 10; i++) service.request(`user${i}`, "9.9.9.9");
-    assert.throws(() => service.request("paul", "9.9.9.9"), /Too many requests/);
+    for (let i = 0; i < 10; i++) await service.request(`user${i}`, "9.9.9.9");
+    await assert.rejects(service.request("paul", "9.9.9.9"), /Too many requests/);
   });
 
   it("puts the login in the email without letting it inject HTML", async () => {
     const { service, sent } = setup();
     ACCOUNTS.push({ id: 9, class: "UserLocal", login: "<b>x</b>", email: "x@example.test", status: "enabled" });
     try {
-      await service.request("<b>x</b>", "1.2.3.4")();
+      await (await service.request("<b>x</b>", "1.2.3.4"))();
     } finally {
       ACCOUNTS.pop();
     }
@@ -177,7 +177,7 @@ describe("password reset", () => {
     assert.ok(!sent[0]!.html.includes("<b><b>"));
   });
 
-  it("is off without a mail server", () => {
+  it("is off without a mail server", async () => {
     const itop = fakeItop();
     const service = new PasswordResetService(
       itop.client,
@@ -188,7 +188,7 @@ describe("password reset", () => {
       undefined,
     );
     assert.equal(service.enabled, false);
-    assert.throws(() => service.request("paul", "1.2.3.4"), /not set up/);
+    await assert.rejects(service.request("paul", "1.2.3.4"), /not set up/);
   });
 });
 
