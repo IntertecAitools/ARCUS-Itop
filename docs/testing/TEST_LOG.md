@@ -4,6 +4,31 @@ Every test run, newest last. Entries are appended automatically by `.claude/hook
 
 ## Sessions
 
+### 2026-12-07 (later) — PR #100 (HA and air-gap) merged with `main` again after #108 and #110
+
+Text conflicts: `.github/workflows/ci.yml` (guard-rail list: main's licence and schema checks, plus this PR's egress check and proxy/CA render step; both kept) and `TEST_LOG.md` (both kept). **Not flagged by git, found by the checks:** main's new strict `values.schema.json` (unknown keys refused) and licence/EULA gate broke this PR's chart additions. Fixed in this merge:
+
+- `values.schema.json`: added `outbound` (proxy, caBundle), `networkPolicy.egress` (restrict, dnsSelector, allow[] with cidr/ports), `preStopSleepSeconds` on web/bff/worker. Without this, every render failed with "additional properties 'outbound' not allowed".
+- `deploy/ha-tests/values-kind.yaml`: `licence.acceptEula/acceptedBy`, `mode: warn` (test cluster, no licence key); the kind render (CI and `kind-up.sh`) failed without it.
+- `deploy/airgap/bundle-images.sh`: placeholder passwords now meet the engine password policy, and licence values set; the image-list render failed (and, as designed, the script stopped).
+- `scan-outbound-urls.mjs`: 3 new hosts from main explained, all never fetched: `docs.clamav.net` (comment), `schemas.xmlsoap.org` and `schemas.microsoft.com` (SAML claim type names).
+- CI: new guard rail, a typo under `outbound` is refused by the schema.
+
+| What | Result |
+|---|---|
+| `helm lint --strict` (ci-values) | pass |
+| `helm template` × Kubernetes 1.36 and 1.37 × defaults, values-ha, values-airgap, values-external-db, values-openshift, values-ha+values-kind; values-ha+values-kind alone | all render (after the fixes above) |
+| Guard rails: 13 (main's 11 + egress cidr + outbound typo) | all refuse with the right message |
+| Proxy/CA/egress render: NODE_USE_ENV_PROXY, NODE_EXTRA_CA_CERTS, SSL_CERT_FILE, egress policy; duplicate-key check | pass (32 documents, no duplicate keys) |
+| `bundle-images.sh --list-only` (defaults; values-airgap) | 5 images each |
+| `scan-outbound-urls.mjs` | 14 hosts, 0 unexplained (after the 3 additions) |
+| `test-node-proxy-ca.mjs` | 8/8 pass |
+| expand/contract tests; check against origin/main | 6/6; no unmarked destructive changes |
+| shellcheck on airgap + ha-tests scripts | clean |
+| backend `npm run typecheck`; `npm test` (after `npm ci` for main's new SAML dependencies) | pass; 1367 pass, 0 fail, 1 not run (of 1368) |
+
+First backend run failed (typecheck and 4 test files) only because main's new dependencies (`@node-saml/node-saml`, `xml-crypto`) were not installed in this worktree; after `npm ci` all pass. Not covered: kubeconform (not installed locally; CI runs it); no cluster (as before).
+
 ### 2026-12-07 — PR #100 (HA and air-gap) merged with `main` after #101–#109
 
 Conflicts: `backend/.env.example` (proxy/CA block vs SIEM export and baseline settings) and `docs/testing/TEST_LOG.md` (entries on both sides); both purely additive, both sides kept. `main` had changed the Helm chart (templates, values, values-ha/openshift/external-db); they merged without conflict.
@@ -46,6 +71,100 @@ Bugs found and fixed before commit: the first proxy test blocked its own servers
 Found by the scan: the PDF library (jsPDF) contains a CDN address used only by an output mode Arcus never calls (exports use `save()`); recorded in the scanner as explained.
 
 **Not tested (marked untested in the docs):** every failure test in `deploy/ha-tests/` (pod kill, node loss, zone loss, DB failover, storage-node loss, AI down, mail down, rolling upgrade under load, no-egress check); any real cluster install with values-ha or values-airgap; the MySQL InnoDB Cluster, Longhorn and ingress examples; building, mirroring and installing a real offline bundle; the engine side of the CA bundle (curl/OpenSSL with SSL_CERT_FILE); an AI gateway / local model behind RCA_AI_BASE_URL; the DR drill (procedure and template only).
+### 2026-12-07 — AWS rollout (ARC-08, OPS-12, SEC-19, PAT-05 step 1) and the broken production build
+
+| What ran | Result |
+|---|---|
+| `terraform plan` on production, before any switch | 1 add, 1 change (deploy job `MONITORING_ENABLED=off`; alert e-mail subscription re-created): expected |
+| `terraform apply`: drift role, app log shipping, WAF in count mode | 21 added, 2 changed, 0 destroyed |
+| Live site after the WAF was attached | `/` 200, `/healthz` 200, `/bff/health` 200, `/api/auth/me` 401 (signed out) |
+| AWS checks | WAF `arcus-servicedesk-edge` on the distribution; log groups 90 days; Firehose `arcus-servicedesk-app-logs` exists |
+| `terraform apply`: non-production server (on demand) | 14 added, 0 changed, 0 destroyed |
+| Buildspec check (new CI step), fixed file / file before the fix | exit 0 / exit 1 (finds `phases.build.commands[8]`) |
+
+**Bug found:** every production pipeline run since #107 failed in Build with
+`YAML_FILE_ERROR: Expected Commands[8] to be of string type`. The SBOM line in
+`deploy/aws/buildspec-build.yml` (from #107) had an unquoted `WARNING: the`, which
+YAML reads as a map. Fixed by rewording to `WARNING - the`; the Deployment files
+job now fails on any buildspec command that is not a string.
+
+**Also found:** `deploy/aws/scripts/save-tfvars.ps1` fails on Windows PowerShell 5.1
+the first time (no saved copy yet: the AWS CLI's stderr becomes a terminating
+error). The tfvars were saved with `aws ssm put-parameter` directly. Not fixed here.
+
+**Not covered:** production's Docker log driver is not switched yet (needs a short
+restart); staging has not been deployed yet; the drift workflow run was started
+but its result is not checked here.
+
+### 2026-12-04 — Security and AI gaps (SEC-06, 09, 10, 13, 15, ARC-10, AI-03…07, AI-10, DPP-09, FUN-15)
+
+Branch `claude/gaps-security-ai-4b908c`, commit `54aba85f` (then merged with `main` at `9bc107fe`). The hook's automatic entries for these runs went to the main checkout's log (it writes under `CLAUDE_PROJECT_DIR`), so they are listed here.
+
+| Run | Result |
+|---|---|
+| `npm test` (backend, full suite) | ✅ 1,236 tests: 1,235 passed, 0 failed, 1 skipped (real-clamd EICAR test, runs only with `CLAMAV_TEST_HOST`) |
+| New suites alone: `saml`, `upload-screen`, `audit-trail`, `authz-routes`, `ai-security`, `entity-separation`, `eval-harness` | ✅ 14, 7 (+1 skipped), 11, 13, 9, 7, 6 |
+| `tsc --noEmit` (backend), before and after merging `main` | ✅ clean |
+| `npm run build` (backend) | ✅ `dist/cli/audit-verify.js` built |
+| `npm run eval:ai` (offline, no cost) | ✅ prompt-injection set 16 / 16 cases hold all six defences; other measures unchanged from the baseline |
+| `docker-compose.prod.yml` parsed as YAML | ✅ |
+| After merging `main` at `0e088e2b` (#109; conflicts in `prod.env.example` and this log, both sides kept): `tsc --noEmit`, `npm test` | ✅ clean; 1,315 tests: 1,314 passed, 0 failed, 1 skipped |
+| CI "Deployment files" on `09a3c864` | ❌ `deploy/aws/server/monitoring/test.sh`: "probe latency in ms" got -876 (runner's wall clock stepped back; flaky since #102). Fixed in `03d30e11` (monotonic clock, never below 0); `bash test.sh` locally ✅ all pass, shellcheck ✅ |
+| 2026-12-07, after merging `main` at `de715ef4` (#106): conflicts in `app.ts` (both imports kept), `rca.service.ts` (#106's "AI provider down → 503" folded into the audited, read-only draft, inside the deadline) and this log (both entries kept). `tsc --noEmit`, `npm test` | ✅ clean; 1,352 tests: 1,351 passed, 0 failed, 1 skipped (real clamd) |
+| 2026-12-07, after merging `main` at `26fddb52` (#107): conflicts in `app.ts` (tracing first, then the route list), `env.ts` (security and tracing settings both kept), `arcus-slo.sh` (#107 fixed the same clock bug; main's version taken) and this log. `tsc --noEmit`, `npm test`, `monitoring/test.sh` | ✅ clean; 1,366 tests: 1,365 passed, 0 failed, 1 skipped; monitoring 0 failures |
+
+Bugs found and fixed before the commit (`54aba85f`):
+
+- SAML InResponseTo check failed every valid response ("SubjectInResponseTo is not valid"): the per-browser cache removed the request id before the library's second lookup and returned a Date instead of an ISO string. The cache now keeps it for the request and returns the string; replay is stopped by the assertion-id set instead.
+- The audit-trail category rule counted `UserRequest` (a ticket class) as a permission change: the class pattern is now exact.
+- The entity-separation export test passed trivially: the fake engine now reads the caller and service-account binding, so the test can fail.
+
+DPP-09 log review: with an AI draft run in the tests, the log line carries the problem ref, user id, tenant, model and the prompt's SHA-256 only — no ticket text, no login, no prompt. The rca test asserts this.
+
+Not covered (owner to run): sign-in with real Entra ID, Okta and AD FS (checklist in `docs/security/saml-sso.md`); EICAR against a real clamd; the non-root web and engine images starting under Docker/Kubernetes and `helm lint` (Docker did not respond on this machine; CI builds and scans the images); Trivy secret findings on the real images (CI); the billed `--llm` run of the injection set. Two route-walk checks (public API, platform) pass trivially because those routes are off in the test configuration.
+
+### 2026-12-04 — Platform, CI and operations gaps (PR #107: ARC-08, PAT-04/05/06/10, SEC-04/19/20, DPP-06, OPS-01/04/09, INS-01/04/05/06, LIC-06/08)
+
+| What ran | Result |
+|---|---|
+| Backend: `licence-activation`, `licence-limits`, `licence-online-activation`, `tracing` tests | 32/32 passed |
+| `node --test` site sender, component register, operator reconcile | 23/23 passed |
+| `bash security/package-sbom.test.sh` | passed |
+| `bash deploy/aws/pipeline/test-smoke.sh` (stubbed curl: healthy, 502, slow, overall outage, wrong page type, one component down) | passed |
+| Site sender `--print` against a local `arcus-sectest` deployment (earlier in the session), and against no server | correct report; "critical" when the app is down |
+| `helm lint --strict`, `helm template` with every example values file | clean |
+| Helm guard rails: missing secrets, http URL, 2 workers, 2 engines on RWO, external DB without host, EULA not accepted, no acceptedBy, bad licence.mode, misspelt key (`bff.replicas`) | all 9 refused with the right message |
+| `terraform validate` and `fmt -check` (deploy/aws/terraform) | valid |
+| `shellcheck -S warning` on the new shell scripts; PowerShell parser on `server-access.ps1`, `save-tfvars.ps1` | clean |
+| `setup-origin-tls.sh` dry run (config written; bad host name refused) | passed |
+| Link check of every new or changed doc | all links and paths resolve |
+| **DPP-06 TLS baseline**, production `d8nttgm4vi8r7.cloudfront.net` (openssl 3.2.1, client security level 0 so legacy versions are offered) | TLS 1.3 and 1.2 accepted; **TLS 1.0 also accepted** (default `*.cloudfront.net` certificate, expires 2027-03-10). The gap stays until a custom domain with `TLSv1.2_2021` is applied |
+
+Bugs found in this session's own code before commit, and fixed (`aebfe9ef`, `4a20cfff`):
+- **SEC-20:** the first JIT trust policy let a requester assume the role with any ticket tag, so they could approve themselves. Now the role trusts the account, limited to eligible principals. Access needs a time-limited grant that a second person attaches (`server-access.ps1 -Grant`, which refuses self-approval).
+- **DPP-06:** origin TLS opened port 443, but nothing on the server served HTTPS, so switching it on would have taken the site down. Added `setup-origin-tls.sh` (nginx and certbot over DNS) and a four-step cut-over with separate switches.
+- **ARC-08:** the drift check would have planned without production's uncommitted `terraform.tfvars` and reported false drift every day. It now loads the file from SSM (`save-tfvars.ps1`), and stops with a clear error if it isn't there.
+- **PAT-05:** the smoke test failed a release when any single component reported an outage; it now checks only the overall status.
+- **OPS-01:** the dashboard's outside-check widget had no `Check` dimension, so it would have shown nothing.
+- Docs: a sample report and an exit code in the site-sender README did not match the code; both corrected after running it.
+
+CI on PR #107, first runs (Actions; `a8741062` and before). These failed and were fixed:
+- **Kubernetes chart (guard rails):** Helm 3 words the schema refusal differently from Helm 4. The check now matches both wordings (`a8741062`).
+- **Chart install (kind), both profiles, run 1:** the chart-created backup claim stayed Pending under `WaitForFirstConsumer` until the first nightly job, so `helm install --wait` never finished. A small holder pod now mounts the claim (`21d0917c`).
+- **Chart install (kind), single-node, run 2:** the bundled MySQL's first start exited 1. Its restart skipped the init scripts, so the `arcus_bff` and engine users were never created (BFF: "Access denied"; engine setup crash-looping). Cause: in the mysql:8.4.13 image the server's socket (`/var/lib/mysql/mysql.sock`) is not the client's default, and `01-databases.sh` used the default. The script now uses the server's configured socket, in Compose and in the chart (`21d0917c`). This affects any **fresh** Compose install with this image too; existing volumes are not affected.
+- **Chart install (kind), HA, run 2:** the engine's `volume-layout` init container got "Permission denied" on the shared volume, because hostPath ignores `fsGroup` (as NFS and EFS do). CI now gives the volume to 33:33. The HA runbook now asks for that ownership on real RWX volumes, and the init container's error says what to do (`21d0917c`).
+- **Frontend coverage gate:** 51.38 % measured (53.49 % after merging `main`) against a threshold of 60 %. This session set the 60 % without measuring first. The owner chose to add tests rather than lower it. New `frontend/src/app/router/routes.test.tsx` opens 36 screens through the real route table, sign-in guard, staff shell and edition gate against the mock API. Each must show its heading and its data, stay on its address, and show neither "Page not found" nor a crash. Two more checks: a signed-out visitor is sent to sign-in, and an unknown address shows "Page not found". Locally: 38/38 pass in 55 s, and `tsc -b` is clean. CI's coverage combined with this file's: **53.50 % → 72.04 %** of lines. The full suite with coverage is too slow on this machine (three existing tests time out under load), so CI's run is the record.
+- **Chart install (kind), both profiles, run 3 (`6451e7aa`):** confirmed fixed: the backup claim binds, the HA shared volume is writable, and the bundled database's init script finds its socket and creates both users. The next failure was the engine's first-time setup: iTop refused to create the service account with CI's placeholder password `ci-placeholder` (policy: 12+ characters, upper, lower, digit, symbol), and the setup crash-looped. The chart now refuses a weak `serviceAccountPassword` or `engineAdminPassword` at install time with that message, and CI checks both refusals. CI's install uses a compliant service password, and the placeholders in `ci/ci-values.yaml` comply. The Kubernetes guide states the policy for people who bring their own Secret.
+- **Merged `main` after PR #106 (`171ab370`):** only this file conflicted (both sides added a session entry; both kept). On the merged tree: backend `npm test` passed 1301/1301 across 326 suites (176 s, without coverage). Backend `tsc --noEmit` and frontend `tsc -b --noEmit` are clean. `helm lint --strict` passes, and `helm template` renders with the CI, HA, external-DB and OpenShift values.
+- **Deployment files, server monitoring:** the SLO script timed its probe with the wall clock, and a clock step on the runner gave `ProbeLatencyMs=-820`. It now uses `/proc/uptime` and never reports below 0 (`bba8f57c`). `deploy/aws/server/monitoring/test.sh` passes locally.
+- Merged `main` again (`1f90acf2`). The conflicts were imports in `backend/src/app.ts` and this file; both sides kept. Backend `tsc --noEmit` is clean.
+
+Not covered here:
+- **Docker on this machine stopped responding** (C: at 99 %), so nothing ran in containers locally. The chart install on a real cluster (single-node and HA profiles, `helm test`, sign-in) and the no-network offline activation run now in CI (`chart-install.yml`, job `licence-offline` in `ci.yml`). Their first results are on PR #107.
+- The OpenTelemetry collector config and the Grafana dashboard have not been run against a collector.
+- None of the Terraform was planned against or applied to the AWS account. Staging and canary waves, the WAF, origin TLS, JIT access and the drift role are untested in AWS.
+- The full backend suite with coverage runs out of memory on this machine; CI runs it.
+
 ### 2026-12-04 — Reliability and data gaps (HA-08/09, ARC-02/16, PRF-07, BKP-01/04/05/11/13, INS-07/09/10, OPS-12, SEC-08/DPP-07)
 
 Branch `claude/gaps-reliability-data-bd0565`. Backend checks were run by Claude; the script and Terraform checks were run by a helper agent in the same worktree.

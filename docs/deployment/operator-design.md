@@ -24,7 +24,7 @@ kind: ArcusInstallation
 metadata: { name: helpdesk, namespace: arcus }
 spec:
   version: "1.0.0"
-  values: { publicUrl: https://helpdesk.example.com, existingSecret: arcus-secrets }
+  values: { publicUrl: https://helpdesk.example.com, existingSecret: arcus-secrets, licence: { acceptEula: true, acceptedBy: "Name <name@example.com>" } }
   scale: { web: 2, bff: 3 }
   backup: { schedule: "0 2 * * *", keepDays: 14 }
   upgrade: { backupFirst: true }

@@ -27,6 +27,7 @@ checked again.
 | LEG-03 | [Order form template](LEG-03-order-form-template.md) | Customer | Legal, Finance |
 | LEG-05 | [Service commitments schedule](LEG-05-service-commitments-schedule.md) | Customer | Legal, Support lead, Cloud Operations lead |
 | SUP-01 | [Support policy](SUP-01-support-policy.md) | Customer | Support lead, Product |
+| SEC-20 | [Administrative access to the production server](SEC-20-server-access.md) | Internal | Security lead, Data Protection Officer |
 | SUP-07 | [Hypercare and handover](SUP-07-hypercare-handover.md) | Customer / internal | Support lead, Delivery lead |
 | DPP-11 | [Just-in-time staff access](DPP-11-staff-access.md) (wave 2) | Internal; §6 customer summary | Data Protection Officer, Security lead, Cloud Operations lead |
 | SEC-21 | [Vulnerability disclosure policy](SEC-21-vulnerability-disclosure.md) (wave 2) | Public | Security lead, Legal |

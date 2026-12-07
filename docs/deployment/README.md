@@ -14,6 +14,7 @@ Arcus Service Desk runs as containers. There are three ways to run it:
 | [kubernetes.md](kubernetes.md) | Installing, upgrading and uninstalling with Helm | Chart linted and rendered in CI; not yet installed on a live cluster |
 | [preflight.md](preflight.md) | The pre-flight checker: what it tests, how to read the report | Script tested against a stubbed cluster |
 | [gitops.md](gitops.md) | Argo CD and Flux examples | Examples schema-checked; not run |
+| [install-profiles.md](install-profiles.md) | Single-node (evaluation, non-production) and HA (production) profiles; what the HA profile depends on and what you bring | Profiles render and pass the guard rails in CI; not yet installed on a live cluster |
 | [ha-install-runbook.md](ha-install-runbook.md) | A one-day highly available install | Runbook draft; not yet rehearsed |
 | [ha-architecture.md](ha-architecture.md) | HA topology, supported database/storage options, single-point-of-failure review | Written; chart profile renders; failure tests not yet run |
 | [proxy-and-ca.md](proxy-and-ca.md) | Outbound proxy and customer CA certificates on every component | Built; proxy/CA behaviour of the API tested locally; not on a live cluster |

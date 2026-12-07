@@ -78,6 +78,8 @@ interface RequestContext {
   unscoped?: boolean;
   /** Which pool of engine calls this work uses (itop/lanes.ts); interactive when absent. */
   lane?: Lane;
+  /** Set by runAiReadOnly: work done for an AI feature, which may read but never write (AI-04). */
+  aiReadOnly?: boolean;
 }
 
 const storage = new AsyncLocalStorage<RequestContext>();
@@ -153,4 +155,17 @@ export function runInLane<T>(lane: Lane, fn: () => T): T {
 
 export function currentLane(): Lane {
   return storage.getStore()?.lane ?? "interactive";
+}
+
+/**
+ * Runs `fn` as AI work (AI-04): the engine client refuses every write made
+ * inside it, whatever service tries. No AI feature may close, update, bulk
+ * change or delete a record; a person saves what the AI drafted.
+ */
+export function runAiReadOnly<T>(fn: () => T): T {
+  return storage.run({ ...storage.getStore(), aiReadOnly: true }, fn);
+}
+
+export function aiReadOnlyBound(): boolean {
+  return storage.getStore()?.aiReadOnly === true;
 }

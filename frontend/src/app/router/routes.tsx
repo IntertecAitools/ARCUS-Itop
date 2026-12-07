@@ -39,7 +39,8 @@ const moduleRoutes: RouteObject[] = modules.map((module) => ({
   ],
 }));
 
-export const router = createBrowserRouter([
+/** The whole route table: the browser router below, and the screen tests (routes.test.tsx). */
+export const routeObjects: RouteObject[] = [
   // The public front door. Signed-in visitors are sent on to their own home
   // (staff → dashboard, end users → portal), as `/` always did.
   { path: '/', element: <LandingPage /> },
@@ -86,4 +87,6 @@ export const router = createBrowserRouter([
       { path: '*', element: <NotFoundPage /> },
     ],
   },
-]);
+];
+
+export const router = createBrowserRouter(routeObjects);

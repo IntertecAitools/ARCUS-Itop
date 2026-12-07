@@ -1,0 +1,144 @@
+{
+  "_about": "PAT-10: vendor support dates for the platform's components. Versions are read from the repository by component-register.mjs; this file holds what cannot be read there: each vendor's end-of-life date for the version line we use, and where it is published. Review monthly (the image rebuild run checks dates against endoflife.date with --online) and whenever a version line changes. Dates marked approximate are the vendor's published policy applied to the release date, not a fixed date.",
+  "reviewed": "2026-12-04",
+  "components": [
+    {
+      "id": "nodejs",
+      "name": "Node.js (BFF runtime, web build)",
+      "vendor": "OpenJS Foundation",
+      "line": "24",
+      "eol": "2028-04-30",
+      "source": "https://github.com/nodejs/release#release-schedule",
+      "endoflife": "nodejs",
+      "gate": true
+    },
+    {
+      "id": "alpine",
+      "name": "Alpine Linux (BFF and web base OS)",
+      "vendor": "Alpine Linux",
+      "line": "3.24",
+      "eol": "2028-05-01",
+      "approximate": true,
+      "source": "https://alpinelinux.org/releases/",
+      "endoflife": "alpine-linux",
+      "gate": true
+    },
+    {
+      "id": "nginx",
+      "name": "nginx (web server)",
+      "vendor": "F5 / nginx.org",
+      "line": "1.30",
+      "eol": "2027-04-30",
+      "approximate": true,
+      "note": "Stable branches are fixed until the next stable branch (about a year).",
+      "source": "https://nginx.org/en/download.html",
+      "endoflife": "nginx",
+      "gate": true
+    },
+    {
+      "id": "php",
+      "name": "PHP (engine runtime)",
+      "vendor": "The PHP Group",
+      "line": "8.4",
+      "eol": "2028-12-31",
+      "note": "Active support ends 2026-12-31; security fixes until 2028-12-31.",
+      "source": "https://www.php.net/supported-versions.php",
+      "endoflife": "php",
+      "gate": true
+    },
+    {
+      "id": "mysql",
+      "name": "MySQL (database)",
+      "vendor": "Oracle",
+      "line": "8.4",
+      "eol": "2032-04-30",
+      "note": "8.4 LTS: premier support to April 2029, extended to April 2032.",
+      "source": "https://www.oracle.com/us/support/library/lifetime-support-technology-069183.pdf",
+      "endoflife": "mysql",
+      "gate": true
+    },
+    {
+      "id": "itop",
+      "name": "iTop (engine, internal component)",
+      "vendor": "Combodo",
+      "line": "3.4",
+      "eol": null,
+      "note": "Built from source in this repository; supported by us. Track Combodo's 3.x LTS notices for security fixes to merge.",
+      "source": "https://www.itophub.io/wiki/page?id=latest:release:start",
+      "gate": false
+    },
+    {
+      "id": "ubuntu",
+      "name": "Ubuntu Server (production EC2 host)",
+      "vendor": "Canonical",
+      "line": "24.04",
+      "eol": "2029-05-31",
+      "note": "Standard support; ESM to 2034.",
+      "source": "https://ubuntu.com/about/release-cycle",
+      "endoflife": "ubuntu",
+      "gate": true
+    },
+    {
+      "id": "kubernetes",
+      "name": "Kubernetes (supported cluster versions)",
+      "vendor": "CNCF",
+      "line": "1.36",
+      "eol": "2027-06-28",
+      "approximate": true,
+      "note": "The oldest minor we support; each minor gets about 14 months of patches. 1.37 is supported to about 2027-10.",
+      "source": "https://kubernetes.io/releases/",
+      "endoflife": "kubernetes",
+      "gate": true
+    },
+    {
+      "id": "fastify",
+      "name": "Fastify (BFF framework)",
+      "vendor": "OpenJS Foundation",
+      "line": "5",
+      "eol": null,
+      "note": "Current major; a major is supported for 6 months after the next one ships.",
+      "source": "https://fastify.dev/docs/latest/Reference/LTS/",
+      "gate": false
+    },
+    {
+      "id": "react",
+      "name": "React (web app)",
+      "vendor": "Meta",
+      "line": "19",
+      "eol": null,
+      "note": "Current major.",
+      "source": "https://react.dev/versions",
+      "gate": false
+    },
+    {
+      "id": "helm",
+      "name": "Helm (CI rendering of the chart; customers' own tool)",
+      "vendor": "CNCF",
+      "line": "3",
+      "eol": "2026-11-11",
+      "note": "Helm 3 security fixes ended 2026-11-11; move CI to Helm 4 (the chart is unchanged).",
+      "source": "https://helm.sh/blog/helm-4-released/",
+      "gate": false
+    },
+    {
+      "id": "trivy",
+      "name": "Trivy (scanner)",
+      "vendor": "Aqua Security",
+      "line": "0.76",
+      "eol": null,
+      "note": "Rolling: only the latest release is supported; upgraded under security/versions.env.",
+      "source": "https://github.com/aquasecurity/trivy/releases",
+      "gate": false
+    },
+    {
+      "id": "cosign",
+      "name": "Cosign (image signing)",
+      "vendor": "Sigstore",
+      "line": "2",
+      "eol": null,
+      "note": "Rolling.",
+      "source": "https://github.com/sigstore/cosign/releases",
+      "gate": false
+    }
+  ]
+}

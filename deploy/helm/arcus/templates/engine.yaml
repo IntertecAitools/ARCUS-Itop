@@ -79,12 +79,24 @@ spec:
         fsGroup: 33
         fsGroupChangePolicy: OnRootMismatch
         seccompProfile: { type: RuntimeDefault }
+        # Apache runs as www-data (33) and still listens on 80 (SEC-06).
+        sysctls:
+          - { name: net.ipv4.ip_unprivileged_port_start, value: "0" }
       initContainers:
         {{- include "arcus.caInit" (dict "root" . "image" .Values.engine.image) | nindent 8 }}
         - name: volume-layout
           image: {{ include "arcus.image" (dict "root" . "image" .Values.engine.image) }}
           imagePullPolicy: {{ .Values.engine.image.pullPolicy }}
-          command: ["sh", "-c", "mkdir -p /engine/conf /engine/data /engine/env-production /engine/log"]
+          # Volumes that ignore fsGroup (NFS, EFS, hostPath) must be writable by
+          # uid/gid 33 already: say so instead of only "Permission denied".
+          command:
+            - sh
+            - -c
+            - >-
+              mkdir -p /engine/conf /engine/data /engine/env-production /engine/log ||
+              { echo "The engine volume is not writable by uid/gid 33 (www-data): $(ls -nd /engine).
+              On NFS, EFS or Azure Files give the volume root to 33:33 (EFS: an access point with
+              PosixUser and root directory owner 33:33). docs/deployment/ha-install-runbook.md" >&2; exit 1; }
           securityContext:
             {{- include "arcus.restrictedContainer" . | nindent 12 }}
             runAsNonRoot: true
@@ -120,12 +132,12 @@ spec:
         - name: engine
           image: {{ include "arcus.image" (dict "root" . "image" .Values.engine.image) }}
           imagePullPolicy: {{ .Values.engine.image.pullPolicy }}
-          # Apache starts as root to bind port 80 and serves as www-data.
+          # Apache runs as www-data from the start (the image's USER): no capabilities.
           securityContext:
-            allowPrivilegeEscalation: false
-            capabilities:
-              drop: ["ALL"]
-              add: ["CHOWN", "SETUID", "SETGID", "NET_BIND_SERVICE", "DAC_OVERRIDE", "KILL"]
+            {{- include "arcus.restrictedContainer" . | nindent 12 }}
+            runAsNonRoot: true
+            runAsUser: 33
+            runAsGroup: 33
           envFrom:
             - configMapRef:
                 name: {{ include "arcus.component" $ctx }}

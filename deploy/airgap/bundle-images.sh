@@ -33,9 +33,10 @@ done
 render() {
   helm template arcus "$chart" \
     --set publicUrl=https://bundle.invalid \
-    --set secrets.serviceAccountPassword=x --set secrets.sessionSecret=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx \
-    --set secrets.sessionDbPassword=x --set secrets.engineDbPassword=x --set secrets.engineAdminPassword=x \
+    --set-string secrets.serviceAccountPassword=Bundle-Only-1x --set secrets.sessionSecret=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx \
+    --set secrets.sessionDbPassword=x --set secrets.engineDbPassword=x --set-string secrets.engineAdminPassword=Bundle-Only-1x \
     --set secrets.databaseRootPassword=x \
+    --set licence.acceptEula=true --set licence.acceptedBy=bundle-images \
     --set global.imageRegistry="$registry" \
     --set web.image.tag="$version" --set bff.image.tag="$version" --set engine.image.tag="$version" \
     "${values[@]}" </dev/null

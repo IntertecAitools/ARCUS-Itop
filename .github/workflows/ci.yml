@@ -35,11 +35,42 @@ jobs:
       - run: npm ci
       - name: Typecheck
         run: npm run typecheck
-      - name: Unit tests
-        run: npm test
+      # PAT-06: the unit tests with coverage; below backend/coverage-thresholds.json fails.
+      - name: Unit tests (coverage gate)
+        run: npm run test:coverage
+      - name: Upload the coverage report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-backend
+          path: backend/coverage/
+          retention-days: 30
       - name: Build
         run: npm run build
 
+  # LIC-06: offline activation (request file out, licence file in) on a machine
+  # with no network at all. Dependencies are installed first, with network;
+  # the tests then run in a container started with --network none, after
+  # proving it cannot resolve or reach anything.
+  licence-offline:
+    name: Offline licence activation, no network (LIC-06)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - run: npm ci
+        working-directory: backend
+      - name: Activation tests with no network
+        run: |
+          docker run --rm --network none -v "$PWD":/src -w /src/backend public.ecr.aws/docker/library/node:24-bookworm-slim sh -c '
+            node -e "require(\"dns\").lookup(\"github.com\", (e) => { if (!e) { console.error(\"network present\"); process.exit(1) } console.log(\"no network: \" + e.code) })" &&
+            node -e "fetch(\"https://1.1.1.1\").then(() => process.exit(1), (e) => console.log(\"no route: \" + (e.cause?.code || e.message)))" &&
+            node --import tsx --test test/licence-activation.test.ts'
   perf-gate:
     # PRF-10: blocks the merge (and so the release built from main) when an
     # API call class's p95 is more than 20 % worse than the stored baseline
@@ -86,8 +117,16 @@ jobs:
       - run: npm ci
       - name: Typecheck
         run: npm run typecheck
-      - name: Unit tests
-        run: npm test
+      # PAT-06: the unit tests with coverage; below the thresholds in vite.config.ts fails.
+      - name: Unit tests (coverage gate)
+        run: npm run test:coverage
+      - name: Upload the coverage report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-frontend
+          path: frontend/coverage/
+          retention-days: 30
       - name: Build
         run: npm run build
 
@@ -148,6 +187,17 @@ jobs:
           fetch-depth: 0
       - name: Scan
         run: bash security/scan-source.sh
+      # PAT-10: the component version register; a gated component past its
+      # vendor's end-of-life (or off the line we track) fails.
+      - name: Component version register
+        if: success() || failure()
+        run: |
+          node --test security/component-register.test.mjs
+          node security/component-register.mjs --check --out security-reports/component-register
+      # SEC-04: the customer SBOM package.
+      - name: SBOM package tool
+        if: success() || failure()
+        run: bash security/package-sbom.test.sh
       - name: Upload the reports
         if: always()
         uses: actions/upload-artifact@v4
@@ -188,6 +238,9 @@ jobs:
       - name: SBOMs of the backend and the frontend
         if: success() || failure()
         run: bash security/sbom-source.sh
+      - name: Customer SBOM package (SEC-04)
+        if: success() || failure()
+        run: bash security/package-sbom.sh "ci-${GITHUB_SHA::8}"
       - name: Upload the reports and SBOMs
         if: always()
         uses: actions/upload-artifact@v4
@@ -259,6 +312,24 @@ jobs:
           docker compose -f docker-compose.prod.yml -f docker-compose.prod.itop-admin.yml --env-file prod.env.example config -q
           docker compose -f docker-compose.prod.yml -f docker-compose.prod.localtest.yml --env-file prod.env.example config -q
           docker compose -f docker-compose.local.yml config -q
+      - name: CodeBuild buildspecs are valid (every command a string)
+        # An unquoted ": " in a command makes YAML read it as a map, and
+        # CodeBuild then fails the whole release with YAML_FILE_ERROR.
+        run: |
+          python3 - <<'PY'
+          import glob, sys, yaml
+          bad = []
+          for f in sorted(glob.glob('deploy/aws/buildspec-*.yml')):
+              spec = yaml.safe_load(open(f))
+              for phase, body in (spec.get('phases') or {}).items():
+                  for key in ('commands', 'finally'):
+                      for i, c in enumerate((body or {}).get(key) or []):
+                          if not isinstance(c, str):
+                              bad.append(f"{f}: phases.{phase}.{key}[{i}] is not a string: {c!r}")
+          for b in bad:
+              print(f"::error::{b}")
+          sys.exit(1 if bad else 0)
+          PY
       - name: Shell scripts (shellcheck, executable)
         run: |
           shellcheck docker/itop-prod/*.sh docker/backup/*.sh docker/mysql-init/*.sh
@@ -268,7 +339,13 @@ jobs:
           shellcheck deploy/aws/server/monitoring/*.sh
           # Operator tools: diagnostic bundle, capacity report, status page file.
           shellcheck ops/diag/*.sh ops/capacity/*.sh ops/status/*.sh
-          shellcheck -S warning deploy/aws/server/*.sh deploy/aws/pipeline/*.sh
+          shellcheck -S warning deploy/aws/server/*.sh deploy/aws/pipeline/*.sh deploy/aws/server/origin-tls/*.sh
+          # PAT-05 smoke test (stubbed curl) and the origin TLS config (DPP-06, dry run).
+          bash deploy/aws/pipeline/test-smoke.sh
+          out=$(mktemp -d)
+          ORIGIN_DOMAIN=origin.ci.example CERT_EMAIL=ci@example.com DRY_RUN=1 OUT_DIR="$out" bash deploy/aws/server/origin-tls/setup-origin-tls.sh
+          grep -q "ssl_protocols       TLSv1.2 TLSv1.3;" "$out/arcus-origin-tls.conf"
+          if ORIGIN_DOMAIN='x;y' CERT_EMAIL=a DRY_RUN=1 OUT_DIR="$out" bash deploy/aws/server/origin-tls/setup-origin-tls.sh; then echo "::error::bad host name accepted"; exit 1; fi
           # The backup and MySQL scripts are bind-mounted and run as they are.
           for f in docker/itop-prod/*.sh docker/backup/*.sh docker/mysql-init/*.sh deploy/aws/server/monitoring/*.sh ops/diag/*.sh ops/capacity/*.sh ops/status/*.sh; do
             test -x "$f" || { echo "::error file=$f::not executable (git update-index --chmod=+x $f)"; exit 1; }
@@ -351,10 +428,19 @@ jobs:
           }
           expect_fail "secrets.serviceAccountPassword is required"
           expect_fail "publicUrl must start with https" -f $CHART/ci/ci-values.yaml --set publicUrl=http://x
+          # The engine's password policy, checked before its setup would crash-loop on it
+          expect_fail "secrets.serviceAccountPassword must be at least 12 characters" -f $CHART/ci/ci-values.yaml --set-string secrets.serviceAccountPassword=ci-placeholder
+          expect_fail "secrets.engineAdminPassword must be at least 12 characters" -f $CHART/ci/ci-values.yaml --set-string secrets.engineAdminPassword=Longenough-but-no-digit
           expect_fail "run every scheduled job twice" -f $CHART/ci/ci-values.yaml --set worker.autoscaling.maxReplicas=2
           expect_fail "needs engine.persistence.accessMode ReadWriteMany" -f $CHART/ci/ci-values.yaml --set engine.replicaCount=2
           expect_fail "database.external.host is required" -f $CHART/ci/ci-values.yaml --set database.bundled=false
+          expect_fail "licence.acceptEula must be true" -f $CHART/ci/ci-values.yaml --set licence.acceptEula=false
+          expect_fail "licence.acceptedBy is required" -f $CHART/ci/ci-values.yaml --set licence.acceptedBy=
+          expect_fail "licence.mode" -f $CHART/ci/ci-values.yaml --set licence.mode=off
+          # values.schema.json refuses unknown keys (a typo fails instead of being ignored)
+          expect_fail "replicas.*not allowed" -f $CHART/ci/ci-values.yaml --set bff.replicas=3
           expect_fail "networkPolicy.egress.allow\[\].cidr is required" -f $CHART/ci/ci-values.yaml --set networkPolicy.egress.restrict=true --set 'networkPolicy.egress.allow[0].ports[0]=443'
+          expect_fail "additional properties 'htps' not allowed" -f $CHART/ci/ci-values.yaml --set outbound.proxy.htps=x
       - name: Proxy, CA bundle and egress lock render (ARC-14, ARC-15)
         run: |
           set -euo pipefail

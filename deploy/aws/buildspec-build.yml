@@ -80,6 +80,10 @@ phases:
 
       # SEC-04: the backend's and the frontend's SBOMs (from their lock files).
       - bash security/sbom-source.sh
+      # SEC-04: the customer SBOM package (arcus-<tag>-sbom.tar.gz), copied with
+      # the reports to s3://<pipeline bucket>/bundles/<APP_TAG>/security/.
+      # docs/delivery/sbom-delivery.md; deploy/aws/scripts/share-sbom.ps1 shares it.
+      - bash security/package-sbom.sh "$APP_TAG" || echo "WARNING - the SBOM package was not made (SEC-04)"
 
       # SEC-05: sign the three images (by digest, with the KMS key) when
       # image signing is on (IMAGE_SIGNING_KEY, set by Terraform's

@@ -91,6 +91,14 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
 # Apache starts as root to bind port 80 and runs its workers as www-data.
 # Accepted (DS-0002 in security/trivyignore.yaml, until 2027-02-23).
 # nosemgrep: dockerfile.security.missing-user-entrypoint.missing-user-entrypoint
+# Non-root (SEC-06): Apache runs as www-data from the start, not as a root
+# master. Its run and lock directories belong to www-data; port 80 still works
+# (Docker lets unprivileged processes bind low ports in a container,
+# Kubernetes gets the same through a sysctl). itop-setup and itop-cron
+# already run as www-data.
+RUN mkdir -p /var/run/apache2 /var/lock/apache2 \
+    && chown -R www-data:www-data /var/run/apache2 /var/lock/apache2 /var/log/apache2
+USER www-data
 ENTRYPOINT ["itop-entrypoint"]
 # nosemgrep: dockerfile.security.missing-user.missing-user
 CMD ["apache2-foreground"]

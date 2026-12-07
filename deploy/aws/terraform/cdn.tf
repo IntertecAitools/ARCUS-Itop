@@ -25,15 +25,20 @@ resource "aws_cloudfront_distribution" "app" {
   comment         = "${var.project} production"
   # Includes the Middle East and India edge locations.
   price_class = "PriceClass_200"
+  # SEC-19: the WAF web ACL (edge-security.tf), when waf_enabled.
+  web_acl_id = var.waf_enabled ? aws_wafv2_web_acl.edge[0].arn : null
+  # DPP-06: the custom domain, when certificate_arn and cdn_aliases are set.
+  aliases = local.custom_cert ? var.cdn_aliases : []
 
   origin {
-    origin_id   = "server"
-    domain_name = aws_instance.server.public_dns
+    origin_id = "server"
+    # DPP-06: with origin_tls_active, HTTPS to the server's own name (its certificate); else HTTP to 8088.
+    domain_name = local.origin_https ? var.origin_tls_domain : aws_instance.server.public_dns
 
     custom_origin_config {
       http_port                = 8088
       https_port               = 443
-      origin_protocol_policy   = "http-only"
+      origin_protocol_policy   = local.origin_https ? "https-only" : "http-only"
       origin_ssl_protocols     = ["TLSv1.2"]
       origin_read_timeout      = 60
       origin_keepalive_timeout = 5
@@ -67,8 +72,21 @@ resource "aws_cloudfront_distribution" "app" {
     }
   }
 
-  viewer_certificate {
-    cloudfront_default_certificate = true
+  # DPP-06: the custom certificate refuses TLS 1.0 and 1.1 (TLSv1.2_2021);
+  # the default *.cloudfront.net certificate cannot set a minimum.
+  dynamic "viewer_certificate" {
+    for_each = local.custom_cert ? [1] : []
+    content {
+      acm_certificate_arn      = var.certificate_arn
+      ssl_support_method       = "sni-only"
+      minimum_protocol_version = "TLSv1.2_2021"
+    }
+  }
+  dynamic "viewer_certificate" {
+    for_each = local.custom_cert ? [] : [1]
+    content {
+      cloudfront_default_certificate = true
+    }
   }
 
   tags = { Name = "${var.project}" }
