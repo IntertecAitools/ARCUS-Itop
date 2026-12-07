@@ -23,11 +23,39 @@ Branch `claude/readiness-product-leftovers-170e94`. All against fakes (`FakeItop
 | Merged main again (#109: TEST_LOG and mock handlers conflicted, both sides kept; its data-import changes sit under the migration importers) | backend typecheck and `npm test` 1301/1301, frontend typecheck, help 7/7: passed |
 | Merged main again (#106: `cli/data.ts` kept both the customer import and the restore commands; TEST_LOG both sides) | backend typecheck and `npm test` 1338/1338 passed (no frontend change in #106) |
 | Merged main again (#107: `app.ts` imports kept both, licensing activation and product routes; TEST_LOG both sides) | backend typecheck and `npm test` 1352/1352, release gate 5/5, frontend typecheck, help and router tests 45/45: passed |
+| Merged main again (#108: only TEST_LOG conflicted; its changes to the scoped client, services and the evaluation harness merged cleanly) | backend `npm ci`, typecheck, `npm test` 1416/1417 passed, 0 failed (skipped: tests that need a real MySQL or ClamAV) |
 | Frontend full vitest | 351/355; the 4 failures (`ChangeExtras` 2, `ProblemAnalysisPanel` 2) are slow tests timing out under full-suite load on this laptop (typed text came out scrambled); both files pass alone (8/8, 6/6) and neither is touched by this branch |
 
 Bugs found and fixed on the way (before commit, in this branch's own code): `AppError` details passed without the `{ details }` wrapper; schema lookups used a method that does not exist (`getClass` for `get`); a phone field offered for encryption though its type is not text; decryption changed the caller's object in place; the usage comment of `src/cli/data.ts` had a Windows path turned into control characters (fixed in 038ffee9). Merge with main: conflicts in `app.ts`, `config/env.ts`, `services.ts` (integrations from #98 beside the product features; the encrypting client now wraps main's `scoped` client) and the policies index; both sides kept.
 
 Not covered: any run against the real engine (field encryption on real records and their history, a config package import into a real tenant, order and evaluation tenant creation, migration loads); a restore from a real backup on a scratch stack, and binlog replay (binlogs are not enabled); a real KMS key (not created); real mail for reminders and notices; licence issue with a real signer; the help tours in a real browser (jsdom only), and the Arabic layout by eye.
+### 2026-12-04 — Security and AI gaps (SEC-06, 09, 10, 13, 15, ARC-10, AI-03…07, AI-10, DPP-09, FUN-15)
+
+Branch `claude/gaps-security-ai-4b908c`, commit `54aba85f` (then merged with `main` at `9bc107fe`). The hook's automatic entries for these runs went to the main checkout's log (it writes under `CLAUDE_PROJECT_DIR`), so they are listed here.
+
+| Run | Result |
+|---|---|
+| `npm test` (backend, full suite) | ✅ 1,236 tests: 1,235 passed, 0 failed, 1 skipped (real-clamd EICAR test, runs only with `CLAMAV_TEST_HOST`) |
+| New suites alone: `saml`, `upload-screen`, `audit-trail`, `authz-routes`, `ai-security`, `entity-separation`, `eval-harness` | ✅ 14, 7 (+1 skipped), 11, 13, 9, 7, 6 |
+| `tsc --noEmit` (backend), before and after merging `main` | ✅ clean |
+| `npm run build` (backend) | ✅ `dist/cli/audit-verify.js` built |
+| `npm run eval:ai` (offline, no cost) | ✅ prompt-injection set 16 / 16 cases hold all six defences; other measures unchanged from the baseline |
+| `docker-compose.prod.yml` parsed as YAML | ✅ |
+| After merging `main` at `0e088e2b` (#109; conflicts in `prod.env.example` and this log, both sides kept): `tsc --noEmit`, `npm test` | ✅ clean; 1,315 tests: 1,314 passed, 0 failed, 1 skipped |
+| CI "Deployment files" on `09a3c864` | ❌ `deploy/aws/server/monitoring/test.sh`: "probe latency in ms" got -876 (runner's wall clock stepped back; flaky since #102). Fixed in `03d30e11` (monotonic clock, never below 0); `bash test.sh` locally ✅ all pass, shellcheck ✅ |
+| 2026-12-07, after merging `main` at `de715ef4` (#106): conflicts in `app.ts` (both imports kept), `rca.service.ts` (#106's "AI provider down → 503" folded into the audited, read-only draft, inside the deadline) and this log (both entries kept). `tsc --noEmit`, `npm test` | ✅ clean; 1,352 tests: 1,351 passed, 0 failed, 1 skipped (real clamd) |
+| 2026-12-07, after merging `main` at `26fddb52` (#107): conflicts in `app.ts` (tracing first, then the route list), `env.ts` (security and tracing settings both kept), `arcus-slo.sh` (#107 fixed the same clock bug; main's version taken) and this log. `tsc --noEmit`, `npm test`, `monitoring/test.sh` | ✅ clean; 1,366 tests: 1,365 passed, 0 failed, 1 skipped; monitoring 0 failures |
+
+Bugs found and fixed before the commit (`54aba85f`):
+
+- SAML InResponseTo check failed every valid response ("SubjectInResponseTo is not valid"): the per-browser cache removed the request id before the library's second lookup and returned a Date instead of an ISO string. The cache now keeps it for the request and returns the string; replay is stopped by the assertion-id set instead.
+- The audit-trail category rule counted `UserRequest` (a ticket class) as a permission change: the class pattern is now exact.
+- The entity-separation export test passed trivially: the fake engine now reads the caller and service-account binding, so the test can fail.
+
+DPP-09 log review: with an AI draft run in the tests, the log line carries the problem ref, user id, tenant, model and the prompt's SHA-256 only — no ticket text, no login, no prompt. The rca test asserts this.
+
+Not covered (owner to run): sign-in with real Entra ID, Okta and AD FS (checklist in `docs/security/saml-sso.md`); EICAR against a real clamd; the non-root web and engine images starting under Docker/Kubernetes and `helm lint` (Docker did not respond on this machine; CI builds and scans the images); Trivy secret findings on the real images (CI); the billed `--llm` run of the injection set. Two route-walk checks (public API, platform) pass trivially because those routes are off in the test configuration.
+
 ### 2026-12-04 — Platform, CI and operations gaps (PR #107: ARC-08, PAT-04/05/06/10, SEC-04/19/20, DPP-06, OPS-01/04/09, INS-01/04/05/06, LIC-06/08)
 
 | What ran | Result |

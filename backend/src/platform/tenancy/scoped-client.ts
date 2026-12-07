@@ -1,5 +1,5 @@
 import { AppError } from "../../core/errors.js";
-import { currentCaller, currentTenant, serviceAccountBound, type TenantScope } from "../../core/request-context.js";
+import { aiReadOnlyBound, currentCaller, currentTenant, serviceAccountBound, type TenantScope } from "../../core/request-context.js";
 import { resultToAppError, type CallOptions, type ItopClient } from "../../itop/client.js";
 import { normalizeObjects } from "../../itop/normalize.js";
 import { assertIdentifier, quoteString } from "../../itop/oql.js";
@@ -22,6 +22,9 @@ export interface WriteEvent {
 }
 
 export type WriteListener = (event: WriteEvent) => void;
+
+/** What AI work may call (AI-04): reads only. */
+const READ_VERBS: ReadonlySet<string> = new Set(["core/get", "core/get_related", "core/check_credentials", "list_operations"]);
 
 const OBSERVED: ReadonlySet<string> = new Set(["core/create", "core/update", "core/apply_stimulus"]);
 
@@ -68,6 +71,10 @@ export class TenantScopedClient {
   }
 
   async callRaw<T extends ItopResult = ItopResult>(verb: ItopVerb, params: Params, options: CallOptions = {}): Promise<T> {
+    // AI-04: work done for an AI feature reads; it never writes (docs/ai/decisions/no-acting-ai.md).
+    if (aiReadOnlyBound() && !READ_VERBS.has(verb)) {
+      throw new AppError("forbidden", "An AI feature tried to change a record. AI only drafts; a person saves.", { details: { verb } });
+    }
     const tenant = currentTenant();
     let result: T;
     if (!tenant) {
@@ -118,6 +125,9 @@ export class TenantScopedClient {
     params: Record<string, string>,
     options: { timeoutMs?: number; signal?: AbortSignal; asService?: boolean } = {},
   ): Promise<Response> {
+    if (aiReadOnlyBound() && script !== "webservices/export-v2.php") {
+      throw new AppError("forbidden", "An AI feature tried to change a record. AI only drafts; a person saves.");
+    }
     const tenant = currentTenant();
     if (!tenant) return this.inner.postScript(script, params, options);
     try {
