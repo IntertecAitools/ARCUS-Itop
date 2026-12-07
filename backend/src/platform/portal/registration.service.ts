@@ -45,7 +45,7 @@ export class RegistrationService {
     private readonly on: boolean,
     now: () => number = Date.now,
   ) {
-    this.byAddress = new RateLimiter(PER_ADDRESS, WINDOW_MS, now);
+    this.byAddress = new RateLimiter(PER_ADDRESS, WINDOW_MS, now, "register-address");
   }
 
   /** Whether the sign-in page offers "Create an account". */
@@ -66,11 +66,11 @@ export class RegistrationService {
     if (!this.enabled) throw new AppError("not_found", "Self-registration is not available on this platform.");
     const email = input.email.trim().toLowerCase();
     if (!input.lastName.trim()) throw badRequest("Enter your last name.");
-    if (!this.byAddress.allow(address)) {
+    if (!(await this.byAddress.allow(address))) {
       throw new AppError("rate_limited", "Too many requests. Try again in a few minutes.");
     }
     const target = await this.targetOf(email);
-    const reset = this.passwordReset.request(email, address);
+    const reset = await this.passwordReset.request(email, address);
     return async () => {
       await this.ensureAccount(target, email, input.firstName.trim(), input.lastName.trim());
       await reset();

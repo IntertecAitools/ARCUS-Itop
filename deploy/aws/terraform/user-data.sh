@@ -17,9 +17,18 @@ apt update
 apt install -y docker-ce docker-ce-cli containerd.io docker-compose-plugin
 
 mkdir -p /etc/docker
+%{ if app_log_group == "" ~}
 cat > /etc/docker/daemon.json <<'JSON'
 { "log-driver": "json-file", "log-opts": { "max-size": "20m", "max-file": "5" } }
 JSON
+%{ else ~}
+# OPS-12 (enable_app_log_shipping): container logs to CloudWatch Logs; docker
+# logs still works (Docker keeps a local copy). non-blocking: a CloudWatch
+# outage never stops a container.
+cat > /etc/docker/daemon.json <<'JSON'
+{ "log-driver": "awslogs", "log-opts": { "awslogs-region": "${region}", "awslogs-group": "${app_log_group}", "tag": "{{.Name}}", "mode": "non-blocking", "max-buffer-size": "4m" } }
+JSON
+%{ endif ~}
 systemctl enable --now docker
 systemctl restart docker
 

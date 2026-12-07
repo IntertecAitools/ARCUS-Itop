@@ -291,7 +291,7 @@ export function registerAuth(app: FastifyInstance, services: Services): void {
       request.body,
       "request body",
     );
-    const work = passwordReset.request(body.identifier, request.ip);
+    const work = await passwordReset.request(body.identifier, request.ip);
     setImmediate(() => {
       work().catch((error: unknown) =>
         request.log.error({ err: error }, "Could not send a password reset email"),

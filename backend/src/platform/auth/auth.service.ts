@@ -49,7 +49,7 @@ export function publicUser(caller: Caller): PublicUser {
 /**
  * Failed sign-ins allowed per window: per client address (one source trying
  * many logins) and per login (many sources trying one). A successful sign-in
- * clears its login's count. Per BFF instance, like every RateLimiter.
+ * clears its login's count. Shared by every BFF instance when the BFF has a database (ARC-02).
  */
 export const SIGN_IN_LIMITS = { perAddress: 10, perLogin: 5, windowMs: 15 * 60_000 } as const;
 
@@ -81,9 +81,9 @@ export class AuthService {
     now: () => number = Date.now,
     private readonly options: AuthOptions = {},
   ) {
-    this.failuresByAddress = new RateLimiter(SIGN_IN_LIMITS.perAddress, SIGN_IN_LIMITS.windowMs, now);
-    this.failuresByLogin = new RateLimiter(SIGN_IN_LIMITS.perLogin, SIGN_IN_LIMITS.windowMs, now);
-    this.codeFailuresByLogin = new RateLimiter(MFA_CODE_LIMIT, SIGN_IN_LIMITS.windowMs, now);
+    this.failuresByAddress = new RateLimiter(SIGN_IN_LIMITS.perAddress, SIGN_IN_LIMITS.windowMs, now, "signin-address");
+    this.failuresByLogin = new RateLimiter(SIGN_IN_LIMITS.perLogin, SIGN_IN_LIMITS.windowMs, now, "signin-login");
+    this.codeFailuresByLogin = new RateLimiter(MFA_CODE_LIMIT, SIGN_IN_LIMITS.windowMs, now, "mfa-code");
   }
 
   /** `address` is the client's, as the request saw it (TRUST_PROXY decides how). */
@@ -94,15 +94,15 @@ export class AuthService {
     // Checked before the password, so a blocked guess never reaches iTop. The
     // same answer whether or not the login exists.
     const loginKey = trimmed.toLowerCase();
-    this.assertNotThrottled(loginKey, address);
+    await this.assertNotThrottled(loginKey, address);
 
     if (!(await this.client.verifyCredentials(trimmed, password))) {
-      this.failuresByAddress.record(address);
-      this.failuresByLogin.record(loginKey);
+      await this.failuresByAddress.record(address);
+      await this.failuresByLogin.record(loginKey);
       // One message for both cases, so the form does not reveal which logins exist.
       throw new AppError("unauthorized", "Wrong login or password.");
     }
-    this.failuresByLogin.clear(loginKey);
+    await this.failuresByLogin.clear(loginKey);
 
     const caller = await this.loadCaller(trimmed);
     const breakGlass = this.isBreakGlass(caller.login);
@@ -212,21 +212,21 @@ export class AuthService {
    * A wrong authenticator or recovery code: counted per address like a wrong
    * password, and per login on a count of its own that no password clears.
    */
-  recordWrongCode(login: string, address: string): void {
-    this.failuresByAddress.record(address);
-    this.codeFailuresByLogin.record(login.toLowerCase());
+  async recordWrongCode(login: string, address: string): Promise<void> {
+    await this.failuresByAddress.record(address);
+    await this.codeFailuresByLogin.record(login.toLowerCase());
   }
 
   /** Throws rate_limited while a login cannot try another authenticator code. */
-  assertCodeNotThrottled(login: string, address: string): void {
-    this.assertNotThrottled(login.toLowerCase(), address, this.codeFailuresByLogin.retryAfterMs(login.toLowerCase()));
+  async assertCodeNotThrottled(login: string, address: string): Promise<void> {
+    await this.assertNotThrottled(login.toLowerCase(), address, await this.codeFailuresByLogin.retryAfterMs(login.toLowerCase()));
   }
 
-  private assertNotThrottled(loginKey: string, address?: string, extraWaitMs = 0): void {
+  private async assertNotThrottled(loginKey: string, address?: string, extraWaitMs = 0): Promise<void> {
     const waitMs = Math.max(
       extraWaitMs,
-      address === undefined ? 0 : this.failuresByAddress.retryAfterMs(address),
-      this.failuresByLogin.retryAfterMs(loginKey),
+      address === undefined ? 0 : await this.failuresByAddress.retryAfterMs(address),
+      await this.failuresByLogin.retryAfterMs(loginKey),
     );
     if (waitMs > 0) {
       const minutes = Math.max(1, Math.ceil(waitMs / 60_000));
@@ -354,9 +354,9 @@ export class AuthService {
     // A wrong current password counts against the login like a failed
     // sign-in, so a borrowed session cannot be used to guess it.
     const loginKey = caller.login.toLowerCase();
-    this.assertNotThrottled(loginKey);
+    await this.assertNotThrottled(loginKey);
     if (!(await this.client.verifyCredentials(caller.login, current))) {
-      this.failuresByLogin.record(loginKey);
+      await this.failuresByLogin.record(loginKey);
       throw badRequest("Your current password is not correct.");
     }
     if (next.length < 8) throw badRequest("Choose a password of at least 8 characters.");

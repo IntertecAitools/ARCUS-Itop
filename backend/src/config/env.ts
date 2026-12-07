@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { DEFAULT_ITOP_TIMEZONE } from "../shared/itop-time.js";
 import type { TenancyConfig } from "../platform/tenancy/resolve.js";
 import { DEFAULT_AI_BUDGET, type AiBudgetConfig } from "../platform/ai-budget/ai-budget.js";
+import { parseTenantLimits, type TenantLimitsConfig } from "../platform/tenancy/tenant-limits.js";
 import { retentionPolicyFromEnv, type RetentionPolicy } from "../platform/data-rights/retention.js";
 import { productConfigFromEnv, type ProductConfig } from "./product-env.js";
 import { siemConfigFromEnv, type SiemConfig } from "../platform/siem/siem.config.js";
@@ -179,6 +180,18 @@ export interface Config {
   rca?: RcaConfig;
   /** Token budgets and cost alerts for the AI features (platform/ai-budget). Defaults apply when absent. */
   aiBudget?: AiBudgetConfig;
+  /** Per-tenant request budget and storage quota (platform/tenancy/tenant-limits.ts). No limits when absent. */
+  tenantLimits?: TenantLimitsConfig;
+  /**
+   * Where rate limits count (core/rate-limiter.ts): "shared" (the BFF
+   * database, the same counts on every instance; the default with
+   * SESSION_STORE=mysql) or "memory" (per instance). RATE_LIMIT_STORE.
+   */
+  rateLimitStore?: "shared" | "memory";
+  /** Where self-service export archives are written (DATA_EXPORT_DIR); shared storage with several instances. */
+  dataExportDir?: string;
+  /** MAIL_OUTBOX=off sends email directly, without the retry queue. On when absent. */
+  mailOutbox?: boolean;
   /** Retention per record type (RETENTION_*); defaults when absent. docs/operations/data-retention.md */
   retention?: RetentionPolicy;
   /** The licence module (platform/licensing). Absent: LICENSING=off, not loaded. */
@@ -523,6 +536,16 @@ export function aiBudgetConfig(): AiBudgetConfig {
     priceInputPerMTok: price("AI_PRICE_INPUT_PER_MTOK", DEFAULT_AI_BUDGET.priceInputPerMTok),
     priceOutputPerMTok: price("AI_PRICE_OUTPUT_PER_MTOK", DEFAULT_AI_BUDGET.priceOutputPerMTok),
   };
+}
+
+function rateLimitStore(sessionStore: SessionStoreConfig): "shared" | "memory" {
+  const fallback = sessionStore.kind === "mysql" ? "shared" : "memory";
+  const value = optional("RATE_LIMIT_STORE", fallback).toLowerCase();
+  if (value !== "shared" && value !== "memory") throw new Error(`RATE_LIMIT_STORE must be "shared" or "memory", not "${value}".`);
+  if (value === "shared" && sessionStore.kind !== "mysql") {
+    throw new Error("RATE_LIMIT_STORE=shared keeps counts in the BFF database: set SESSION_STORE=mysql.");
+  }
+  return value;
 }
 
 function onOff(name: string): boolean {
@@ -1129,6 +1152,14 @@ export function loadConfig(envFile = resolve(PACKAGE_ROOT, ".env")): Config {
     reportSchedules: reportSchedulesConfig(),
     rca: rcaConfig(),
     aiBudget: aiBudgetConfig(),
+    tenantLimits: {
+      requestsPerMinute: integer("TENANT_RATE_LIMIT_PER_MINUTE", 0, 0, 1_000_000),
+      storageMb: integer("TENANT_STORAGE_QUOTA_MB", 0, 0, 100_000_000),
+      overrides: parseTenantLimits(optional("TENANT_LIMITS", "")),
+    },
+    rateLimitStore: rateLimitStore(sessionStore),
+    mailOutbox: optional("MAIL_OUTBOX", "on").toLowerCase() !== "off",
+    dataExportDir: resolve(PACKAGE_ROOT, optional("DATA_EXPORT_DIR", "./data-exports")),
     retention: retentionPolicyFromEnv(),
     ...(licensingConfig() ? { licensing: licensingConfig()! } : {}),
     product: productConfigFromEnv(),

@@ -8,6 +8,7 @@
  *   npm run data -- export --tenant acme --out D:\exports\acme [--no-attachments]
  *   npm run data -- export --org 12 --org 13 --out ...   without tenancy
  *   npm run data -- export --all --out ...        a single-company installation, everything
+ *   npm run data -- import --from /exports/acme [--dry-run]   load an export into this install (checksums first)
  *   npm run data -- delete-plan --tenant acme     counts what a deletion would remove
  *   npm run data -- delete --tenant acme --confirm acme --by "Name" --contract-end 2027-01-31 \
  *        [--manifest D:\exports\acme\manifest.json] --certificate-out D:\exports\acme-deletion
@@ -36,6 +37,7 @@ import { scopeOf } from "../platform/tenancy/resolve.js";
 import { certificateMarkdown } from "../platform/data-rights/contract-end.js";
 import { DirectorySink, manifestDigest, type ExportManifest } from "../platform/data-rights/customer-export.js";
 import { applyRestore, liveSnapshot, planRestore, readSnapshot, type RestoreMode } from "../platform/data-rights/tenant-restore.js";
+import { DirectorySource } from "../platform/data-rights/customer-import.js";
 
 const [command, ...args] = process.argv.slice(2);
 
@@ -103,6 +105,17 @@ async function main(): Promise<void> {
       );
       console.log(`Export of ${t.name}: ${manifest.files.length} files in ${out}`);
       console.log(`Manifest SHA-256: ${manifestDigest(manifest)}`);
+      return;
+    }
+    case "import": {
+      const from = flag("from") ?? fail("--from <export folder> is required.");
+      const report = await services.customerImport.run(new DirectorySource(from), {
+        dryRun: has("dry-run"),
+        progress: (line) => console.log(line),
+      });
+      console.table(report.created);
+      if (Object.keys(report.skipped).length) console.table(report.skipped);
+      console.log(`${report.dryRun ? "Dry run (nothing written)" : "Imported"}: ${report.attachments} attachments, ${report.unresolvedLinks} links to records not in the export.`);
       return;
     }
     case "delete-plan": {
@@ -190,7 +203,7 @@ async function main(): Promise<void> {
       return;
     }
     default:
-      fail("Commands: retention [--apply] | export | delete-plan | delete | restore-plan | restore | restore-copy. See the top of src/cli/data.ts.");
+      fail("Commands: retention [--apply] | export | import | delete-plan | delete | restore-plan | restore | restore-copy. See the top of src/cli/data.ts.");
   }
 }
 

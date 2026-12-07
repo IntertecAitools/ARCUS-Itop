@@ -34,6 +34,8 @@ export interface IntakeOutcome {
   incidentId?: string;
   /** Why it was skipped or failed. */
   reason?: string;
+  /** Another BFF instance holds this message right now: left alone, neither counted nor marked. */
+  deferred?: boolean;
 }
 
 export interface IntakeRun {
