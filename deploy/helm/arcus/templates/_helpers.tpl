@@ -212,3 +212,107 @@ replicas: {{ .c.replicaCount }}
       {{- include "arcus.selectorLabels" (dict "root" $root "name" .) | nindent 6 }}
 {{- end }}
 {{- end }}
+
+{{/* Outbound proxy and customer CA (ARC-15) ------------------------------------- */}}
+{{- define "arcus.proxyOn" -}}
+{{- if or .Values.outbound.proxy.http .Values.outbound.proxy.https -}}true{{- end -}}
+{{- end -}}
+
+{{- define "arcus.caOn" -}}
+{{- if or .Values.outbound.caBundle.pem .Values.outbound.caBundle.existingConfigMap -}}true{{- end -}}
+{{- end -}}
+
+{{- define "arcus.caConfigMapName" -}}
+{{- default (include "arcus.component" (dict "root" . "name" "ca-bundle")) .Values.outbound.caBundle.existingConfigMap -}}
+{{- end -}}
+
+{{/* Names that must never go through the proxy: the release's own services and the database. */}}
+{{- define "arcus.noProxy" -}}
+{{- $names := list "localhost" "127.0.0.1" "::1" ".svc" ".cluster.local" -}}
+{{- range $c := list "web" "bff" "engine" "database" -}}
+{{- $names = append $names (include "arcus.component" (dict "root" $ "name" $c)) -}}
+{{- end -}}
+{{- $names = append $names (include "arcus.dbHost" .) -}}
+{{- with .Values.outbound.proxy.noProxy -}}{{- $names = append $names . -}}{{- end -}}
+{{- join "," (uniq $names) -}}
+{{- end -}}
+
+{{/*
+  Proxy and CA environment: (dict "root" $ "runtime" "node"|"php").
+  node: Node 24 honours HTTP(S)_PROXY / NO_PROXY for fetch and the http/https
+  modules only with NODE_USE_ENV_PROXY=1; NODE_EXTRA_CA_CERTS adds the
+  customer's CAs to its built-in list. php: curl and OpenSSL read the lower-case
+  variables and SSL_CERT_FILE / CURL_CA_BUNDLE (a bundle built at start from the
+  image's CAs plus the customer's, see "arcus.caInit").
+*/}}
+{{- define "arcus.outboundEnv" -}}
+{{- $root := .root -}}
+{{- $o := $root.Values.outbound -}}
+{{- if include "arcus.proxyOn" $root }}
+{{- $np := include "arcus.noProxy" $root }}
+{{- with $o.proxy.http }}
+- { name: HTTP_PROXY, value: {{ . | quote }} }
+- { name: http_proxy, value: {{ . | quote }} }
+{{- end }}
+{{- with (default $o.proxy.http $o.proxy.https) }}
+- { name: HTTPS_PROXY, value: {{ . | quote }} }
+- { name: https_proxy, value: {{ . | quote }} }
+{{- end }}
+- { name: NO_PROXY, value: {{ $np | quote }} }
+- { name: no_proxy, value: {{ $np | quote }} }
+{{- if eq .runtime "node" }}
+- { name: NODE_USE_ENV_PROXY, value: "1" }
+{{- end }}
+{{- end }}
+{{- if include "arcus.caOn" $root }}
+{{- if eq .runtime "node" }}
+- { name: NODE_EXTRA_CA_CERTS, value: "/etc/arcus/customer-ca/{{ $o.caBundle.key }}" }
+{{- else }}
+- { name: SSL_CERT_FILE, value: /etc/arcus/ca/ca-bundle.crt }
+- { name: CURL_CA_BUNDLE, value: /etc/arcus/ca/ca-bundle.crt }
+{{- end }}
+{{- end }}
+{{- end -}}
+
+{{/* The customer's CA ConfigMap as a volume (and, for php, the built bundle). */}}
+{{- define "arcus.caVolumes" -}}
+{{- if include "arcus.caOn" .root }}
+- name: customer-ca
+  configMap:
+    name: {{ include "arcus.caConfigMapName" .root }}
+{{- if eq .runtime "php" }}
+- name: ca-bundle
+  emptyDir: { sizeLimit: 8Mi }
+{{- end }}
+{{- end }}
+{{- end -}}
+
+{{- define "arcus.caMounts" -}}
+{{- if include "arcus.caOn" .root }}
+{{- if eq .runtime "node" }}
+- { name: customer-ca, mountPath: /etc/arcus/customer-ca, readOnly: true }
+{{- else }}
+- { name: ca-bundle, mountPath: /etc/arcus/ca, readOnly: true }
+{{- end }}
+{{- end }}
+{{- end -}}
+
+{{/* php: joins the image's CA list and the customer's into one file before the other containers start. (dict "root" $ "image" <image>) */}}
+{{- define "arcus.caInit" -}}
+{{- if include "arcus.caOn" .root }}
+- name: ca-bundle
+  image: {{ include "arcus.image" (dict "root" .root "image" .image) }}
+  command: ["sh", "-c", "cat /etc/ssl/certs/ca-certificates.crt /customer-ca/* > /ca/ca-bundle.crt && grep -c 'BEGIN CERTIFICATE' /ca/ca-bundle.crt"]
+  securityContext:
+    {{- include "arcus.restrictedContainer" . | nindent 4 }}
+    runAsNonRoot: true
+    runAsUser: 33
+    runAsGroup: 33
+  resources:
+    requests: { cpu: 10m, memory: 16Mi }
+    limits: { cpu: 100m, memory: 64Mi }
+  volumeMounts:
+    - { name: customer-ca, mountPath: /customer-ca, readOnly: true }
+    - { name: ca-bundle, mountPath: /ca }
+{{- end }}
+{{- end -}}

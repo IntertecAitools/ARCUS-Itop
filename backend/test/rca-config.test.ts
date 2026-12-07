@@ -14,6 +14,7 @@ const KEYS = [
   "AWS_ACCESS_KEY_ID",
   "AWS_PROFILE",
   "BEDROCK_MODEL_ID",
+  "RCA_AI_BASE_URL",
 ];
 const saved = Object.fromEntries(KEYS.map((k) => [k, process.env[k]]));
 
@@ -35,6 +36,22 @@ describe("rcaConfig — AI provider", () => {
     const ai = rcaConfig().ai;
     assert.equal(ai?.provider, "anthropic");
     assert.equal(ai?.model, "claude-opus-5-5");
+  });
+
+  it("sends to an in-network gateway with RCA_AI_BASE_URL (air-gapped sites)", () => {
+    setEnv({ ANTHROPIC_API_KEY: "gateway-key", RCA_AI_BASE_URL: "http://ai-gateway.ai.svc:4000" });
+    assert.equal(rcaConfig().ai?.baseUrl, "http://ai-gateway.ai.svc:4000");
+    setEnv({ ANTHROPIC_API_KEY: "k" });
+    assert.equal(rcaConfig().ai?.baseUrl, undefined);
+  });
+
+  it("refuses a bad RCA_AI_BASE_URL, and one with Bedrock", () => {
+    setEnv({ ANTHROPIC_API_KEY: "k", RCA_AI_BASE_URL: "ftp://x" });
+    assert.throws(() => rcaConfig(), /http\(s\) address/);
+    setEnv({ ANTHROPIC_API_KEY: "k", RCA_AI_BASE_URL: "not a url" });
+    assert.throws(() => rcaConfig(), /http\(s\) address/);
+    setEnv({ RCA_AI_PROVIDER: "bedrock", AWS_REGION: "us-east-1", AWS_PROFILE: "p", RCA_AI_BASE_URL: "https://x" });
+    assert.throws(() => rcaConfig(), /anthropic only/);
   });
 
   it("is off without credentials for the chosen provider", () => {

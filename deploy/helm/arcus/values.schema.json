@@ -329,6 +329,10 @@
         },
         "extraEnv": {
           "type": "array"
+        },
+        "preStopSleepSeconds": {
+          "type": "integer",
+          "minimum": 0
         }
       }
     },
@@ -520,6 +524,10 @@
         },
         "extraEnv": {
           "type": "array"
+        },
+        "preStopSleepSeconds": {
+          "type": "integer",
+          "minimum": 0
         }
       }
     },
@@ -672,6 +680,10 @@
         },
         "extraEnv": {
           "type": "array"
+        },
+        "preStopSleepSeconds": {
+          "type": "integer",
+          "minimum": 0
         }
       }
     },
@@ -1375,6 +1387,82 @@
       "properties": {
         "enabled": {
           "type": "boolean"
+        },
+        "egress": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "restrict": {
+              "type": "boolean"
+            },
+            "dnsSelector": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "allow": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "cidr": {
+                    "type": "string"
+                  },
+                  "ports": {
+                    "type": "array",
+                    "items": {
+                      "type": [
+                        "integer",
+                        "string"
+                      ]
+                    }
+                  },
+                  "description": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "outbound": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "ARC-15: outbound proxy and customer CA bundle",
+      "properties": {
+        "proxy": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "http": {
+              "type": "string"
+            },
+            "https": {
+              "type": "string"
+            },
+            "noProxy": {
+              "type": "string"
+            }
+          }
+        },
+        "caBundle": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "existingConfigMap": {
+              "type": "string"
+            },
+            "key": {
+              "type": "string"
+            },
+            "pem": {
+              "type": "string"
+            }
+          }
         }
       }
     }

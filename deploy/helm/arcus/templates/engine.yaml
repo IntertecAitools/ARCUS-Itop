@@ -6,6 +6,7 @@
 - { name: engine-data, mountPath: /var/www/html/data, subPath: data }
 - { name: engine-data, mountPath: /var/www/html/env-production, subPath: env-production }
 - { name: engine-data, mountPath: /var/www/html/log, subPath: log }
+{{- include "arcus.caMounts" (dict "root" . "runtime" "php") }}
 {{- end }}
 {{- define "arcus.engineEnv" }}
 {{- include "arcus.secretEnv" (dict "root" .root "env" "ITOP_SERVICE_PASSWORD" "key" "service-account-password") }}
@@ -13,6 +14,7 @@
 {{ include "arcus.secretEnv" (dict "root" .root "env" "ITOP_DB_PASSWORD" "key" "engine-db-password") }}
 {{ include "arcus.secretEnv" (dict "root" .root "env" "ITOP_ADMIN_PASSWORD" "key" "engine-admin-password") }}
 {{ include "arcus.secretEnv" (dict "root" .root "env" "ITOP_SMTP_PASSWORD" "key" "engine-smtp-password" "optional" true) }}
+{{- include "arcus.outboundEnv" (dict "root" .root "runtime" "php") }}
 {{- with .root.Values.engine.extraEnv }}
 {{ toYaml . }}
 {{- end }}
@@ -81,6 +83,7 @@ spec:
         sysctls:
           - { name: net.ipv4.ip_unprivileged_port_start, value: "0" }
       initContainers:
+        {{- include "arcus.caInit" (dict "root" . "image" .Values.engine.image) | nindent 8 }}
         - name: volume-layout
           image: {{ include "arcus.image" (dict "root" . "image" .Values.engine.image) }}
           imagePullPolicy: {{ .Values.engine.image.pullPolicy }}
@@ -186,6 +189,7 @@ spec:
         - name: scripts
           configMap:
             name: {{ include "arcus.component" (dict "root" . "name" "scripts") }}
+        {{- include "arcus.caVolumes" (dict "root" . "runtime" "php") | nindent 8 }}
 ---
 apiVersion: v1
 kind: Service

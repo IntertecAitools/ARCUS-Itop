@@ -1,0 +1,72 @@
+# MySQL InnoDB Cluster for Arcus (HA-02): 3 MySQL 8.4 servers in Group Replication
+# (single primary) spread over 3 zones, 2 MySQL Routers in front. The operator
+# promotes a secondary automatically when the primary fails; Arcus connects to the
+# router Service, which follows the primary.
+#
+#   helm repo add mysql-operator https://mysql.github.io/mysql-operator/
+#   helm install mysql-operator mysql-operator/mysql-operator -n mysql-operator --create-namespace
+#   kubectl create ns arcus-db
+#   kubectl -n arcus-db create secret generic arcus-db-root --from-literal=rootUser=root \
+#     --from-literal=rootHost=% --from-literal=rootPassword='<strong password>'
+#   helm install arcus-db mysql-operator/mysql-innodbcluster -n arcus-db -f mysql-innodbcluster-values.yaml
+#
+# Then in Arcus's values: database.bundled=false, database.external.host=arcus-db.arcus-db.svc,
+# port 3306 (the router's read-write port), and run the CREATE statements from
+# docs/deployment/kubernetes.md "External database" through the router.
+#
+# Before moving an existing install here, run the primary-key check in
+# docs/deployment/ha-architecture.md: Group Replication refuses writes to tables
+# without a primary key.
+#
+# Air-gapped: mirror container-registry.oracle.com/mysql/community-operator,
+# community-server and community-router (bundle-images.sh images-extra.txt) and set
+# image.registry below.
+credentials:
+  root:
+    # From the Secret above, not here.
+    user: root
+    host: "%"
+serverInstances: 3
+routerInstances: 2
+# serverVersion: 8.4.x  (a version your operator release supports; default: the operator's own)
+baseServerId: 1000
+tls:
+  useSelfSigned: true
+datadirVolumeClaimTemplate:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 50Gi
+serverConfig:
+  mycnf: |
+    [mysqld]
+    max_allowed_packet = 64M
+    innodb_buffer_pool_size = 2G
+    max_connections = 300
+    # After a failover, reads on the new primary wait until it has applied every
+    # transaction the old one committed: no stale reads.
+    group_replication_consistency = BEFORE_ON_PRIMARY_FAILOVER
+    # A primary that loses its majority stops taking writes instead of diverging.
+    group_replication_unreachable_majority_timeout = 30
+    group_replication_exit_state_action = OFFLINE_MODE
+    sql_require_primary_key = ON
+podSpec:
+  topologySpreadConstraints:
+    - maxSkew: 1
+      topologyKey: topology.kubernetes.io/zone
+      whenUnsatisfiable: DoNotSchedule
+      labelSelector:
+        matchLabels: { component: mysqld }
+  containers:
+    - name: mysql
+      resources:
+        requests: { cpu: "1", memory: 4Gi }
+        limits: { cpu: "4", memory: 6Gi }
+router:
+  podSpec:
+    topologySpreadConstraints:
+      - maxSkew: 1
+        topologyKey: topology.kubernetes.io/zone
+        whenUnsatisfiable: ScheduleAnyway
+        labelSelector:
+          matchLabels: { component: mysqlrouter }
