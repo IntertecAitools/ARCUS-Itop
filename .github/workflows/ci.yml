@@ -440,7 +440,7 @@ jobs:
           # values.schema.json refuses unknown keys (a typo fails instead of being ignored)
           expect_fail "replicas.*not allowed" -f $CHART/ci/ci-values.yaml --set bff.replicas=3
           expect_fail "networkPolicy.egress.allow\[\].cidr is required" -f $CHART/ci/ci-values.yaml --set networkPolicy.egress.restrict=true --set 'networkPolicy.egress.allow[0].ports[0]=443'
-          expect_fail "additional properties 'htps' not allowed" -f $CHART/ci/ci-values.yaml --set outbound.proxy.htps=x
+          expect_fail "htps.*not allowed" -f $CHART/ci/ci-values.yaml --set outbound.proxy.htps=x
       - name: Proxy, CA bundle and egress lock render (ARC-14, ARC-15)
         run: |
           set -euo pipefail
