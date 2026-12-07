@@ -18,6 +18,11 @@ export { SESSION_COOKIE };
 const PUBLIC_PATHS = new Set([
   "/health",
   "/health/upstream",
+  "/health/slo",
+  "/api/status",
+  "/health/lanes",
+  // Monitoring tools: the route checks EVENTS_TOKEN itself.
+  "/api/events/ingest",
   "/api/auth/login",
   "/api/auth/me",
   "/api/auth/logout",
@@ -286,7 +291,7 @@ export function registerAuth(app: FastifyInstance, services: Services): void {
       request.body,
       "request body",
     );
-    const work = passwordReset.request(body.identifier, request.ip);
+    const work = await passwordReset.request(body.identifier, request.ip);
     setImmediate(() => {
       work().catch((error: unknown) =>
         request.log.error({ err: error }, "Could not send a password reset email"),

@@ -71,8 +71,10 @@ grep -q '^FAIL  ingress-class' <<< "$out"; check "bad: no ingress class" $?
 grep -q '^WARN  namespace' <<< "$out"; check "bad: missing namespace is a warning" $?
 
 out=$(KUBECTL="$WORK/missing-kubectl" bash "$HERE/arcus-preflight.sh" 2>&1); rc=$?
-grep -q '^FAIL  kubectl .*not found' <<< "$out" && [ "$rc" -eq 1 ]; check "no kubectl: fails cleanly" $?
+ok=1; grep -q '^FAIL  kubectl .*not found' <<< "$out" && [ "$rc" -eq 1 ] && ok=0
+check "no kubectl: fails cleanly" "$ok"
 
-bash "$HERE/arcus-preflight.sh" --profile huge >/dev/null 2>&1; [ $? -eq 2 ]; check "bad usage: exit 2" $?
+bash "$HERE/arcus-preflight.sh" --profile huge >/dev/null 2>&1; rc=$?
+check "bad usage: exit 2" "$(( rc == 2 ? 0 : 1 ))"
 
 exit "$fail"

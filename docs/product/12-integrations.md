@@ -5,8 +5,8 @@
 ## At a glance
 
 - **iTop is the engine underneath.** Arcus ITSM stores and processes every record in iTop through iTop's own web services. Users never see iTop.
-- **Email works both ways today.** Mail sent to the support mailbox becomes a ticket, and replies land on the right ticket (Microsoft 365 over IMAP with secure app-only sign-in). The product sends password-reset, team and stakeholder emails over SMTP, and iTop sends its notification emails.
-- **Microsoft Graph is next.** Intertec IT requires mail to move to Microsoft Graph (read and send permissions). This is 🗺 Planned and not built yet.
+- **Email works both ways today.** Mail sent to the support mailbox becomes a ticket, and replies land on the right ticket (Microsoft 365 over Microsoft Graph or IMAP, both with secure app-only sign-in). The product sends password-reset, team and stakeholder emails over Microsoft Graph or SMTP, and iTop sends its notification emails.
+- **Microsoft Graph mail is built** (Mail.ReadWrite, Mail.Send, OAuth 2.0 client credentials) and tested against a mocked Graph; the first run on a real Microsoft 365 tenant is still open.
 - **Single sign-on with Microsoft Entra ID** (or any OpenID Connect provider), with multi-factor authentication either from the identity provider or from an authenticator app.
 - **AI help on problems.** "Draft with AI" sends a redacted summary of a problem's evidence to Claude, through the Anthropic API or Amazon Bedrock, and returns a draft that a person reviews. It is optional and can be turned off per customer.
 - **Data in and out.** CSV and Excel imports with a preview, recurring feeds through iTop's Data Synchro, and CSV, Excel and PDF exports. Automatic discovery from cloud or on-premise sources and scheduled imports are ❌ Not built.
@@ -58,7 +58,7 @@ flowchart LR
 | Microsoft 365 inbound mail | Email to ticket | Mailbox → BFF (polled) | IMAP over TLS; OAuth 2.0 client credentials (XOAUTH2) or password | ✅ Built |
 | SMTP from the BFF | Resets, registration, team, stakeholder, auto-close and acknowledgement mails | BFF → SMTP | SMTP with STARTTLS or TLS, required | ✅ Built |
 | SMTP from iTop | Notification rules, approvals | iTop → SMTP | SMTP (iTop's own transport) | ✅ Built |
-| Microsoft Graph mail | Replace IMAP/SMTP with Graph (Mail.ReadWrite, Mail.Send) | both | HTTPS, OAuth 2.0 | 🗺 Planned |
+| Microsoft Graph mail | Instead of IMAP/SMTP: inbound (`MAIL_INTAKE_SOURCE=graph`, Mail.ReadWrite) and outbound (`MAIL_OUTBOUND=graph`, Mail.Send) | both | HTTPS, OAuth 2.0 client credentials | ✅ Built (mocked Graph; real tenant open) |
 | OpenID Connect SSO | Staff and end-user sign-in | Browser ↔ IdP ↔ BFF | OIDC Authorization Code + PKCE | ✅ Built |
 | Authenticator-app MFA | Second factor | inside the BFF | TOTP (RFC 6238) | ✅ Built |
 | LDAP accounts | Directory passwords | iTop → LDAP | iTop's `authent-ldap` module | 🟡 Partly built |
@@ -158,7 +158,8 @@ sequenceDiagram
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `MAIL_INTAKE_SOURCE` | off | `imap` (real mailbox) or `mailpit` (local test mailbox only) |
+| `MAIL_INTAKE_SOURCE` | off | `imap` or `graph` (real mailbox) or `mailpit` (local test mailbox only) |
+| `MAIL_GRAPH_TENANT_ID`, `_CLIENT_ID`, `_CLIENT_SECRET`, `_MAILBOX` | —, —, —, the address | Microsoft Graph app-only OAuth (`Mail.ReadWrite`, limited to the mailbox by an application access policy). The client secret is a secret: SSM / Key Vault |
 | `MAIL_INTAKE_ADDRESS` | — | The support address; mail from it is never turned into a ticket |
 | `MAIL_INTAKE_IMAP_HOST`, `_PORT`, `_SECURE` | `outlook.office365.com`, `993`, TLS on 993 | IMAP server |
 | `MAIL_INTAKE_IMAP_USER` | the address | Mailbox login |
@@ -171,11 +172,11 @@ sequenceDiagram
 | `MAIL_INTAKE_ORG_ID` | default organisation | Organisation for unknown senders (with tenancy: the tenant that claims the sender's domain first) |
 | `MAIL_INTAKE_ACK` | `on` | Reply with the ticket reference so replies thread back |
 
-**Failure behaviour.** If the mailbox or token cannot be reached, the run is logged and retried at the next interval; nothing is lost because unread mail stays unread. A message that fails to file stays unread and is retried; after 3 failed attempts it is set aside (marked processed) and reported in the run's outcomes. The body is cut at 9,000 characters; quoted replies are stripped. Attachments in emails are not imported. Administrators see the last run and totals at `GET /api/admin/mail-intake` and can start a run with `POST /api/admin/mail-intake/run`. There is one mailbox per installation. Details: [backend/README.md, "Email to ticket"](../../backend/README.md#email-to-ticket) and "What IT must give us for the Microsoft 365 mailbox".
+**Failure behaviour.** If the mailbox or token cannot be reached, the run is logged and retried at the next interval; nothing is lost because unread mail stays unread. A message that fails to file stays unread and is retried; after 3 failed attempts it is set aside (marked processed) and reported in the run's outcomes. Every Message-ID handled is kept in the platform database (90 days), so a restart, a second server or a mailbox that delivers a message twice never files it twice; if the service stops while filing a message, the next run first checks whether the ticket was already written before writing anything (HA-08). The body is cut at 9,000 characters; quoted replies are stripped. Attachments in emails are not imported. Administrators see the last run and totals at `GET /api/admin/mail-intake` and can start a run with `POST /api/admin/mail-intake/run`. There is one mailbox per installation. Details: [backend/README.md, "Email to ticket"](../../backend/README.md#email-to-ticket) and "What IT must give us for the Microsoft 365 mailbox".
 
 ### 3.2 Outbound from the BFF (✅ Built)
 
-`backend/src/platform/auth/mailer.ts` (nodemailer). Enabled when `SMTP_HOST` is set.
+`backend/src/platform/auth/mailer.ts` (nodemailer) and `graph-mail.ts`. Enabled when `SMTP_HOST` is set, or with `MAIL_OUTBOUND=graph` (Microsoft Graph `sendMail` as `MAIL_GRAPH_SENDER`, default `MAIL_GRAPH_MAILBOX`; `Mail.Send` permission; the same `MAIL_GRAPH_*` credentials).
 
 | Mail | Sent by | When |
 |---|---|---|
@@ -198,6 +199,8 @@ sequenceDiagram
 | `PASSWORD_RESET_MINUTES` | `30` | Reset-link lifetime |
 
 **Failure behaviour.** Without `SMTP_HOST`, mail features switch off visibly: forgot-password and registration answer 404, screens show `mailConfigured: false`, stakeholder updates return `notifyError`. A send failure is logged and never undoes the ticket action.
+
+**Outbox and retries (HA-08, HA-09).** Every email the platform sends goes through an outbox in the platform database: it is tried at once and, if the mail server does not take it, retried after 1, 5, 15 and 60 minutes and then every 4 hours, up to 10 attempts, before it is set aside and logged as an error. While the mail server is down, tickets, assignments, reminders and resets carry on; only the email waits. Reminders, acknowledgements and team notices carry a key, so a job that is stopped and runs again never queues the same email twice. The stored copy is encrypted (it can hold a reset link). `MAIL_OUTBOX=off` sends directly, as before.
 
 ### 3.3 iTop's notification mail (✅ Built)
 
@@ -309,7 +312,7 @@ flowchart LR
 - What was sent is logged for audit, without the key. The browser never sees the credentials.
 - With licensing on, each draft counts as one AI action against the licence's monthly allowance (`LICENCE_LIMIT` when used up); the Essentials edition has no AI feature.
 
-**Failure behaviour.** Credentials refused → 502 with a hint naming the setting; provider busy → 429 "try again in a minute"; slow → 504; declined or cut off → 502 with "write it by hand" or "try again". The rest of the problem screen, including the non-AI evidence and scoring, keeps working.
+**Failure behaviour.** Credentials refused → 502 with a hint naming the setting; provider busy → 429 "try again in a minute"; slow → 504; provider unreachable → 503 "try again later"; declined or cut off → 502 with "write it by hand" or "try again". The rest of the problem screen, including the non-AI evidence and scoring, keeps working (tested with the provider down, HA-09).
 
 ## 6. Import feeds and sync sources
 

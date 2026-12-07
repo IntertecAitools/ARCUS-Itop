@@ -17,6 +17,7 @@ import {
 import { modules } from '@/config/modules';
 import { EditionGate } from '@/features/licensing';
 import { PrivacyPage } from '@/features/legal';
+import { StatusPage } from '@/features/status';
 import { NotFoundPage } from './NotFoundPage';
 
 /**
@@ -50,6 +51,8 @@ export const router = createBrowserRouter([
   { path: '/reset-password', element: <ResetPasswordPage /> },
   // The privacy and cookie notice: readable before signing in.
   { path: '/privacy', element: <PrivacyPage /> },
+  // The service status page (incidents, maintenance): readable without signing in.
+  { path: '/status', element: <StatusPage /> },
   // The self-service portal, for end users (staff may open it too).
   {
     path: '/portal',

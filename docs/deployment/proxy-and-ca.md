@@ -6,7 +6,7 @@ Many sites only let servers reach outside through an HTTP proxy, often one that 
 
 | Component | Outbound calls | Proxy | Customer CA |
 |---|---|---|---|
-| bff, worker (Node 24) | single sign-on (OIDC discovery, token), AI drafting (Claude API, Amazon Bedrock or an in-network gateway), licence activation and revocation list (only if configured), Microsoft 365 mail intake | `HTTPS_PROXY` / `HTTP_PROXY` / `NO_PROXY` with `NODE_USE_ENV_PROXY=1` (Node ignores the variables without it) | `NODE_EXTRA_CA_CERTS` (added to Node's built-in list) |
+| bff, worker (Node 24) | single sign-on (OIDC discovery, token), AI drafting (Claude API, Amazon Bedrock or an in-network gateway), licence activation and revocation list (only if configured), Microsoft 365 mail intake and Graph mail, the Teams bot | `HTTPS_PROXY` / `HTTP_PROXY` / `NO_PROXY` with `NODE_USE_ENV_PROXY=1` (Node ignores the variables without it) | `NODE_EXTRA_CA_CERTS` (added to Node's built-in list) |
 | bff (mail) | SMTP to the mail relay, IMAP for mail intake | not proxied: SMTP/IMAP are not HTTP. Allow the relay directly, or use a relay inside the network | `NODE_EXTRA_CA_CERTS` (STARTTLS / TLS) |
 | engine (PHP) | SMTP to the mail relay, TLS to an external database | `http_proxy` / `https_proxy` / `no_proxy` (curl) for any HTTP call | `SSL_CERT_FILE` / `CURL_CA_BUNDLE` pointing at a bundle of the image's CAs + yours |
 | web (nginx) | none (serves the app, proxies `/api` inside the cluster) | n/a | n/a |

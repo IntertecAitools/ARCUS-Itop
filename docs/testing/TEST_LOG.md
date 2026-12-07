@@ -4,6 +4,24 @@ Every test run, newest last. Entries are appended automatically by `.claude/hook
 
 ## Sessions
 
+### 2026-12-07 — PR #100 (HA and air-gap) merged with `main` after #101–#109
+
+Conflicts: `backend/.env.example` (proxy/CA block vs SIEM export and baseline settings) and `docs/testing/TEST_LOG.md` (entries on both sides); both purely additive, both sides kept. `main` had changed the Helm chart (templates, values, values-ha/openshift/external-db); they merged without conflict.
+
+| What | Result |
+|---|---|
+| `helm lint --strict` (ci-values) | pass |
+| `helm template` × Kubernetes 1.36 and 1.37 × defaults, values-ha, values-openshift, values-external-db, values-airgap; ha-tests/values-kind | all render |
+| Guard rails (6, incl. egress `cidr` required) | all refuse with the right message |
+| Proxy/CA/egress render on top of main's chart: NODE_USE_ENV_PROXY on bff+worker, SSL_CERT_FILE on the 3 engine containers, egress policy, preStop; duplicate-key check of the rendered YAML | pass |
+| `scan-outbound-urls.mjs` | **found 5 new hosts** from main's Teams bot, Graph mail and webhooks; each checked: called only with `TEAMS=on` / `MAIL_OUTBOUND=graph` / `MAIL_INTAKE_SOURCE=graph`, or never fetched (identifier, comment). Recorded in the scanner and air-gapped-install.md; now 11 hosts (source) / 24 (with an older frontend build), 0 unexplained |
+| `test-node-proxy-ca.mjs` | 8/8 pass |
+| expand/contract: tests; check against origin/main | 6/6; no unmarked destructive changes |
+| shellcheck 0.12 on airgap + ha-tests scripts | clean |
+| backend `npm run typecheck`; `npm test` | pass; 1289/1289 |
+
+Not covered: kubeconform (not installed locally; CI runs it); the `--built` scan used the 2026-12-04 frontend build, not one with main's latest frontend; no cluster (as before). Note: local shellcheck 0.12 flags SC2337 in main's `deploy/preflight/arcus-preflight.sh`; CI's older shellcheck does not, and main's "Kubernetes chart" job passes, so it was left alone.
+
 ### 2026-12-04 — High availability and air-gapped support (ARC-04, ARC-13, ARC-14, ARC-15, HA-01..HA-07, HA-12)
 
 Branch `claude/readiness-ha-airgap-30e701` (on top of the Helm chart, PR #96). Windows laptop; Docker Desktop was down and no kind/cluster was available, so nothing was installed on Kubernetes.
@@ -28,6 +46,176 @@ Bugs found and fixed before commit: the first proxy test blocked its own servers
 Found by the scan: the PDF library (jsPDF) contains a CDN address used only by an output mode Arcus never calls (exports use `save()`); recorded in the scanner as explained.
 
 **Not tested (marked untested in the docs):** every failure test in `deploy/ha-tests/` (pod kill, node loss, zone loss, DB failover, storage-node loss, AI down, mail down, rolling upgrade under load, no-egress check); any real cluster install with values-ha or values-airgap; the MySQL InnoDB Cluster, Longhorn and ingress examples; building, mirroring and installing a real offline bundle; the engine side of the CA bundle (curl/OpenSSL with SSL_CERT_FILE); an AI gateway / local model behind RCA_AI_BASE_URL; the DR drill (procedure and template only).
+### 2026-12-04 — Reliability and data gaps (HA-08/09, ARC-02/16, PRF-07, BKP-01/04/05/11/13, INS-07/09/10, OPS-12, SEC-08/DPP-07)
+
+Branch `claude/gaps-reliability-data-bd0565`. Backend checks were run by Claude; the script and Terraform checks were run by a helper agent in the same worktree.
+
+| What ran | Result |
+|---|---|
+| Backend typecheck (`npm run typecheck`), after merging main (#105) | ✅ clean |
+| Backend unit tests (`npm test`), after merging main | ✅ 1208 passed, 0 failed |
+| New: `rate-limiter.test.ts` — two instances share one limit, fallback when the store is down, hashed keys | ✅ |
+| New: `integrations.test.ts` "per-tenant request budget (PRF-07)" — one tenant floods 60 requests: 20 served, 40 refused (429 + Retry-After); the other tenant gets 30/30 | ✅ |
+| New: `integrations.test.ts` "graceful degradation (HA-09)" — webhook receivers unreachable, then SMTP down: tickets created, read, edited; email queued and delivered once when SMTP is back | ✅ |
+| New: `rca.test.ts` — AI provider down: draft answers 503, evidence still works | ✅ |
+| New: `mail-intake.test.ts` "after a crash (HA-08)" — killed after filing, timed-out write that landed, redelivery after restart, poison mail counted across restarts, reply not added twice, two servers on one mailbox, crashed claim's lease | ✅ 23/23 in the file |
+| New: `auto-close.test.ts` — killed after the reminder, before its mark: one reminder | ✅ |
+| New: `outbox.test.ts` — back-off, set aside, one email per key, two drainers, lease after a killed sender, sealed storage; tenant storage quota | ✅ 8/8 |
+| New: `timezones-gulf.test.ts` — UTC, Asia/Dubai, Asia/Riyadh (midnight, year end, OQL filters) | ✅ |
+| New: `data-roundtrip.test.ts` — export → import into empty install → export again equal; tampered/missing file refused; dry run; self-service .tar.gz downloads and imports, other tenant refused | ✅ 4/4 |
+| Terraform `fmt -check`, `init -backend=false`, `validate` (deploy/aws/terraform) | ✅ valid; user-data byte-identical with the new flags off |
+| shellcheck `-S warning` on new/changed scripts | ✅ clean |
+| `deploy/verify-backup.sh` on fake backup folders | ✅ good → 0; truncated gzip, incomplete dump, bad tar, stale folder → 1 |
+| `deploy/smoke/post-deploy-smoke.sh` against a local fake server | ✅ 5/5 healthy; 4/5 (exit 1) with a 502; 0/5 (exit 1) with nothing listening |
+| `ops/rotation/session-secret-check.ts` | ✅ 9/9 |
+| `deploy/test-uninstall-reinstall.sh` (Docker) | ⚠️ 13 passed, 0 failed, then Docker hung at the final reinstall — not complete |
+| `deploy/dr/test-pitr.sh` (Docker) | ⚠️ not complete — only the tools image built; Docker hung starting MySQL |
+| `ops/rotation/rotate-local.sh` (Docker) | ⚠️ not complete — Docker hung after MySQL started |
+
+**Bugs found and fixed (commit `fd53b105`):**
+- Concurrent requests could all pass a rate limit (check, then record). `allow()` is now one atomic step (`tryAdd`); the MySQL store inserts first and takes its row back when over.
+- Two servers reading one mailbox could both file an email. The Message-ID claim is now exclusive with a lease.
+- An AI provider outage surfaced as a 500; it is now a 503 "try again later".
+- A password-reset test expected the old synchronous throw; updated for the async limiter.
+
+**Merge with `origin/main` (later on 2026-12-04):** conflicts in `mailer.ts` (kept both `dedupeKey` and main's `attachments`), `services.ts` (the outbox now wraps main's `createMailer`, so Graph or SMTP both go through it) and this log. Afterwards: backend `tsc --noEmit` clean, `npm test` 1287/1287 pass.
+
+**PR #106 CI, first run:** three checks failed and were fixed in the follow-up commit.
+- *Deployment files*: the new scripts were committed without the executable bit (Windows checkout); set with `git update-index --chmod=+x`. Shellcheck info SC2086 in `docker/backup/pitr.sh` fixed. Local shellcheck over the CI file set then passed.
+- *Kubernetes chart*: the Helm chart's copies `deploy/helm/arcus/files/{backup,loop}.sh` were stale; copied from `docker/backup/`.
+- *Security scans*: Trivy DS-0002 (no non-root `USER`) on the restore-only `pitr-tools.Dockerfile`; recorded in `security/trivyignore.yaml` with an expiry of 2027-03-04, awaiting the owner's review.
+
+**Not covered:**
+- The three Docker tests above. Drive C: filled up and Docker Desktop stopped answering at about 13:05 UTC. They need a re-run once Docker works.
+- MySQL-backed stores were run against in-memory and fake pools only. The opt-in real-MySQL suite in `rate-limiter.test.ts` (`RATE_TEST_MYSQL_URL`) was not run.
+- Nothing was applied to AWS or Azure.
+
+### 2026-12-04 — Product gaps (FUN-04, FUN-05, FUN-06, FUN-07, FUN-08, FUN-10, FUN-11, FUN-20, SUP-06)
+
+Branch `claude/gaps-product-features-bf632d`, merged with `origin/main` at `7ab83adf`. Long runs went to the background, so some are not in the hook section; all are listed here.
+
+| What ran | Result |
+|---|---|
+| Backend `npm test` (full suite, after the merge with main) | ✅ 1250/1250 pass, 312 suites. New: `regional-calendars` (13), `baseline` (11, full incident on the baseline: Premium P3 TTO 2 h / TTR 24 h, KSA-week timer, lifecycle, bilingual RTL notifications), `mail-graph` (17, mocked Graph read and send), `reports` (23), `data-import-volume` (10,000 rows), `data-import-kinds`, `event-management` (2), `practice-run` (3) |
+| Backend `tsc --noEmit` | ✅ clean |
+| Frontend `npx vitest run` (full suite) | ✅ 371/371 pass, 71 files |
+| Frontend `tsc -b` | ❌ then ✅: `tests/journeys/mobile.spec.ts` used `document`/`window` in `page.evaluate` callbacks (the journeys' tsconfig has no DOM lib). Fixed by passing the expression as a string, like the other specs |
+| Playwright `mobile-android` + `mobile-iphone` projects (mock mode) | ✅ 6/6 (portal request through the menu, agent drawer to team queue and a ticket, approvals) |
+
+Bugs found and fixed on this branch: the in-memory test fake split OQL on `AND` inside quoted names (sticky-regex parser); `EventConsolePage` used a Badge tone that does not exist (`success`; now `good`); the mobile agent journey looked for Incidents inside a folded module (now uses "My team’s queue"); the Sidebar test expected the old ServiceManagement page list (adds `report-schedules`); the mobile spec typecheck above.
+
+Not covered (needs an owner or a live stack): a real Microsoft 365 tenant for the Graph mail path (FUN-08); a native Arabic reviewer for templates and content (FUN-06); `npm run practice:run` on a release candidate against a live stack (FUN-05); live `npm run e2e:events` and `e2e:data-import`; the 2027 Q3 native-app date (FUN-10) is proposed, not agreed; Hijri-calendar holidays are provisional and need a yearly check.
+
+### 2026-12-04 — Gap documents (SEC-01, SEC-22/DOC-04, DOC-01…06, IMP-04, IMP-07, LEG-04, GTM-05, SUP-11, OPS-11, PRF-11)
+
+Branch `claude/gaps-docs-ac6392` from `main@0e494ffe`. The hook did not record these runs (long runs moved to the background, and `e2e:migration-trial` matches no hook pattern), so they are listed here.
+
+| What ran | Result |
+|---|---|
+| `cd backend && npm run e2e:migration-trial` (new: loads `docs/delivery/migration/templates/*.csv` through the import API against the local iTop via a BFF on :4071; preview, run, second pass for in-file references, unchanged re-run, three-way reconciliation, cleanup) | ✅ PASSED, run tag `ZZMIG20261204124036`, 745 s (host heavily loaded). 10 files, 19 records; Organization and Person needed the expected second pass; `05-Server` re-run 0/0/2/0 (all unchanged); every class reconciled; 19/19 deleted. Report: `docs/delivery/migration/trial-runs/2026-12-04-local.md` |
+| `cd backend && npm run docs:editions` and `npm run docs:editions -- --check` (new LEG-04 generator) | ✅ wrote `docs/delivery/LEG-04-service-descriptions.md`; check reports up to date |
+| `cd docs-portal && npm ci && npm run build` (English locale, with the API docs plugin, admin guide and broken links set to fail) | ✅ built; `/api/` (README, webhooks, teams, deprecation-policy), `/admin-guide/` present |
+| `npx docusaurus build --locale ar --out-dir build-ar` (the combined build hit a 600 s timeout during the Arabic locale, so Arabic was rebuilt on its own) | ✅ built; Arabic agent and portal guides render `dir="rtl"` with the native-review banner; images resolve from `docs/delivery/guides/img` |
+| DOC-05 restore walk-through: `docker compose -p arcus-docsdr-src … up -d --build` to make a source stack for `deploy/dr/restore-clean.sh` | ❌ **not completed**: the image build failed (`failed to fetch metadata: exit status 0xc0000142`, fork failures) on an overloaded workstation, and C: then filled (Docker's disk image at 60 GB). No restore ran; nothing left behind (no containers, volumes or images of these projects) |
+
+CI on PR #105 then failed the backend typecheck: `scripts/service-descriptions.ts` imported `editions.ts` with a `.ts` extension (TS5097, `allowImportingTsExtensions` is off). Fixed by importing `editions.js` like the other scripts; re-checked by CI on the follow-up push.
+
+Bugs found and fixed: three migration template errors found by the trial: `07-NetworkDevice.csv` lacked the required `networkdevicetype_id->name`; `08-ApplicationSolution.csv` and `10-DBServer.csv` used status `production` (allowed: `active`/`inactive`). Fixed in the templates and the mapping sheet (this branch).
+
+Environment notes: the local iTop's host port 8080 gave "Empty reply from server" while iTop answered inside the container; the trial used a throwaway TCP proxy container to it (removed afterwards). The shared `itop-local` container was not restarted.
+
+Not covered: the DOC-05 restore walk-through (repeat on a clean test server with `deploy/dr/restore-clean.sh` and an S3-compatible bucket, record RPO/RTO in DOC-05 §8); PRF-11 Medium/Large load tests (need a staging environment: cost, needs approval); the SUP-11 pilot course; native-speaker review of the Arabic guides; admin-guide screenshots.
+
+### 2026-12-04 — PR #102 CI fixes (Security scans, Deployment files)
+
+| What ran | Result |
+|---|---|
+| `bash ops/diag/test.sh` | all passed |
+| `bash ops/capacity/test.sh` | all passed |
+| `shellcheck` on `ops/*/*.sh` and `deploy/aws/server/monitoring/*.sh` (LF copies, as CI sees them) | clean |
+
+Bugs found by CI and fixed:
+- **Security scans:** semgrep's `detected-jwt-token` rule blocked two JWT-shaped test values in `ops/diag/test.sh`. The test now builds them at run time with `printf`, so no literal is in the file.
+- **Deployment files:** shellcheck SC2015 (`A && B || C` in `ops/diag/test.sh`) became an `if`. SC2016 (a backtick inside single quotes in `ops/capacity/test.sh`) now uses double quotes.
+
+Not covered: semgrep isn't installed locally. The CI rerun confirms the fix.
+
+Then merged `main` again (#103, #104). The only conflict was this log: I took main's version and added these entries on top. After the merge: backend typecheck clean; `siem.test.ts` and `slo-status.test.ts` 34/34; `terraform fmt -check` clean; `monitoring.tf` still allows `Arcus/SLO`.
+
+### 2026-12-04 — Monitoring and security logs (SEC-16, HA-10, OPS-06, OPS-08, OPS-10)
+
+Branch `claude/readiness-monitoring-siem-e992de`. Nothing deployed or applied; no AWS or Azure change. Docker Desktop was not running, so nothing ran against a live stack or the real database: the shell tools ran with stubbed `docker`, `aws`, `curl`, `df` and `free`.
+
+| Check | Result |
+|---|---|
+| Backend typecheck, build | passed |
+| Backend unit tests (`npm test`) | passed, 1091/1091 (new: `test/siem.test.ts` 22 — RFC 5424 and CEF output byte for byte, PRI, escaping of SD values / CEF header and extension, IPv6 to `c6a2`, octet and newline framing, config off by default and its refusals, per-tenant routing, export with the request's tenant and when the store fails, a real UDP socket, a real TCP socket with queueing while the collector is down, drop-oldest and the 1 s reconnect; `test/slo-status.test.ts` 11 — per-minute counts, 5xx, percentiles, 1 h window, status view per tenant, no availability figures, broken file keeps the last good one, file validation). Added after that run: one route test (`/api/status` and `/health/slo` answer without a session, `private` caching, API requests counted, SIEM off by default); the two new files then ran 34/34 |
+| Frontend typecheck, build | passed |
+| Frontend unit tests (`vitest run`) | 350/352; the 2 failures were 20 s timeouts in `AttachmentsPanel` and `ProblemTrendsPage` (not touched) while the laptop was loaded, both pass when run alone (13/13). New: `StatusPage.test.tsx` 4 |
+| `deploy/aws/server/monitoring/test.sh` | passed (new `arcus-slo` checks: availability 100/0 for chain up, system of record down, nginx down, no BFF; traffic figures; quiet minute; sends to `Arcus/SLO`) |
+| `ops/diag/test.sh` | passed, 52 checks (run twice, the second after renaming the engine log file in the bundle): each masking rule, and a stubbed bundle with seeded secrets, logins, emails, IPs and a JWT — none left anywhere in the tarball |
+| `ops/capacity/test.sh` | passed, 18 checks: per-tenant sums, cost split 65/35 of 400, no-tenant and tenancy-off lines, month window incl. December, weights, refusals |
+| `node --test ops/status/status.test.mjs` | passed, 6 |
+| `terraform fmt -check` on `slo.tf`, `monitoring.tf` | passed |
+
+Bugs found and fixed on the way (before commit): the diag bundle's own masking check caught `password=hunter2` in the middle of a log line (the env rule only matched at line start) — added an inline `name=value` rule and a test; a comment line inside a backslash-continued `sed` command cut the mask script short; the capacity report's template rendering spawned two processes per line (18 min test run on Windows, now 5 min).
+
+After merging `main` (public API, JIT access and others) into the branch: the sign-in audit had six new event kinds (`api_*`, `webhook_changed`, `teams_linked`), which the SIEM mapping now covers (category `integration`, one more test); backend typecheck passed, `npm test` 1154/1154, frontend typecheck passed. Merged `main` again (#99, #101: `/health/lanes`, event intake): typecheck passed, `npm test` 1170/1170.
+
+Not covered: `terraform validate`/`plan` (no providers downloaded here; CI's terraform job runs validate); shellcheck (not installed here; CI runs it); the BFF against a real syslog collector, Sentinel, Splunk or QRadar (only local sockets); the SLO job and the diagnostic bundle on a real server; the capacity report's SQL against the real database (table and column names checked against the data model source only); the status page in a browser (unit test only).
+
+### 2026-12-04 — Verification of every Done readiness task (`docs/readiness/verification-2026-12.md`)
+
+Checked the 130 tracker rows marked Done against `main` (`90ec4d36`): 18 Verified, 24 Needs owner, 88 Partly, 0 Not found. Nothing run against AWS, Azure, production or Docker.
+
+| What ran | Result |
+|---|---|
+| Backend `npm run typecheck` + `npm test` | Pass, 1,120 / 1,120 |
+| Frontend `npm run typecheck` + `npm test` | 346 / 348; both failures in `ProblemAnalysisPanel.test.tsx` under a loaded machine (649 s run). Re-run alone: 6 / 6 pass, so a timing flake, no code change |
+| `backend/test/licence-format.test.ts` with the new 1/3/5-year subscription test (LIC-05) | Pass, 33 / 33; typecheck clean |
+| Evidence paths cited by the tracker exist in `main` | All exist except `frontend/e2e` (PAT-06; the journeys are in `frontend/tests/journeys`) |
+| Relative links in all repository Markdown (133 files) | No broken links |
+
+Bugs found and fixed: documentation mismatches only (incident report deadline, maintenance window in LEG-05, stale HSTS and buffer-pool notes, alarm runbook links); listed in the verification report, same PR.
+Not covered: live, cloud, browser-journey (`npm run e2e`) and Docker checks; the background test runs were not recorded by the hook, so they are logged here by hand.
+
+### 2026-12-04 (late) — Performance leftovers (PRF-04, 06, 08, 09, 10, ARC-17): stress, reporting lane, event queue, gate
+
+Branch `claude/readiness-perf-leftovers-a920ea`. Docker Desktop still did not answer (`docker info` hung), so **every load number is from the stand-in engine** (`fake-itop.mjs`), with the real BFF, on the shared laptop at **100 % CPU** from other sessions. Details: `docs/performance-stress.md`, `performance-reporting.md`, `performance-events.md`, `performance-autoscaling.md`, `performance-regression-gate.md`.
+
+| Check | Result |
+|---|---|
+| Backend typecheck | passed |
+| Backend unit tests (`npm test`) | 1069/1069 mid-session; final run 1073/1074: `lanes.test.ts` "keeps a full reporting lane…" failed on timing (checked the stand-in after a fixed 30 ms on the 100 %-CPU host). Changed to wait for the condition; `lanes.test.ts` then passed twice (4/4). **After merging `origin/main`: typecheck passed, 1136/1136.** New: `lanes.test.ts` (4), `events.test.ts` (7), `perf-gate.test.ts` (5), `event-queue-mysql.test.ts` (3, opt-in, skipped without `EVENTS_TEST_MYSQL_URL`) |
+| `event-queue-mysql.test.ts` against MySQL 8.0.46 (scratch database `arcus_event_test`, created and dropped) | **found 2 bugs** (below); the fixes were not re-run against MySQL: further use of the local database was not permitted in the session |
+| Stress, Small, stand-in 4 × 70 ms (`docs/performance-data/2026-12-04-stress-small`) | 10 agents held (targets missed, BFF `/health` p95 255 ms); **broke at 20 agents** (read p95 7.1 s) with the engine 30 % busy and BFF `/health` p95 1.4 s: the host starved the BFF. An earlier attempt broke at 50 the same way. Medium/Large not run (they would measure the host again); per-tier breaking points modelled instead |
+| Event storm, Small, stand-in (`docs/performance-data/2026-12-04-events-small`) | 22,000 events at 183/s accepted, 0 refused, 0 errors, ingest p95 506 ms; 50 faults → 50 incidents + 1,800 entries; worker drain ~40 events/s; agent list read p50 89 → 99 → 93 ms (before / during / after), p95 443 → 863 → 547 ms, 0 errors |
+| CI gate baseline (`scripts/load/ci-perf.mjs --update`) | first recording had 1 error (CSV export: the stand-in had no export script, now added); re-recorded: 1,150 calls at 6.2/s, **0 errors**, p95 read 3.5 s / write 4.1 s / dashboard 5.9 s (busy host). The gate against that run: PASS, exit 0. To be replaced by the first CI run's numbers |
+| Autoscaling test (`autoscale-test.mjs`) | **not run**: no cluster (script syntax-checked only) |
+
+Bugs found and fixed:
+
+- MySQL event queue read DATETIMEs back through the driver's local zone (laptop +5:30), so correlation windows were off by 5 h 30: times now formatted as UTC in SQL.
+- MySQL event queue: two concurrent workers claimed the same event with `SELECT … FOR UPDATE SKIP LOCKED` + UPDATE. A claim is now one `UPDATE … ORDER BY … LIMIT` with a token, then a SELECT by token.
+- Event worker wrote correlation groups one at a time (~15 events/s on the stand-in): now `EVENTS_WORKER_CONCURRENCY` groups at once (~40 events/s at 2).
+- `events-load.mjs` reported events in created groups as incidents; the worker now counts incidents and case-log entries separately.
+- `TenantScopedClient` lacked `laneStats`, so `/health/lanes` answered 500 in the full app (found by `lanes.test.ts`).
+
+Not covered: anything against the real engine or a real read replica; the MySQL queue fixes and the queue under load; stress for Medium and Large; the autoscaling test; the CI gate on a GitHub runner (first run will be on the PR).
+
+### 2026-12-04 — Readiness prep packs for people / outside firms (SEC-17, CMP-01/02/06/08, LEG-06/08/09/11/12, SUP-02/05/10, IMP-09, GTM-03/07)
+
+Branch `claude/readiness-people-prep-ddfe3d`. Documents only, plus one generated workbook; no product code changed, so no unit, build or browser tests were run.
+
+| Check | Result |
+|---|---|
+| `python docs/readiness/prep/tools/build_staffing.py` (build workbook + Python reference calculation) | ✅ wrote `SUP-10-staffing-calculator.xlsx`; defaults: 580 agents, 87 tickets/month, FTE L1 3 / L2 1 / L3 1 |
+| Workbook recalculated in Microsoft Excel (COM, `CalculateFull`) and compared with the Python figures | ✅ identical (Model: 87.0 tickets, L1 77.0 h, L2 51.9 h, L3 44.4 h, 5 FTE; Scenarios 1×/2×/4×/8× = 5/6/9/16 FTE; rota fills 13 weeks, no primary/secondary clash) |
+| Relative links in `docs/readiness/prep/*.md` | ✅ all resolve |
+| No mention of the upstream engine name in `docs/readiness/` (md and xlsx) | ✅ none |
+| CMP-01 SoA summary counts recounted from the table by script | ✅ 93 controls: 13 Met, 56 Partly, 23 Gap, 1 excluded (first draft of the summary was wrong; corrected before commit) |
+
+Not covered: no document has been reviewed by its owner; standard/regulator IDs (ISO, NCA ECC/CCC, SOC 2 TSC), Azure Marketplace limits and tax questions are from knowledge, not checked against official sources (flagged ⚑ in the files). The workbook was not opened in LibreOffice or Google Sheets.
 
 ### 2026-12-04 — Kubernetes deployment (ARC-01, ARC-03, ARC-11, INS-03, INS-11, INS-12, INS-13, INS-15, INS-16)
 
@@ -49,7 +237,12 @@ Bugs found and fixed while testing: a `define` inside an `if` block broke the ch
 
 CI on PR #96, first run: two failures, both fixed. (1) "Kubernetes chart": kubeconform has no schema for OpenShift's `Route`, so the `values-openshift.yaml` render errored; that step now skips the `Route` kind only (the later steps never ran in that run). (2) "Security scans", IaC: Trivy KSV-0056 (HIGH) on `deploy/operator/config/rbac.yaml`, because the operator Role could change Services, Ingresses and NetworkPolicies. Not accepted as a risk: the Role is now read-only on those three, and whether the operator may ever change them is an open decision in `docs/deployment/operator-design.md`.
 
+After merging main into PR #96 three times (#89–#93; #94, #95, #97; #98 public API, which adds only optional BFF settings; the only conflict each time: this file, both sides kept; main changed nothing under docker or deploy and only added .github/workflows/evidence.yml, and the chart's script copies still match docker/): `helm lint --strict` passed, all 8 renders, all 5 guard rails refuse, operator tests 12/12, pre-flight tests 21/21.
+
+CI on PR #96, after the merges: render, kubeconform and guard-rail steps passed for the first time in CI; shellcheck (first run, not installed locally) failed with SC2319 (warning) twice in `deploy/preflight/test.sh` (`[ ... ]; check ... $?`). Fixed by passing the result explicitly (also the two similar lines); pre-flight tests 21/21 again locally.
+
 Not covered: any install on a live cluster (AKS, OpenShift, RKE2, upstream), so the engine setup init container, the setup lock on ReadWriteMany, backups from the CronJob, NetworkPolicies, HPAs scaling and the root-start containers under each platform's admission are all **to verify** (docs/deployment/hypervisor-test-plan.md K-1…K-8); the operator's `main.mjs`; the GitOps examples against Argo CD / Flux.
+
 ### 2026-12-04 (later) — PR #98 merged with `main` after #89–#93
 
 Merged `origin/main` (JIT staff access, AI budgets, data rights, performance) into `claude/readiness-public-api-b7734b`. Conflicts only in `backend/package.json` (kept `api:openapi` and `eval:ai`) and this log (kept both sides); `app.ts`, `env.ts`, `services.ts` and `auth.routes.ts` merged cleanly. The public API's `/api/public/` exemption in the sign-in guard sits before the new staff-access checks, which apply to signed-in people only.

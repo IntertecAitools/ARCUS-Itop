@@ -98,7 +98,7 @@ Edition = the lowest edition that includes the item (ESS Essentials, PRO Profess
 | F16 | Knowledge base in the portal | C | ESS | Published articles, searchable, grouped by topic, with "Was this helpful?". |
 | F17 | Portal in Arabic | C | ESS | Yes, with a right-to-left layout. |
 | F18 | Self-registration | CF | ESS | People at an email domain the customer claims can create a portal account, proven by a mailed link. |
-| F19 | Mobile access | P | ESS | The portal and staff screens work in a mobile browser; there is no native mobile app. |
+| F19 | Mobile access | P | ESS | The portal, the agent workspace and approvals work in a mobile browser and are tested on Android and iPhone screen sizes. Native iOS and Android apps are on the roadmap with a target of 2027 Q3. |
 | F20 | Chatbot / virtual agent | N | — | Not available. |
 
 ### 3.3 Problem management

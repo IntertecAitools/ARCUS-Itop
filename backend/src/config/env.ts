@@ -4,7 +4,10 @@ import { fileURLToPath } from "node:url";
 import { DEFAULT_ITOP_TIMEZONE } from "../shared/itop-time.js";
 import type { TenancyConfig } from "../platform/tenancy/resolve.js";
 import { DEFAULT_AI_BUDGET, type AiBudgetConfig } from "../platform/ai-budget/ai-budget.js";
+import { parseTenantLimits, type TenantLimitsConfig } from "../platform/tenancy/tenant-limits.js";
 import { retentionPolicyFromEnv, type RetentionPolicy } from "../platform/data-rights/retention.js";
+import { siemConfigFromEnv, type SiemConfig } from "../platform/siem/siem.config.js";
+import { statusFile } from "../platform/status/status.config.js";
 
 /**
  * Relative paths in .env resolve against the package root (the directory
@@ -85,6 +88,16 @@ export interface Config {
      * in the BFF (itop/call-gate.ts). 0 or absent: no cap.
      */
     maxConcurrency?: number;
+    /**
+     * Lanes (itop/lanes.ts). reportingBaseUrl: a second engine for dashboards
+     * and exports, pointed at the database's read replica
+     * (ITOP_REPORTING_BASE_URL); only reads go there. The caps are each
+     * lane's own (ITOP_REPORTING_MAX_CONCURRENCY,
+     * ITOP_BACKGROUND_MAX_CONCURRENCY); 0 or absent: no cap.
+     */
+    reportingBaseUrl?: string;
+    reportingMaxConcurrency?: number;
+    backgroundMaxConcurrency?: number;
     defaultComment: string;
     /**
      * iTop's `timezone` (config-itop.php). iTop writes datetimes as wall-clock
@@ -131,6 +144,8 @@ export interface Config {
    * MAIL_FROM ("Label <address>" or a bare address). Absent when neither is set.
    */
   notificationSender?: { address: string; label: string };
+  /** BASELINE_ON_START=on: apply the out-of-the-box configuration at start (idempotent; FUN-04). */
+  baselineOnStart?: boolean;
   /** Pins the organisation new records belong to. Optional. */
   defaultOrgId?: string;
   /** Several customers on one platform (platform/tenancy). Off when absent. */
@@ -144,18 +159,46 @@ export interface Config {
   /** Email-to-ticket from a support mailbox (modules/mail-intake). Off when absent. */
   mailIntake?: MailIntakeConfig;
   /**
+   * Event intake from monitoring (platform/events, ARC-17): on when
+   * EVENTS_TOKEN is set. `worker` off on BFF pods that should only accept.
+   */
+  events?: EventsEnvConfig;
+  /**
    * How often resolved tickets are checked for closing by themselves
    * (modules/auto-close), from AUTO_CLOSE_CHECK_MINUTES. 0 or absent: never.
    */
   autoCloseIntervalMs?: number;
+  /**
+   * Scheduled report emails (modules/reports). REPORT_SCHEDULES=on|off|auto
+   * (auto, the default: on when SMTP_HOST is set); REPORT_SCHEDULES_CHECK_MINUTES
+   * how often due schedules are looked for; REPORT_TIMEZONE the zone new
+   * schedules default to (iTop's zone when unset). Absent in tests: off.
+   */
+  reportSchedules?: { enabled: boolean; checkIntervalMs: number; timeZone: string };
   /** Root-cause help on problems (modules/problems). Defaults apply when absent. */
   rca?: RcaConfig;
   /** Token budgets and cost alerts for the AI features (platform/ai-budget). Defaults apply when absent. */
   aiBudget?: AiBudgetConfig;
+  /** Per-tenant request budget and storage quota (platform/tenancy/tenant-limits.ts). No limits when absent. */
+  tenantLimits?: TenantLimitsConfig;
+  /**
+   * Where rate limits count (core/rate-limiter.ts): "shared" (the BFF
+   * database, the same counts on every instance; the default with
+   * SESSION_STORE=mysql) or "memory" (per instance). RATE_LIMIT_STORE.
+   */
+  rateLimitStore?: "shared" | "memory";
+  /** Where self-service export archives are written (DATA_EXPORT_DIR); shared storage with several instances. */
+  dataExportDir?: string;
+  /** MAIL_OUTBOX=off sends email directly, without the retry queue. On when absent. */
+  mailOutbox?: boolean;
   /** Retention per record type (RETENTION_*); defaults when absent. docs/operations/data-retention.md */
   retention?: RetentionPolicy;
   /** The licence module (platform/licensing). Absent: LICENSING=off, not loaded. */
   licensing?: LicensingConfig;
+  /** Security events to SIEMs by syslog (platform/siem). Absent: SIEM_EXPORT=off, the default. */
+  siem?: SiemConfig;
+  /** The customer status page's incidents and maintenance file (platform/status), STATUS_FILE. */
+  statusFile?: string;
   /** Public API, webhooks and Microsoft Teams (platform/integrations). Off when absent. */
   integrations?: IntegrationsConfig;
   auth: {
@@ -279,8 +322,33 @@ export interface SsoConfig {
  * mailbox (Microsoft 365 or any IMAP server); `mailpit` reads the local test
  * mailbox's API and exists only for development and the e2e script.
  */
+export interface EventsEnvConfig {
+  token: string;
+  queueMax: number;
+  batchSize: number;
+  intervalMs: number;
+  correlationWindowMs: number;
+  worker: boolean;
+  concurrency: number;
+}
+
+function eventsConfig(): EventsEnvConfig | undefined {
+  const token = optional("EVENTS_TOKEN", "");
+  if (!token) return undefined;
+  if (token.length < 24) throw new Error("EVENTS_TOKEN must be at least 24 characters.");
+  return {
+    token,
+    queueMax: integer("EVENTS_QUEUE_MAX", 50_000, 100, 10_000_000),
+    batchSize: integer("EVENTS_BATCH", 500, 1, 5_000),
+    intervalMs: integer("EVENTS_INTERVAL_MS", 2_000, 100, 600_000),
+    correlationWindowMs: integer("EVENTS_CORRELATION_MINUTES", 15, 0, 1_440) * 60_000,
+    worker: optional("EVENTS_WORKER", "on").toLowerCase() !== "off",
+    concurrency: integer("EVENTS_WORKER_CONCURRENCY", 2, 1, 32),
+  };
+}
+
 export interface MailIntakeConfig {
-  source: "imap" | "mailpit";
+  source: "imap" | "mailpit" | "graph";
   /** The mailbox's address. Mail from it (or MAIL_FROM) is never turned into a ticket. */
   address: string;
   intervalMs: number;
@@ -306,10 +374,24 @@ export interface MailIntakeConfig {
     /** Move processed messages here; else they are only marked read. */
     processedFolder?: string;
   };
+  /** Microsoft Graph: unread mail in the mailbox's Inbox, marked read when processed. */
+  graph?: GraphCredentials & { mailbox: string };
+}
+
+/** Microsoft 365 app-only OAuth 2.0 (client credentials) for Graph mail (MAIL_GRAPH_*). */
+export interface GraphCredentials {
+  tenantId: string;
+  clientId: string;
+  clientSecret: string;
 }
 
 export interface PasswordResetConfig {
-  smtp: {
+  /** Outbound path: SMTP (default) or Microsoft Graph sendMail (MAIL_OUTBOUND=graph). */
+  transport?: "smtp" | "graph";
+  /** Graph sendMail as `sender`; set when transport is graph. */
+  graph?: GraphCredentials & { sender: string };
+  /** Absent when transport is graph. */
+  smtp?: {
     host: string;
     port: number;
     secure: boolean;
@@ -341,6 +423,24 @@ export function trustProxy(raw: string): boolean | number | string[] {
     throw new Error(`TRUST_PROXY must be true, false, a hop count or a list of addresses/CIDRs, got "${raw}".`);
   }
   return list;
+}
+
+function reportSchedulesConfig(): { enabled: boolean; checkIntervalMs: number; timeZone: string } {
+  const mode = optional("REPORT_SCHEDULES", "auto").toLowerCase();
+  if (!["on", "off", "auto"].includes(mode)) {
+    throw new Error(`REPORT_SCHEDULES must be "on", "off" or "auto", not "${mode}".`);
+  }
+  const timeZone = optional("REPORT_TIMEZONE", "") || itopTimezone();
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone });
+  } catch {
+    throw new Error(`REPORT_TIMEZONE is not a time zone: "${timeZone}".`);
+  }
+  return {
+    enabled: mode === "on" || (mode === "auto" && optional("SMTP_HOST", "") !== ""),
+    checkIntervalMs: integer("REPORT_SCHEDULES_CHECK_MINUTES", 5, 1, 1_440) * 60_000,
+    timeZone,
+  };
 }
 
 function itopTimezone(): string {
@@ -433,6 +533,16 @@ export function aiBudgetConfig(): AiBudgetConfig {
     priceInputPerMTok: price("AI_PRICE_INPUT_PER_MTOK", DEFAULT_AI_BUDGET.priceInputPerMTok),
     priceOutputPerMTok: price("AI_PRICE_OUTPUT_PER_MTOK", DEFAULT_AI_BUDGET.priceOutputPerMTok),
   };
+}
+
+function rateLimitStore(sessionStore: SessionStoreConfig): "shared" | "memory" {
+  const fallback = sessionStore.kind === "mysql" ? "shared" : "memory";
+  const value = optional("RATE_LIMIT_STORE", fallback).toLowerCase();
+  if (value !== "shared" && value !== "memory") throw new Error(`RATE_LIMIT_STORE must be "shared" or "memory", not "${value}".`);
+  if (value === "shared" && sessionStore.kind !== "mysql") {
+    throw new Error("RATE_LIMIT_STORE=shared keeps counts in the BFF database: set SESSION_STORE=mysql.");
+  }
+  return value;
 }
 
 function onOff(name: string): boolean {
@@ -568,11 +678,30 @@ export function rcaConfig(): RcaConfig {
   };
 }
 
-function mailIntakeConfig(): MailIntakeConfig | undefined {
+/**
+ * MAIL_GRAPH_TENANT_ID / _CLIENT_ID / _CLIENT_SECRET, required by whatever
+ * uses Graph (`purpose` names it in the error). The secret is never logged.
+ */
+export function graphCredentials(purpose: string): GraphCredentials {
+  const need = (name: string): string => {
+    const value = optional(name, "");
+    if (!value) throw new Error(`${purpose} needs ${name} (Microsoft Graph app registration).`);
+    return value;
+  };
+  const tenantId = need("MAIL_GRAPH_TENANT_ID");
+  if (!/^[A-Za-z0-9][A-Za-z0-9.-]*$/.test(tenantId)) {
+    throw new Error(`MAIL_GRAPH_TENANT_ID must be a tenant id or domain, got "${tenantId}".`);
+  }
+  return { tenantId, clientId: need("MAIL_GRAPH_CLIENT_ID"), clientSecret: need("MAIL_GRAPH_CLIENT_SECRET") };
+}
+
+const looksLikeAddress = (value: string): boolean => /^[^\s@<>]+@[^\s@<>]+$/.test(value);
+
+export function mailIntakeConfig(): MailIntakeConfig | undefined {
   const source = optional("MAIL_INTAKE_SOURCE", "").toLowerCase();
   if (!source || source === "off") return undefined;
-  if (source !== "imap" && source !== "mailpit") {
-    throw new Error(`MAIL_INTAKE_SOURCE must be imap, mailpit or off, got "${source}".`);
+  if (source !== "imap" && source !== "mailpit" && source !== "graph") {
+    throw new Error(`MAIL_INTAKE_SOURCE must be imap, graph, mailpit or off, got "${source}".`);
   }
   const unknownSenders = optional("MAIL_INTAKE_UNKNOWN_SENDERS", "create").toLowerCase();
   if (unknownSenders !== "create" && unknownSenders !== "ignore") {
@@ -590,6 +719,11 @@ function mailIntakeConfig(): MailIntakeConfig | undefined {
   };
   if (source === "mailpit") {
     return { ...base, mailpit: { url: optional("MAIL_INTAKE_MAILPIT_URL", "http://127.0.0.1:8025").replace(/\/+$/, "") } };
+  }
+  if (source === "graph") {
+    const mailbox = optional("MAIL_GRAPH_MAILBOX", base.address).toLowerCase();
+    if (!looksLikeAddress(mailbox)) throw new Error(`MAIL_GRAPH_MAILBOX is not an email address: "${mailbox}".`);
+    return { ...base, graph: { ...graphCredentials("MAIL_INTAKE_SOURCE=graph"), mailbox } };
   }
   const tenantId = optional("MAIL_INTAKE_OAUTH_TENANT_ID", "");
   const password = optional("MAIL_INTAKE_IMAP_PASSWORD", "");
@@ -626,7 +760,37 @@ function withPasswordReset(config: PasswordResetConfig | undefined) {
   return config ? { passwordReset: config } : {};
 }
 
-function passwordResetConfig(): PasswordResetConfig | undefined {
+/**
+ * The BFF's own outbound mail (resets, acknowledgements, stakeholder updates).
+ * MAIL_OUTBOUND=graph sends through Microsoft Graph; otherwise SMTP_HOST turns
+ * on SMTP. Neither: no outbound mail.
+ */
+export function passwordResetConfig(): PasswordResetConfig | undefined {
+  const outbound = optional("MAIL_OUTBOUND", "smtp").toLowerCase();
+  if (outbound !== "smtp" && outbound !== "graph") {
+    throw new Error(`MAIL_OUTBOUND must be smtp or graph, got "${outbound}".`);
+  }
+  if (outbound === "graph") {
+    const base = appBaseUrl();
+    if (!base) throw new Error("APP_BASE_URL is required when MAIL_OUTBOUND=graph: reset links point at it.");
+    const from = required("MAIL_FROM");
+    const sender = (
+      optional("MAIL_GRAPH_SENDER", "") ||
+      optional("MAIL_GRAPH_MAILBOX", "") ||
+      parseMailbox(from)?.address ||
+      ""
+    ).toLowerCase();
+    if (!looksLikeAddress(sender)) {
+      throw new Error("MAIL_OUTBOUND=graph needs MAIL_GRAPH_SENDER (or MAIL_GRAPH_MAILBOX) to be an email address.");
+    }
+    return {
+      transport: "graph",
+      graph: { ...graphCredentials("MAIL_OUTBOUND=graph"), sender },
+      from,
+      appBaseUrl: base,
+      tokenTtlMs: integer("PASSWORD_RESET_MINUTES", 30, 5, 24 * 60) * 60_000,
+    };
+  }
   const host = optional("SMTP_HOST", "");
   if (!host) return undefined;
   const user = optional("SMTP_USER", "");
@@ -852,6 +1016,14 @@ function productNames(): { product: string; company: string } {
   return { product: optional("PRODUCT_NAME", "Arcus"), company: optional("COMPANY_NAME", "Intertec") };
 }
 
+function siemPart(): { siem?: SiemConfig } {
+  const siem = siemConfigFromEnv(process.env, {
+    appName: optional("SIEM_APP_NAME", productNames().product),
+    version: packageVersion(),
+  });
+  return siem ? { siem } : {};
+}
+
 function licensingConfig(): LicensingConfig | undefined {
   const mode = oneOf("LICENSING", "off", ["off", "warn", "enforce"] as const);
   if (mode === "off") return undefined;
@@ -899,6 +1071,16 @@ export function loadLicenceIssuerConfig(envFile = resolve(PACKAGE_ROOT, ".env"))
   };
 }
 
+/** ITOP_REPORTING_BASE_URL: the engine that reads the replica (PRF-06). */
+function reportingEngine(): { reportingBaseUrl?: string } {
+  const url = optional("ITOP_REPORTING_BASE_URL", "").replace(/\/+$/, "");
+  if (!url) return {};
+  if (!/^https?:\/\//i.test(url)) {
+    throw new Error(`ITOP_REPORTING_BASE_URL must start with http:// or https://, got "${url}".`);
+  }
+  return { reportingBaseUrl: url };
+}
+
 export function loadConfig(envFile = resolve(PACKAGE_ROOT, ".env")): Config {
   loadDotEnv(envFile);
 
@@ -941,6 +1123,9 @@ export function loadConfig(envFile = resolve(PACKAGE_ROOT, ".env")): Config {
       timeoutMs: integer("ITOP_TIMEOUT_MS", 30_000, 1_000, 600_000),
       retries: integer("ITOP_RETRIES", 2, 0, 10),
       maxConcurrency: integer("ITOP_MAX_CONCURRENCY", 0, 0, 1_000),
+      ...reportingEngine(),
+      reportingMaxConcurrency: integer("ITOP_REPORTING_MAX_CONCURRENCY", 0, 0, 1_000),
+      backgroundMaxConcurrency: integer("ITOP_BACKGROUND_MAX_CONCURRENCY", 2, 0, 1_000),
       // Lands in iTop's change log on every write, so it is read by humans
       // auditing history inside iTop itself.
       defaultComment: optional("ITOP_DEFAULT_COMMENT", "via intertec-backend"),
@@ -974,15 +1159,28 @@ export function loadConfig(envFile = resolve(PACKAGE_ROOT, ".env")): Config {
     publicName: optional("PUBLIC_NAME", "Servicedesk"),
     ...(appBaseUrl() ? { appBaseUrl: appBaseUrl()! } : {}),
     ...(notificationSender() ? { notificationSender: notificationSender()! } : {}),
+    ...(optional("BASELINE_ON_START", "off").toLowerCase() === "on" ? { baselineOnStart: true } : {}),
     ...(optional("ITOP_DEFAULT_ORG_ID", "") ? { defaultOrgId: optional("ITOP_DEFAULT_ORG_ID", "") } : {}),
     tenancy: tenancyConfig(sessionStore),
     selfRegistration: optional("SELF_REGISTRATION", "off").toLowerCase() === "on",
     ...(mailIntakeConfig() ? { mailIntake: mailIntakeConfig()! } : {}),
+    ...(eventsConfig() ? { events: eventsConfig()! } : {}),
     autoCloseIntervalMs: integer("AUTO_CLOSE_CHECK_MINUTES", 60, 0, 1_440) * 60_000,
+    reportSchedules: reportSchedulesConfig(),
     rca: rcaConfig(),
     aiBudget: aiBudgetConfig(),
+    tenantLimits: {
+      requestsPerMinute: integer("TENANT_RATE_LIMIT_PER_MINUTE", 0, 0, 1_000_000),
+      storageMb: integer("TENANT_STORAGE_QUOTA_MB", 0, 0, 100_000_000),
+      overrides: parseTenantLimits(optional("TENANT_LIMITS", "")),
+    },
+    rateLimitStore: rateLimitStore(sessionStore),
+    mailOutbox: optional("MAIL_OUTBOX", "on").toLowerCase() !== "off",
+    dataExportDir: resolve(PACKAGE_ROOT, optional("DATA_EXPORT_DIR", "./data-exports")),
     retention: retentionPolicyFromEnv(),
     ...(licensingConfig() ? { licensing: licensingConfig()! } : {}),
+    ...siemPart(),
+    statusFile: statusFile(optional("STATUS_FILE", ""), PACKAGE_ROOT),
     integrations: integrationsConfig(),
     auth: {
       required: optional("AUTH_REQUIRED", "true").toLowerCase() !== "false",

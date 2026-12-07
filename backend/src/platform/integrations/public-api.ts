@@ -80,7 +80,7 @@ export function registerPublicApiGuard(app: FastifyInstance, services: Services)
   const limiterFor = (client: ApiClient): RateLimiter => {
     const hit = limiters.get(client.id);
     if (hit && hit.limit === client.rateLimitPerMinute) return hit.limiter;
-    const limiter = new RateLimiter(client.rateLimitPerMinute, 60_000, integrations.now);
+    const limiter = new RateLimiter(client.rateLimitPerMinute, 60_000, integrations.now, "api-client");
     limiters.set(client.id, { limit: client.rateLimitPerMinute, limiter });
     return limiter;
   };
@@ -105,14 +105,14 @@ export function registerPublicApiGuard(app: FastifyInstance, services: Services)
       throw new AppError("forbidden", "This client may not be used from this address.");
     }
     const limiter = limiterFor(client);
-    if (!limiter.allow(client.id)) {
-      const retryAfterSeconds = Math.max(1, Math.ceil(limiter.retryAfterMs(client.id) / 1000));
+    if (!(await limiter.allow(client.id))) {
+      const retryAfterSeconds = Math.max(1, Math.ceil((await limiter.retryAfterMs(client.id)) / 1000));
       reply.header("RateLimit-Limit", String(client.rateLimitPerMinute));
       reply.header("RateLimit-Remaining", "0");
       throw new AppError("rate_limited", "Too many requests for this client. Slow down.", { details: { retryAfterSeconds } });
     }
     reply.header("RateLimit-Limit", String(client.rateLimitPerMinute));
-    reply.header("RateLimit-Remaining", String(limiter.remaining(client.id)));
+    reply.header("RateLimit-Remaining", String(await limiter.remaining(client.id)));
     const required = request.routeOptions.config.scope;
     const scopes = claims.s.filter((s) => isScope(s) && client.scopes.includes(s));
     if (required && !scopes.includes(required)) {
@@ -186,7 +186,7 @@ function clientCredentials(request: FastifyRequest, body: Record<string, string>
 function registerTokenEndpoint(app: FastifyInstance, services: Services): void {
   const integrations = services.integrations!;
   // Failed client authentications per address: a hard cap on guessing.
-  const failures = new RateLimiter(20, 5 * 60_000, integrations.now);
+  const failures = new RateLimiter(20, 5 * 60_000, integrations.now, "api-token-failures");
 
   app.register(async (scope) => {
     // RFC 6749 requires form encoding; JSON is accepted too. Only this route.
@@ -197,8 +197,8 @@ function registerTokenEndpoint(app: FastifyInstance, services: Services): void {
     scope.post(TOKEN_PATH, async (request, reply) => {
       const raw = (request.body ?? {}) as Record<string, unknown>;
       const body = Object.fromEntries(Object.entries(raw).filter(([, v]) => typeof v === "string")) as Record<string, string>;
-      if (failures.blocked(request.ip)) {
-        const retry = Math.max(1, Math.ceil(failures.retryAfterMs(request.ip) / 1000));
+      if (await failures.blocked(request.ip)) {
+        const retry = Math.max(1, Math.ceil((await failures.retryAfterMs(request.ip)) / 1000));
         reply.header("Retry-After", String(retry));
         return oauthError(reply, { status: 429, error: "slow_down", description: "Too many failed attempts. Try again later." });
       }
@@ -208,7 +208,7 @@ function registerTokenEndpoint(app: FastifyInstance, services: Services): void {
       const credentials = clientCredentials(request, body);
       const grant = credentials ? await integrations.clients.authenticate(credentials.id, credentials.secret) : undefined;
       if (!grant) {
-        failures.record(request.ip);
+        await failures.record(request.ip);
         await services.signInAudit.record({
           event: "api_token_refused",
           login: credentials?.id.slice(0, 64) ?? "(none)",

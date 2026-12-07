@@ -81,6 +81,25 @@ export const PRESETS: Array<{ label: string; intervals: OpenInterval[] }> = [
     ],
   },
   {
+    label: 'UAE week (Mon–Fri 08:00–17:00)',
+    intervals: WEEKDAYS.slice(0, 5).map((weekday) => ({ weekday, start: '08:00', end: '17:00' })),
+  },
+  {
+    label: 'UAE government (Mon–Thu 07:30–15:30, Fri to 12:00)',
+    intervals: [
+      ...WEEKDAYS.slice(0, 4).map((weekday) => ({ weekday, start: '07:30', end: '15:30' })),
+      { weekday: 'friday' as const, start: '07:30', end: '12:00' },
+    ],
+  },
+  {
+    label: 'KSA week (Sun–Thu 08:00–17:00)',
+    intervals: (['sunday', 'monday', 'tuesday', 'wednesday', 'thursday'] as const).map((weekday) => ({
+      weekday,
+      start: '08:00',
+      end: '17:00',
+    })),
+  },
+  {
     label: 'Around the clock (24x7)',
     intervals: WEEKDAYS.map((weekday) => ({ weekday, start: '00:00', end: '24:00' })),
   },

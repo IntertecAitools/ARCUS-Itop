@@ -1,6 +1,9 @@
 import type { Config } from "./config/env.js";
 import { ItopClient, type Logger } from "./itop/client.js";
 import { CmdbSchema } from "./schema/load.js";
+import { ForwardingSignInAudit, SiemExporter } from "./platform/siem/exporter.js";
+import { SloRecorder } from "./platform/slo/slo.recorder.js";
+import { StatusService } from "./platform/status/status.service.js";
 import { AttachmentsService } from "./modules/attachments/attachments.service.js";
 import { DashboardService } from "./modules/dashboard/index.js";
 import { DirectoryService } from "./modules/directory/index.js";
@@ -26,6 +29,14 @@ import { SlaService } from "./modules/sla/index.js";
 import { AutoCloseService } from "./modules/auto-close/index.js";
 import { BusinessHoursService } from "./modules/business-hours/index.js";
 import { ServiceLevelsService } from "./modules/service-levels/index.js";
+import {
+  DEFAULT_EVENTS,
+  EventIntakeService,
+  MemoryEventQueue,
+  MySqlEventQueue,
+  urgencyImpact,
+  type EventQueue,
+} from "./platform/events/index.js";
 import { createMailSource, type MailSource, MailIntakeService } from "./modules/mail-intake/index.js";
 import {
   type AssignmentRuleStore,
@@ -49,6 +60,7 @@ import {
   RequestFormsService,
   type RequestFormStore,
 } from "./modules/request-forms/index.js";
+import { CsatService, ReportBuilder, ReportSchedulesService } from "./modules/reports/index.js";
 import {
   DataImportService,
   MemoryImportReportStore,
@@ -68,6 +80,8 @@ import {
 } from "./modules/ticket-handling/index.js";
 import { type DocStore, MemoryDocStore, MySqlDocStore } from "./shared/doc-store.js";
 import { KnowledgeService } from "./modules/knowledge/index.js";
+import { TranslationsService } from "./platform/translations/translations.service.js";
+import { BaselineService } from "./platform/baseline/baseline.service.js";
 import { LookupsService } from "./platform/lookups/lookups.service.js";
 import { Navigation } from "./platform/navigation/navigation.service.js";
 import { Dashboards } from "./platform/dashboards/dashboards.service.js";
@@ -77,6 +91,13 @@ import { HistoryService } from "./platform/history/history.service.js";
 import { TransferService } from "./platform/transfer/transfer.service.js";
 import { AuthService } from "./platform/auth/auth.service.js";
 import { createPool, type Pool } from "mysql2/promise";
+import { MySqlRateStore, type RateSqlPool, useSharedRateStore } from "./core/rate-limiter.js";
+import {
+  DEFAULT_TENANT_LIMITS,
+  MemoryTenantUsageStore,
+  MySqlTenantUsageStore,
+  StorageQuota,
+} from "./platform/tenancy/tenant-limits.js";
 import {
   AGENT_PROFILES,
   buildLicensing,
@@ -93,7 +114,9 @@ import {
 import { currentTenant } from "./core/request-context.js";
 import { MySqlSessionStore } from "./platform/auth/session.mysql.js";
 import { MemorySessionStore, type SessionStore } from "./platform/auth/session.store.js";
-import { type Mailer, SmtpMailer } from "./platform/auth/mailer.js";
+import { createMailer, type Mailer } from "./platform/auth/mailer.js";
+import { MemoryOutboxStore, MySqlOutboxStore, OutboxMailer, type OutboxStore } from "./platform/auth/mail-outbox.js";
+import { MemoryProcessedMailStore, MySqlProcessedMailStore } from "./modules/mail-intake/processed-mail.store.js";
 import { PasswordResetService } from "./platform/auth/password-reset.service.js";
 import {
   MemoryResetTokenStore,
@@ -131,6 +154,8 @@ import { NoBffRecords, SqlBffRecords, type BffRecords } from "./platform/data-ri
 import { DEFAULT_RETENTION, RetentionService } from "./platform/data-rights/retention.js";
 import { SubjectRequestService } from "./platform/data-rights/subject-requests.js";
 import { CustomerExportService } from "./platform/data-rights/customer-export.js";
+import { SelfServiceExport } from "./platform/data-rights/self-service-export.js";
+import { CustomerImportService } from "./platform/data-rights/customer-import.js";
 import { ContractEndService } from "./platform/data-rights/contract-end.js";
 import type { SignInPolicy } from "./config/env.js";
 import { buildIntegrations, type Integrations } from "./platform/integrations/index.js";
@@ -193,13 +218,27 @@ export interface Services {
   changeImpact: ChangeImpactService;
   /** Article workflow and feedback on FAQs and known errors. */
   knowledge: KnowledgeService;
+  /** Second-language (Arabic) fields of catalogue and knowledge content (FUN-06). */
+  translations: TranslationsService;
+  /** The out-of-the-box configuration a fresh installation starts with (FUN-04). */
+  baseline: BaselineService;
   /** Team dispatch: the team queue, "Take it", the assignment rules. */
   dispatch: DispatchService;
   /** Present when MAIL_INTAKE_SOURCE is set. */
   mailIntake?: MailIntakeService;
+  /** Present when EVENTS_TOKEN is set: monitoring events to incidents (ARC-17). */
+  events?: EventIntakeService;
   /** Resolved tickets that close by themselves, and the reminder before. */
   autoClose: AutoCloseService;
+  /** Outgoing email queue with retries; absent when email is not set up (HA-09). */
+  mailOutbox?: OutboxMailer;
+  /** Per-tenant file storage quota (PRF-07). */
+  storageQuota: StorageQuota;
   requestForms: RequestFormsService;
+  /** Customer satisfaction from the portal's ratings (modules/reports). */
+  csat: CsatService;
+  /** Report schedules and their background sender (modules/reports). */
+  reportSchedules: ReportSchedulesService;
   /** The admin import wizard (REST, previewed) and its kept reports. */
   dataImport: DataImportService;
   /** Recurring feeds: iTop's Data Synchro sources. */
@@ -234,8 +273,18 @@ export interface Services {
   subjectRequests: SubjectRequestService;
   /** A customer's full export in open formats (BKP-13). */
   customerExport: CustomerExportService;
+  /** Loads a customer export into this install (BKP-13 round trip). */
+  customerImport: CustomerImportService;
+  /** Admin self-service full export (BKP-13). */
+  selfServiceExport: SelfServiceExport;
   /** Contract-end deletion and its certificate (BKP-14). */
   contractEnd: ContractEndService;
+  /** Security events to SIEMs (SEC-16); absent with SIEM_EXPORT=off. */
+  siem?: SiemExporter;
+  /** Request counts and response times for the internal SLOs (HA-10). */
+  slo: SloRecorder;
+  /** The customer status page's incidents and maintenance (OPS-06). */
+  status: StatusService;
   /** Public API, webhooks and Teams (platform/integrations); absent without INTEGRATIONS config (tests). */
   integrations?: Integrations;
 }
@@ -268,10 +317,14 @@ export interface BuildServicesOptions {
   ticketHandling?: TicketHandlingStore;
   /** Drafts for tests; otherwise in the BFF database, or memory. */
   drafts?: DraftStore;
-  /** Stands in for SMTP in tests; otherwise built from PASSWORD_RESET settings. */
+  /** Stands in for SMTP/Graph in tests; otherwise built from the outbound mail settings. */
   mailer?: Mailer;
+  /** Puts the outbox in front of `mailer` (otherwise an injected mailer is used directly). */
+  mailOutbox?: OutboxStore;
   /** Stands in for the support mailbox in tests. */
   mailSource?: MailSource;
+  /** Stands in for the event queue in tests. */
+  eventQueue?: EventQueue;
   /** Stands in for the Claude API in tests. */
   rcaModel?: RcaModel;
   /** Staff-access grants for tests; otherwise in the BFF database, or memory. */
@@ -389,8 +442,21 @@ export function buildServices(config: Config, options: BuildServicesOptions = {}
   const sessions = options.sessions ?? stores!.sessions;
   const resetTokens = options.resetTokens ?? stores!.resetTokens;
   const mfaStore = options.mfaStore ?? stores!.mfaStore;
-  const signInAudit = options.signInAudit ?? stores!.signInAudit;
+  const storedSignInAudit = options.signInAudit ?? stores!.signInAudit;
+  // SIEM_EXPORT=on: every sign-in audit entry also goes to the SIEM(s).
+  const siem = config.siem ? new SiemExporter(config.siem, options.logger) : undefined;
+  const signInAudit = siem ? new ForwardingSignInAudit(storedSignInAudit, siem) : storedSignInAudit;
   const tenantStore = buildTenantStore(config, stores?.pool, options.tenants);
+  // ARC-02: rate limits count in the BFF database, so every instance behind
+  // the load balancer enforces the same limit. Without one: per instance.
+  useSharedRateStore(
+    stores?.pool && config.rateLimitStore !== "memory" ? new MySqlRateStore(stores.pool as unknown as RateSqlPool) : undefined,
+  );
+  const tenantLimits = config.tenantLimits ?? DEFAULT_TENANT_LIMITS;
+  const storageQuota = new StorageQuota(
+    tenantLimits,
+    stores?.pool ? new MySqlTenantUsageStore(stores.pool) : new MemoryTenantUsageStore(),
+  );
   const staffAccess = new StaffAccessService(
     config.tenancy?.staffAccess ?? { mode: "open", maxHours: 8 },
     options.staffAccess ?? (stores?.pool ? new MySqlStaffAccessStore(stores.pool) : new MemoryStaffAccessStore()),
@@ -398,7 +464,19 @@ export function buildServices(config: Config, options: BuildServicesOptions = {}
   );
   const tenancy = new TenantResolver(tenantStore, config.tenancy ?? { enabled: false, platformLogins: [] }, staffAccess);
   const reset = config.auth.passwordReset;
-  const mailer = options.mailer ?? (reset ? new SmtpMailer(reset) : undefined);
+  // Every email goes through the outbox (HA-09): queued (in the BFF database
+  // when there is one), delivered with retries, so SMTP being down delays
+  // email but fails nothing. MAIL_OUTBOX=off sends directly, as before.
+  const transport = options.mailer ?? (reset ? createMailer(reset) : undefined);
+  const outboxStore =
+    options.mailOutbox ??
+    (options.mailer || config.mailOutbox === false
+      ? undefined
+      : stores?.pool
+        ? new MySqlOutboxStore(stores.pool, new Sealer(config.auth.secret, "mail-outbox"))
+        : new MemoryOutboxStore());
+  const outbox = transport && outboxStore ? new OutboxMailer(transport, outboxStore, options.logger) : undefined;
+  const mailer: Mailer | undefined = outbox ?? transport;
   const dashboards =
     options.dashboards ?? Dashboards.fromFile(config.dashboardsPath, objects, schema);
   const transfer = new TransferService(client, schema);
@@ -417,6 +495,14 @@ export function buildServices(config: Config, options: BuildServicesOptions = {}
   );
   const changeCalendar = new ChangeCalendarService(client, documents, config.itop.timezone, (ids) => changeRisk.levels(ids));
   const knowledge = new KnowledgeService(client, documents, config.itop.timezone);
+  const translations = new TranslationsService(documents);
+  const notifications = new NotificationsService(
+    client,
+    schema,
+    config.appBaseUrl,
+    config.notificationSender,
+    config.itop.timezone,
+  );
   // A FAQ or known error made on any screen starts as a draft.
   objects.addCreateListener((className, object) => knowledge.onCreate(className, object));
   const portal = new PortalService(client, schema, objects);
@@ -475,12 +561,35 @@ export function buildServices(config: Config, options: BuildServicesOptions = {}
         options.logger,
       )
     : undefined;
+  // HA-08: Message-IDs in the BFF database, so a restart never refiles an email.
+  mailIntake?.useStore(stores?.pool ? new MySqlProcessedMailStore(stores.pool) : new MemoryProcessedMailStore());
   // An email from an unknown sender lands in the organisation its domain belongs to.
   mailIntake?.useSenderDomains(async (email) => {
     if (!tenancy.enabled) return undefined;
     const hit = tenantOfEmail(email, await tenantStore.list());
     return hit ? String(hit.orgId) : undefined;
   });
+  // Monitoring events: a durable queue (the BFF database when there is one),
+  // drained in the background lane into incidents.
+  const events = config.events
+    ? new EventIntakeService(
+        { ...DEFAULT_EVENTS, ...config.events },
+        options.eventQueue ?? (stores?.pool ? new MySqlEventQueue(stores.pool) : new MemoryEventQueue()),
+        {
+          create: async ({ title, description, severity }) => {
+            const created = await incidents.create({ title, description, origin: "monitoring", ...urgencyImpact(severity) });
+            return { id: String(created.id), ref: created.ref };
+          },
+          addLogEntry: async (id, text) => {
+            await incidents.addLogEntry(id, text);
+          },
+        },
+        options.logger,
+      )
+    : undefined;
+  if (events && !stores?.pool) {
+    options.logger?.warn({}, "event intake: no BFF database (SESSION_STORE=mysql), so queued events are lost on restart");
+  }
   // One check per tenant, then one for the organisations no tenant owns.
   const autoClose = new AutoCloseService(
     client,
@@ -501,8 +610,30 @@ export function buildServices(config: Config, options: BuildServicesOptions = {}
     options.logger,
   );
   const passwordReset = new PasswordResetService(client, auth, resetTokens, sessions, mailer, reset);
+  // Customer satisfaction, and report schedules sent in the background per
+  // tenant (REPORT_SCHEDULES; never without a mail server).
+  const csat = new CsatService(client, config.itop.timezone, documents);
+  portal.useRatingRecorder((id, score) => csat.markRated(id, score));
+  const reportsConfig = config.reportSchedules ?? { enabled: false, checkIntervalMs: 0, timeZone: config.itop.timezone };
+  const reportSchedules = new ReportSchedulesService(
+    documents,
+    new ReportBuilder(client, csat, reportsConfig.timeZone),
+    async () => {
+      if (!tenancy.enabled) return [{ key: "" }];
+      const tenants = await tenantStore.list();
+      return [...tenants.filter((t) => t.status === "active").map((t) => ({ key: t.id, tenant: scopeOf(t) })), { key: "" }];
+    },
+    {
+      defaultTimeZone: reportsConfig.timeZone,
+      intervalMs: reportsConfig.enabled ? reportsConfig.checkIntervalMs : 0,
+      productName: config.publicName ?? "Servicedesk",
+      ...(mailer ? { mailer } : {}),
+      ...(options.logger ? { logger: options.logger } : {}),
+    },
+  );
 
   const bffRecords = options.bffRecords ?? (stores?.pool ? new SqlBffRecords(stores.pool) : new NoBffRecords());
+  const customerExport = new CustomerExportService(client, bffRecords);
   const services: Services = {
     config,
     schema,
@@ -510,7 +641,8 @@ export function buildServices(config: Config, options: BuildServicesOptions = {}
     dashboards,
     client,
     objects,
-    attachments: new AttachmentsService(objects, schema, client),
+    attachments: withQuota(new AttachmentsService(objects, schema, client), storageQuota),
+    storageQuota,
     lookups: new LookupsService(client, schema, config.lookupCacheTtlMs),
     relations,
     history: new HistoryService(client, schema, config.itop.timezone),
@@ -521,14 +653,13 @@ export function buildServices(config: Config, options: BuildServicesOptions = {}
     mfa: new MfaService(mfaStore, policy),
     ...(policy.sso ? { sso: new SsoService(policy.sso, new Sealer(config.auth.secret, "sso-state")) } : {}),
     signInAudit,
+    ...(siem ? { siem } : {}),
+    slo: new SloRecorder(),
+    status: new StatusService(config.statusFile, Date.now, options.logger),
     passwordReset,
-    notifications: new NotificationsService(
-      client,
-      schema,
-      config.appBaseUrl,
-      config.notificationSender,
-      config.itop.timezone,
-    ),
+    notifications,
+    translations,
+    baseline: new BaselineService(client, translations, notifications),
     inbox: new InboxService(client, config.itop.timezone),
     audit: new AuditService(client, schema),
     users: new UsersService(client, objects, auth, sessions, tenancy),
@@ -540,7 +671,9 @@ export function buildServices(config: Config, options: BuildServicesOptions = {}
     currentContact,
     incidents,
     ...(mailIntake ? { mailIntake } : {}),
+    ...(events ? { events } : {}),
     autoClose,
+    ...(outbox ? { mailOutbox: outbox } : {}),
     ticketExtras,
     problems: new ProblemsService(objects, client, config.itop.timezone),
     rca,
@@ -554,6 +687,8 @@ export function buildServices(config: Config, options: BuildServicesOptions = {}
     changeRisk,
     changePir: new ChangePirService(client, documents, config.itop.timezone),
     dispatch,
+    csat,
+    reportSchedules,
     requestForms: new RequestFormsService(
       client,
       options.requestForms ?? (stores?.pool ? new MySqlRequestFormStore(stores.pool) : new MemoryRequestFormStore()),
@@ -586,7 +721,9 @@ export function buildServices(config: Config, options: BuildServicesOptions = {}
     bffRecords,
     retention: new RetentionService(client, bffRecords, config.retention ?? DEFAULT_RETENTION, () => new Date(), options.logger),
     subjectRequests: new SubjectRequestService(client, bffRecords, sessions, mfaStore),
-    customerExport: new CustomerExportService(client, bffRecords),
+    customerExport,
+    customerImport: new CustomerImportService(client, schema),
+    selfServiceExport: new SelfServiceExport(customerExport, documents, config.dataExportDir ?? "./data-exports", options.logger),
     contractEnd: new ContractEndService(client, bffRecords),
   };
   wireUsage(services, options);
@@ -664,3 +801,8 @@ export {
   IncidentsService,
   DirectoryService,
 };
+
+function withQuota(attachments: AttachmentsService, quota: StorageQuota): AttachmentsService {
+  attachments.useStorageQuota(quota);
+  return attachments;
+}

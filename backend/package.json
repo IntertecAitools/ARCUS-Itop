@@ -16,6 +16,9 @@
     "schema:pull": "node scripts/pull-schema.mjs",
     "smoke": "node --import tsx scripts/smoke.ts",
     "api:check": "node scripts/api-check.mjs",
+    "perf:gate": "node scripts/load/ci-perf.mjs",
+    "perf:stress": "node scripts/load/stress-test.mjs",
+    "perf:events": "node scripts/load/events-load.mjs",
     "api:openapi": "node --import tsx scripts/openapi.ts",
     "eval:ai": "node --import tsx eval/run.ts",
     "idp:dev": "node scripts/dev-idp.mjs",
@@ -23,6 +26,7 @@
     "approvals:setup": "node --import tsx scripts/approvals-setup.ts",
     "tenants": "node --import tsx scripts/tenants.ts",
     "licence": "node --import tsx scripts/licence.ts",
+    "docs:editions": "node --import tsx scripts/service-descriptions.ts",
     "data": "node --import tsx scripts/data.ts",
     "e2e:tenancy": "node scripts/e2e-tenancy.mjs",
     "e2e:tenant-admin": "node scripts/e2e-tenant-admin.mjs",
@@ -37,10 +41,14 @@
     "e2e:dispatch": "node --import tsx scripts/e2e-dispatch.mjs",
     "e2e:auto-close": "node --import tsx scripts/e2e-auto-close.mjs",
     "e2e:data-import": "node --import tsx scripts/e2e-data-import.mjs",
+    "e2e:migration-trial": "node --import tsx scripts/e2e-migration-trial.mjs",
     "e2e:ticket-handling": "node --import tsx scripts/e2e-ticket-handling.mjs",
     "e2e:change-knowledge": "node --import tsx scripts/e2e-change-knowledge.mjs",
     "e2e:licensing": "node --import tsx scripts/e2e-licensing.mjs",
-    "e2e:tenancy-switch": "node --import tsx scripts/e2e-tenancy-switch.mjs"
+    "e2e:tenancy-switch": "node --import tsx scripts/e2e-tenancy-switch.mjs",
+    "e2e:events": "node scripts/e2e-events.mjs",
+    "practice:run": "node scripts/practice-run.mjs",
+    "baseline": "node --import tsx scripts/baseline.ts"
   },
   "dependencies": {
     "@anthropic-ai/bedrock-sdk": "^1.1.0",

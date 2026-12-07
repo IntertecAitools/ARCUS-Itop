@@ -7,6 +7,7 @@ import {
   classParamSchema,
   idParamSchema,
   importRequestSchema,
+  jobParamSchema,
   logParamSchema,
   reportParamSchema,
   syncRunSchema,
@@ -18,6 +19,11 @@ import { MAX_UPLOAD_BYTES, readTable } from "./table.js";
 
 /** Files travel as base64 in JSON (4/3 of their size), rows as JSON arrays. */
 const BODY_LIMIT = Math.ceil((MAX_UPLOAD_BYTES * 4) / 3) + 1024 * 1024;
+/**
+ * A read file's rows sent back as JSON: every cell quoted, plus brackets
+ * and commas, can be a few times the file (up to MAX_IMPORT_ROWS rows).
+ */
+const ROWS_BODY_LIMIT = 4 * MAX_UPLOAD_BYTES;
 
 /**
  * Admin data import (a file, mapped, previewed, written through REST) and
@@ -40,16 +46,30 @@ export function registerDataImportRoutes(app: FastifyInstance, services: Service
   });
 
   /** The dry run: what the import would do to each row. Writes nothing. */
-  app.post(`${base}/:class/preview`, { bodyLimit: BODY_LIMIT }, async (request) => {
+  app.post(`${base}/:class/preview`, { bodyLimit: ROWS_BODY_LIMIT }, async (request) => {
     const { class: className } = parse(classParamSchema, request.params, "path parameters");
     return dataImport.plan(className, parse(importRequestSchema, request.body, "request body"));
   });
 
-  app.post(`${base}/:class/run`, { bodyLimit: BODY_LIMIT }, async (request, reply) => {
+  /** Runs it within the request: for small files and scripts. The screen uses start. */
+  app.post(`${base}/:class/run`, { bodyLimit: ROWS_BODY_LIMIT }, async (request, reply) => {
     const { class: className } = parse(classParamSchema, request.params, "path parameters");
     const report = await dataImport.run(className, parse(importRequestSchema, request.body, "request body"));
     reply.code(201);
     return report;
+  });
+
+  /** Runs it in the background, in batches; answers with the job to poll. */
+  app.post(`${base}/:class/start`, { bodyLimit: ROWS_BODY_LIMIT }, async (request, reply) => {
+    const { class: className } = parse(classParamSchema, request.params, "path parameters");
+    const job = dataImport.start(className, parse(importRequestSchema, request.body, "request body"));
+    reply.code(202);
+    return job;
+  });
+
+  app.get(`${base}/jobs/:id`, async (request) => {
+    const { id } = parse(jobParamSchema, request.params, "path parameters");
+    return dataImport.job(id);
   });
 
   app.get(`${base}/reports`, async () => ({ reports: await dataImport.listReports() }));

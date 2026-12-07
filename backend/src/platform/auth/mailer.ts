@@ -1,6 +1,7 @@
 import { createTransport } from "nodemailer";
 
 import type { PasswordResetConfig } from "../../config/env.js";
+import { GraphMailer } from "./graph-mail.js";
 
 export interface Mail {
   to: string;
@@ -9,6 +10,13 @@ export interface Mail {
   html: string;
   /** Extra headers, e.g. Auto-Submitted on automatic answers. */
   headers?: Record<string, string>;
+  /**
+   * Same key, same email: the outbox (mail-outbox.ts) queues it once, so a
+   * job that runs again after a crash does not send it twice. Not sent.
+   */
+  dedupeKey?: string;
+  /** Files built in memory (e.g. a scheduled report's CSV); never read from disk or a URL. */
+  attachments?: Array<{ filename: string; content: string; contentType: string }>;
 }
 
 /** Sends email. An interface so tests can capture what would be sent. */
@@ -21,6 +29,7 @@ export class SmtpMailer implements Mailer {
 
   constructor(private readonly config: PasswordResetConfig) {
     const { smtp } = config;
+    if (!smtp) throw new Error("SmtpMailer needs the SMTP_* settings.");
     this.transport = createTransport({
       host: smtp.host,
       port: smtp.port,
@@ -37,4 +46,12 @@ export class SmtpMailer implements Mailer {
   async send(mail: Mail): Promise<void> {
     await this.transport.sendMail({ from: this.config.from, ...mail });
   }
+}
+
+/** The configured outbound path: Microsoft Graph (MAIL_OUTBOUND=graph) or SMTP. */
+export function createMailer(config: PasswordResetConfig): Mailer {
+  if (config.transport === "graph" && config.graph) {
+    return new GraphMailer({ from: config.from, graph: config.graph });
+  }
+  return new SmtpMailer(config);
 }

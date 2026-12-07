@@ -10,6 +10,7 @@ import type { DateRange } from '../types';
 import {
   CategoryBreakdownCard,
   ChangeCalendarCard,
+  CsatCard,
   IncidentTrendCard,
   KnowledgeArticlesCard,
   KpiRow,
@@ -109,6 +110,9 @@ export function DashboardPage() {
             <MyAssignmentsCard data={data?.myAssignments} isLoading={isLoading} />
           </div>
         </div>
+
+        {/* What requesters think: a row of its own, laid out in three columns inside. */}
+        <CsatCard range={range} />
 
         <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
           <div className="xl:col-span-5">

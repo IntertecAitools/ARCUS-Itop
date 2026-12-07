@@ -1,0 +1,21 @@
+first_name,name,email,org_id->name,location_id->name,function,phone,manager_id->email
+Ahmed,Al Mansoori,ahmed.almansoori@gulflogistics.test,Gulf Logistics,Gulf Logistics HQ,Operations manager,+971 2 555 1001,
+Fatima,Al Hashimi,fatima.alhashimi@gulflogistics.test,Gulf Logistics,Gulf Logistics HQ,Logistics coordinator,+971 2 555 1002,ahmed.almansoori@gulflogistics.test
+Rashid,Al Nuaimi,rashid.alnuaimi@gulflogistics.test,Gulf Logistics,Gulf Logistics HQ,Logistics coordinator,+971 2 555 1003,ahmed.almansoori@gulflogistics.test
+Mariam,Al Ketbi,mariam.alketbi@gulflogistics.test,Gulf Logistics,Gulf Logistics HQ,Logistics coordinator,+971 2 555 1004,ahmed.almansoori@gulflogistics.test
+Khalid,Al Shamsi,khalid.alshamsi@gulflogistics.test,Gulf Logistics,Gulf Logistics HQ,Logistics coordinator,+971 2 555 1005,ahmed.almansoori@gulflogistics.test
+Noura,Al Zaabi,noura.alzaabi@gulflogistics.test,Gulf Logistics,Gulf Logistics HQ,Logistics coordinator,+971 2 555 1006,ahmed.almansoori@gulflogistics.test
+Yousef,Al Mazrouei,yousef.almazroueigulflogistics.test,Gulf Logistics,Gulf Logistics HQ,Logistics coordinator,+971 2 555 1007,ahmed.almansoori@gulflogistics.test
+Aisha,Al Suwaidi,aisha.alsuwaidi@gulflogistics.test,Gulf Logistics,Gulf Logistics HQ,Logistics coordinator,+971 2 555 1008,ahmed.almansoori@gulflogistics.test
+Hamdan,Al Marzooqi,hamdan.almarzooqi@gulflogistics.test,Gulf Logistics,Gulf Logistics HQ,Logistics coordinator,+971 2 555 1009,ahmed.almansoori@gulflogistics.test
+Salma,Al Falasi,salma.alfalasi@gulflogistics.test,Gulf Logistics,Gulf Logistics HQ,Logistics coordinator,+971 2 555 1010,ahmed.almansoori@gulflogistics.test
+Tariq,Al Qubaisi,tariq.alqubaisi@gulflogistics.test,Gulf Logistics,Gulf Logistics HQ,Logistics coordinator,+971 2 555 1011,ahmed.almansoori@gulflogistics.test
+Hessa,Al Mheiri,hessa.almheiri@gulflogistics.test,Gulf Logistics,Gulf Logistics HQ,Logistics coordinator,+971 2 555 1012,ahmed.almansoori@gulflogistics.test
+Faisal,Al Dhaheri,faisal.aldhaheri@gulflogistics.test,Gulf Logistics,Gulf Logistics HQ,Logistics coordinator,+971 2 555 1013,ahmed.almansoori@gulflogistics.test
+Latifa,Al Kaabi,latifa.alkaabi@gulflogistics.test,Gulf Logistic,Gulf Logistics HQ,Logistics coordinator,+971 2 555 1014,ahmed.almansoori@gulflogistics.test
+Majid,Al Romaithi,majid.alromaithi@gulflogistics.test,Gulf Logistics,Gulf Logistics HQ,Logistics coordinator,+971 2 555 1015,ahmed.almansoori@gulflogistics.test
+Shamsa,Al Neyadi,shamsa.alneyadi@gulflogistics.test,Gulf Logistics,Gulf Logistics HQ,Logistics coordinator,+971 2 555 1016,ahmed.almansoori@gulflogistics.test
+Saeed,Al Muhairi,saeed.almuhairi@gulflogistics.test,Gulf Logistics,Gulf Logistics HQ,Logistics coordinator,+971 2 555 1017,ahmed.almansoori@gulflogistics.test
+Reem,Al Blooshi,reem.alblooshi@gulflogistics.test,Gulf Logistics,Gulf Logistics HQ,Logistics coordinator,+971 2 555 1018,ahmed.almansoori@gulflogistics.test
+Hassan,Al Ameri,hassan.alameri@gulflogistics.test,Gulf Logistics,Gulf Logistics HQ,Logistics coordinator,+971 2 555 1019,ahmed.almansoori@gulflogistics.test
+Amna,Al Hammadi,amna.alhammadi@gulflogistics.test,Gulf Logistics,Gulf Logistics HQ,Logistics coordinator,+971 2 555 1020,ahmed.almansoori@gulflogistics.test

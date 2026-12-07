@@ -39,6 +39,19 @@ All of this already runs in the pipeline unless marked *manual*:
    template and reviewed with the pull request that bumps the version.
 6. *Manual* approval in CodePipeline by a second person (not the author of
    the last change), after reading the notes.
+7. *Manual*, feature releases: the architecture overview
+   (`docs/product/03-architecture.md`) is checked against the release and
+   its "Last updated" line refreshed, so customer security reviews get a
+   current picture (ARC-18).
+8. *Manual*, feature releases: the production slow-query log and
+   `ops/perf/db-review.sql` are reviewed; findings go in the release notes
+   (PRF-12; `docs/performance-db-tuning.md`).
+9. *Manual*, feature releases: the security review of the secure
+   development policy (SEC-01 §7): threat models touched by the release
+   reviewed (`docs/security/threat-models/`), open findings within PAT-03
+   targets, SBOM and signatures present; signed by the Security lead and
+   recorded in the release notes ("Security review"). Maintenance releases
+   and hotfixes do steps 3–5 of SEC-01 §7 only.
 
 ## 3. Branches and tags
 

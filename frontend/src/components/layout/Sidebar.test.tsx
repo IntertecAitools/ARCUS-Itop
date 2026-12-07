@@ -83,6 +83,7 @@ describe('sidebarGroups', () => {
       'sla',
       'service-levels',
       'business-hours',
+      'report-schedules',
     ]);
   });
 

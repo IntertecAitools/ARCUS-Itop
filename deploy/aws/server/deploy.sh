@@ -7,13 +7,17 @@
 #
 #  1. writes prod.env and itop.env from SSM Parameter Store (<PARAM_PATH>/prod-env/*,
 #     <PARAM_PATH>/itop-env/*) into /opt/arcus/shared, mode 600;
-#  2. backs up the running release (databases + iTop files) and copies it to S3;
+#  2. backs up the running release (databases + iTop files), checks the backup
+#     (deploy/verify-backup.sh: gzip -t, tar -tzf; a bad one stops the deploy
+#     before anything changes) and copies it to S3;
 #  3. pulls the images from ECR, checks their signatures when SIGNING_KEY is
 #     given (image signing on: an unsigned image stops the deploy before
 #     anything is touched), and starts the new release;
 #  4. installs iTop on the first deploy, runs iTop's upgrade when the iTop image
 #     changed, otherwise re-applies iTop's settings (itop-setup);
 #  5. waits until `web` is healthy (nginx -> BFF -> iTop sign-in);
+#     then runs the smoke test (deploy/smoke/post-deploy-smoke.sh); a failed
+#     smoke test fails the deploy;
 #  6. on any failure after step 3, starts the previous release again and fails;
 #  7. turns the server's monitoring jobs on or off (MONITORING = on / off,
 #     the pipeline's MONITORING_ENABLED; server/monitoring/install.sh).
@@ -45,6 +49,16 @@ PREV_REL=$ROOT/releases/$PREV_APP
 export ARCUS_REGISTRY=$IMAGE_BASE
 export ARCUS_ENV_FILE=$SHARED/prod.env
 export ITOP_ENV_FILE=$SHARED/itop.env
+# The status page's incidents file (OPS-06) and the SIEM export's files
+# (SEC-16: SIEM_TENANTS_FILE, SIEM_TLS_CA_FILE), kept across releases.
+export STATUS_DIR=$ROOT/status SIEM_DIR=$SHARED/siem
+mkdir -p "$STATUS_DIR" "$SIEM_DIR"
+# Monthly backup copies and shipped binary logs (docker/backup/backup.sh,
+# binlog-ship.sh), kept across releases, root only like the backups.
+export BACKUP_ARCHIVE_DIR=${BACKUP_ARCHIVE_DIR:-$ROOT/backups-archive}
+ARCHIVE_DIR=$BACKUP_ARCHIVE_DIR
+mkdir -p "$ARCHIVE_DIR"
+chmod 700 "$ARCHIVE_DIR"
 
 # docker compose for a release folder, with that release's image tags.
 dc() {
@@ -78,11 +92,31 @@ log "settings written ($(wc -l < "$SHARED/prod.env") + $(wc -l < "$SHARED/itop.e
 # --- 2. Backup of what runs now.
 if [ -f "$STATE/installed" ] && [ -n "$PREV_APP" ] && [ -d "$PREV_REL" ]; then
   log "backup before deploying"
+  touch "$STATE/backup-start"
   dc "$PREV_REL" "$PREV_APP" "$PREV_ITOP" run --rm backup backup
+  # INS-09: the backup must be readable before anything changes (gzip -t,
+  # tar -tzf, a complete dump). A bad backup stops the deploy here, with the
+  # running release untouched.
+  if ! bash "$REL/deploy/verify-backup.sh" --newest "$ROOT/backups" --newer-than "$STATE/backup-start"; then
+    log "FAILED: the pre-deploy backup did not pass its check; nothing was changed"
+    exit 1
+  fi
+  log "pre-deploy backup checked"
   if [ "$BACKUP_BUCKET" != none ]; then
     aws s3 sync "$ROOT/backups" "s3://$BACKUP_BUCKET/daily/" --region "$REGION" --only-show-errors
     log "backup copied to s3://$BACKUP_BUCKET/daily/"
   fi
+fi
+
+# Monthly copies (BKP-11) and shipped binary logs (BKP-01) live beside the
+# daily folders, never inside them (the nightly copy to daily/ must not take
+# them). With a bucket, a host job copies them to monthly/ and binlog/.
+if [ "$BACKUP_BUCKET" != none ]; then
+  cat > /etc/cron.d/arcus-archive-s3 <<CRON
+SHELL=/bin/bash
+*/10 * * * * root [ -d $ARCHIVE_DIR/binlog ] && /usr/local/bin/aws s3 sync $ARCHIVE_DIR/binlog s3://$BACKUP_BUCKET/binlog/ --region $REGION --only-show-errors
+45 3 * * * root [ -d $ARCHIVE_DIR/monthly ] && /usr/local/bin/aws s3 sync $ARCHIVE_DIR/monthly s3://$BACKUP_BUCKET/monthly/ --region $REGION --only-show-errors
+CRON
 fi
 
 # --- 3. New images, new release.
@@ -165,6 +199,14 @@ if [ ! -f "$STATE/approvals.done" ]; then
   fi
 fi
 
+# --- 6. Smoke test (INS-07): the app, the API through nginx, and the BFF's
+# sign-in to the engine, read-only. A failure fails the deploy (and, through
+# the trap, rolls back to the previous release). Logged to the deploy output
+# and to $STATE/smoke.log.
+log "smoke test"
+bash "$REL/deploy/smoke/post-deploy-smoke.sh" --url "http://127.0.0.1:${WEB_PORT:-8088}" \
+  --bff-container "$(dc "$REL" "$APP_TAG" "$ITOP_TAG" ps -q bff)" --log "$STATE/smoke.log"
+
 trap - ERR
 echo "$APP_TAG" > "$STATE/app_tag"
 date -u +%FT%TZ > "$STATE/deployed_at"
@@ -177,11 +219,17 @@ docker image prune -af --filter "until=168h" >/dev/null || true
 # alarms). A problem here never fails a deploy that is already live.
 PROJECT=$(echo "$PARAM_PATH" | cut -d/ -f2)
 if [ "$MONITORING" = on ]; then
-  bash "$REL/deploy/aws/server/monitoring/install.sh" on "$REGION" "$PROJECT" "$BACKUP_BUCKET" ||
+  bash "$REL/deploy/aws/server/monitoring/install.sh" on "$REGION" "$PROJECT" "$BACKUP_BUCKET" "${WEB_PORT:-8088}" ||
     log "WARNING: could not turn the monitoring jobs on"
 else
   bash "$REL/deploy/aws/server/monitoring/install.sh" off || true
 fi
+
+# Operator tools on the PATH, pointing at this release (docs/operations/):
+# arcus-diag (OPS-10), arcus-capacity-report (OPS-08), arcus-status (OPS-06).
+ln -sfn "$REL/ops/diag/arcus-diag.sh" /usr/local/bin/arcus-diag || true
+ln -sfn "$REL/ops/capacity/arcus-capacity-report.sh" /usr/local/bin/arcus-capacity-report || true
+ln -sfn "$REL/ops/status/status.sh" /usr/local/bin/arcus-status || true
 
 dc "$REL" "$APP_TAG" "$ITOP_TAG" ps --format "table {{.Service}}\t{{.Status}}"
 log "DONE: $APP_TAG is live"

@@ -155,3 +155,41 @@ export interface DashboardOverview {
   changeCalendar: ChangeEvent[];
   knowledgeArticles: KnowledgeArticle[];
 }
+
+/* Customer satisfaction. Mirrors the BFF's modules/reports/reports.types.ts (CsatSummary). */
+
+export type CsatScore = 1 | 2 | 3 | 4;
+
+export interface CsatGroup {
+  name: string;
+  responses: number;
+  /** Mean score, 1 to 4. */
+  average: number;
+  /** Share scoring 3 or 4, 0 to 1. */
+  satisfied: number;
+}
+
+export interface CsatComment {
+  id: string;
+  ref: string;
+  title: string;
+  score: CsatScore;
+  comment: string;
+  ratedAt: string;
+  team: string;
+  agent: string;
+}
+
+export interface CsatSummary {
+  days: number;
+  since: string;
+  responses: number;
+  average: number | null;
+  satisfied: number | null;
+  distribution: Array<{ score: CsatScore; count: number }>;
+  trend: Array<{ weekStart: string; responses: number; average: number | null }>;
+  byTeam: CsatGroup[];
+  byAgent: CsatGroup[];
+  recentComments: CsatComment[];
+  truncated: boolean;
+}

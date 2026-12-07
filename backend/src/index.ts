@@ -1,5 +1,6 @@
 import { buildApp } from "./app.js";
 import { loadConfig } from "./config/env.js";
+import { runAsServiceAccount } from "./core/request-context.js";
 
 async function main(): Promise<void> {
   const config = loadConfig();
@@ -54,6 +55,17 @@ async function main(): Promise<void> {
   );
 
   await app.listen({ host: config.server.host, port: config.server.port });
+
+  // A fresh installation starts with the baseline configuration (FUN-04):
+  // services, SLAs, a support contract, help articles, notification rules.
+  // Idempotent, so it is safe on every start; a failure is logged only.
+  if (config.baselineOnStart) {
+    void runAsServiceAccount(() =>
+      services.baseline.apply(config.defaultOrgId ? { orgId: Number(config.defaultOrgId) } : {}),
+    )
+      .then((r) => app.log.info({ created: r.created, notifications: r.notifications, note: r.notificationsNote }, "Baseline configuration applied"))
+      .catch((error: unknown) => app.log.warn({ err: error }, "Baseline configuration not applied"));
+  }
 
   // Attachments uploaded before their organisation was recorded are hidden
   // from every user limited to some organisations. Repaired once per start,
