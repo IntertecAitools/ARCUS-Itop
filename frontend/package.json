@@ -12,6 +12,7 @@
     "preview": "vite preview",
     "typecheck": "tsc -b --noEmit",
     "test": "vitest run",
+    "test:coverage": "vitest run --coverage",
     "test:watch": "vitest",
     "e2e": "playwright test",
     "e2e:live": "node tests/journeys/support/run-live.mjs"
@@ -50,6 +51,7 @@
     "@types/react": "^19.0.7",
     "@types/react-dom": "^19.0.3",
     "@vitejs/plugin-react": "^4.3.4",
+    "@vitest/coverage-v8": "^2.1.9",
     "axe-core": "^4.14.0",
     "jsdom": "^26.0.0",
     "msw": "^2.7.0",

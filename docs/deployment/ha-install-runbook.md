@@ -21,6 +21,7 @@ Not covered by this runbook: a second region (disaster recovery: docs/operations
 
 - [ ] Cluster: Kubernetes 1.36 or 1.37, 3+ nodes of 8 vCPU / 32 GiB in 3 zones, metrics-server, an ingress controller with 2+ replicas.
 - [ ] Storage: a default ReadWriteOnce class and a ReadWriteMany class (Azure Files Premium, EFS, CephFS, NetApp, Longhorn RWX).
+- [ ] The ReadWriteMany volume's root is writable by uid/gid 33 (the engine runs as www-data). Many RWX drivers ignore `fsGroup`: on EFS use an access point with PosixUser 33:33 and root directory owner 33:33; on Azure Files NFS or any NFS export, `chown 33:33` the export root; on Azure Files SMB, mount options `uid=33,gid=33`.
 - [ ] Database: a MySQL 8.4 HA instance, `max_allowed_packet` ≥ 64M, reachable from the cluster; an admin login for the DBA to run the CREATE statements.
 - [ ] DNS name and TLS certificate (or cert-manager with an issuer).
 - [ ] Mail relay host, port, account; outbound allowed.

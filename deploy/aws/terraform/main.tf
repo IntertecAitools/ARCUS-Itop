@@ -21,12 +21,28 @@ resource "aws_security_group" "server" {
   description = "Arcus Servicedesk: app port from CloudFront only, no SSH"
   vpc_id      = var.vpc_id
 
-  ingress {
-    description     = "App (web container) from CloudFront"
-    from_port       = 8088
-    to_port         = 8088
-    protocol        = "tcp"
-    prefix_list_ids = [data.aws_ec2_managed_prefix_list.cloudfront.id]
+  # Closed once origin TLS is complete (edge-security.tf, origin_tls_close_http).
+  dynamic "ingress" {
+    for_each = var.origin_tls_close_http ? [] : [8088]
+    content {
+      description     = "App (web container) from CloudFront"
+      from_port       = ingress.value
+      to_port         = ingress.value
+      protocol        = "tcp"
+      prefix_list_ids = [data.aws_ec2_managed_prefix_list.cloudfront.id]
+    }
+  }
+
+  # DPP-06, origin TLS (edge-security.tf, origin_tls_domain): HTTPS from CloudFront only.
+  dynamic "ingress" {
+    for_each = var.origin_tls_domain != "" ? [443] : []
+    content {
+      description     = "HTTPS (origin TLS) from CloudFront"
+      from_port       = ingress.value
+      to_port         = ingress.value
+      protocol        = "tcp"
+      prefix_list_ids = [data.aws_ec2_managed_prefix_list.cloudfront.id]
+    }
   }
 
   egress {
