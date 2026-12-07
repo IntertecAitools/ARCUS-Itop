@@ -19,6 +19,14 @@ variable "github_oidc_provider_arn" {
   default = ""
 }
 
+# The repository's OIDC subject prefix when it uses immutable subject claims
+# (gh api repos/<owner>/<repo>/actions/oidc/customization/sub ->
+# sub_claim_prefix, e.g. "repo:Owner@123/Repo@456"). Empty: plain names only.
+variable "github_oidc_sub_prefix" {
+  type    = string
+  default = ""
+}
+
 locals {
   drift        = var.drift_check_enabled ? 1 : 0
   oidc_arn     = var.github_oidc_provider_arn != "" ? var.github_oidc_provider_arn : try(aws_iam_openid_connect_provider.github[0].arn, "")
@@ -45,7 +53,12 @@ resource "aws_iam_role" "drift" {
       Condition = {
         StringEquals = { "token.actions.githubusercontent.com:aud" = "sts.amazonaws.com" }
         # The drift workflow on the default branch only (schedule and manual runs).
-        StringLike = { "token.actions.githubusercontent.com:sub" = "repo:${var.github_repository}:ref:refs/heads/${var.github_branch}" }
+        # Both subject forms: the plain one and, when the repository uses
+        # GitHub's immutable subject claims, owner@id/repo@id.
+        StringLike = { "token.actions.githubusercontent.com:sub" = compact([
+          "repo:${var.github_repository}:ref:refs/heads/${var.github_branch}",
+          var.github_oidc_sub_prefix != "" ? "${var.github_oidc_sub_prefix}:ref:refs/heads/${var.github_branch}" : "",
+        ]) }
       }
     }]
   })
