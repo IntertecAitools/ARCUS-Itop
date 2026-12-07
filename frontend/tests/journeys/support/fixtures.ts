@@ -53,6 +53,14 @@ export const test = base.extend<{ guard: void }>({
     async ({ page }, use) => {
       const problems: string[] = [];
       page.on('pageerror', (e) => problems.push(`page error: ${e.message}`));
+      // Every journey is a brand-new browser, so the first-use welcome tour (DOC-07)
+      // would open over the shell and catch the clicks. Mark it seen; the tour has
+      // its own tests (src/features/help/Help.test.tsx).
+      await page.addInitScript(() => {
+        if (localStorage.getItem('arcus.tours') === null) {
+          localStorage.setItem('arcus.tours', JSON.stringify({ state: { seen: { welcome: true } }, version: 0 }));
+        }
+      });
       if (!isLive) {
         // Refused, not aborted: a request cancelled by a navigation is not a gap in the mocks.
         page.on('requestfailed', (r) => {
