@@ -1,0 +1,30 @@
+# Air-gapped install (ARC-14, docs/deployment/air-gapped-install.md). Layer on your own values:
+#   helm upgrade --install arcus chart/arcus-<version>.tgz -f my-values.yaml -f values-airgap.yaml
+# Every image comes from the site's registry (filled by mirror-images.sh), and no pod
+# can open a connection outside the cluster except to the addresses you list.
+global:
+  imageRegistry: registry.corp.example/arcus/     # your registry, trailing slash
+database:
+  image: { useGlobalRegistry: true }
+backup:
+  image: { useGlobalRegistry: true }
+bff:
+  env:
+    LOG_LEVEL: info
+    # AI drafting: off, or RCA_AI_BASE_URL pointing at an AI gateway inside the site
+    # (with ANTHROPIC_API_KEY = the gateway's key in bff.extraEnv from your Secret).
+    RCA_AI: "off"
+    # Licence: activate with a request file (no LICENCE_ACTIVATION_URL); leave
+    # LICENCE_REVOCATION_URL unset and import revocation lists with the update bundles.
+networkPolicy:
+  enabled: true
+  egress:
+    restrict: true
+    dnsSelector:
+      - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: kube-system } }
+        podSelector: { matchLabels: { k8s-app: kube-dns } }
+    # Add the site's database, mail relay and identity provider here:
+    allow: []
+    #  - { cidr: 10.20.30.40/32, ports: [3306] }
+    #  - { cidr: 10.20.30.50/32, ports: [25, 587] }
+    #  - { cidr: 10.20.40.10/32, ports: [443] }

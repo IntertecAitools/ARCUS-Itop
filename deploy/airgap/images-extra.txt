@@ -1,0 +1,4 @@
+# Images an air-gapped site needs besides the chart's own (one per line).
+# The chart's images (web, bff, engine, mysql) are found by `helm template`.
+# Failure tests (deploy/ha-tests) run a curl prober:
+curlimages/curl:8.17.0

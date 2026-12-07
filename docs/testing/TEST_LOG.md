@@ -4,6 +4,74 @@ Every test run, newest last. Entries are appended automatically by `.claude/hook
 
 ## Sessions
 
+### 2026-12-07 (later) — PR #100 (HA and air-gap) merged with `main` again after #108 and #110
+
+Text conflicts: `.github/workflows/ci.yml` (guard-rail list: main's licence and schema checks, plus this PR's egress check and proxy/CA render step; both kept) and `TEST_LOG.md` (both kept). **Not flagged by git, found by the checks:** main's new strict `values.schema.json` (unknown keys refused) and licence/EULA gate broke this PR's chart additions. Fixed in this merge:
+
+- `values.schema.json`: added `outbound` (proxy, caBundle), `networkPolicy.egress` (restrict, dnsSelector, allow[] with cidr/ports), `preStopSleepSeconds` on web/bff/worker. Without this, every render failed with "additional properties 'outbound' not allowed".
+- `deploy/ha-tests/values-kind.yaml`: `licence.acceptEula/acceptedBy`, `mode: warn` (test cluster, no licence key); the kind render (CI and `kind-up.sh`) failed without it.
+- `deploy/airgap/bundle-images.sh`: placeholder passwords now meet the engine password policy, and licence values set; the image-list render failed (and, as designed, the script stopped).
+- `scan-outbound-urls.mjs`: 3 new hosts from main explained, all never fetched: `docs.clamav.net` (comment), `schemas.xmlsoap.org` and `schemas.microsoft.com` (SAML claim type names).
+- CI: new guard rail, a typo under `outbound` is refused by the schema.
+
+| What | Result |
+|---|---|
+| `helm lint --strict` (ci-values) | pass |
+| `helm template` × Kubernetes 1.36 and 1.37 × defaults, values-ha, values-airgap, values-external-db, values-openshift, values-ha+values-kind; values-ha+values-kind alone | all render (after the fixes above) |
+| Guard rails: 13 (main's 11 + egress cidr + outbound typo) | all refuse with the right message |
+| Proxy/CA/egress render: NODE_USE_ENV_PROXY, NODE_EXTRA_CA_CERTS, SSL_CERT_FILE, egress policy; duplicate-key check | pass (32 documents, no duplicate keys) |
+| `bundle-images.sh --list-only` (defaults; values-airgap) | 5 images each |
+| `scan-outbound-urls.mjs` | 14 hosts, 0 unexplained (after the 3 additions) |
+| `test-node-proxy-ca.mjs` | 8/8 pass |
+| expand/contract tests; check against origin/main | 6/6; no unmarked destructive changes |
+| shellcheck on airgap + ha-tests scripts | clean |
+| backend `npm run typecheck`; `npm test` (after `npm ci` for main's new SAML dependencies) | pass; 1367 pass, 0 fail, 1 not run (of 1368) |
+
+First backend run failed (typecheck and 4 test files) only because main's new dependencies (`@node-saml/node-saml`, `xml-crypto`) were not installed in this worktree; after `npm ci` all pass. Not covered: kubeconform (not installed locally; CI runs it); no cluster (as before).
+
+### 2026-12-07 — PR #100 (HA and air-gap) merged with `main` after #101–#109
+
+Conflicts: `backend/.env.example` (proxy/CA block vs SIEM export and baseline settings) and `docs/testing/TEST_LOG.md` (entries on both sides); both purely additive, both sides kept. `main` had changed the Helm chart (templates, values, values-ha/openshift/external-db); they merged without conflict.
+
+| What | Result |
+|---|---|
+| `helm lint --strict` (ci-values) | pass |
+| `helm template` × Kubernetes 1.36 and 1.37 × defaults, values-ha, values-openshift, values-external-db, values-airgap; ha-tests/values-kind | all render |
+| Guard rails (6, incl. egress `cidr` required) | all refuse with the right message |
+| Proxy/CA/egress render on top of main's chart: NODE_USE_ENV_PROXY on bff+worker, SSL_CERT_FILE on the 3 engine containers, egress policy, preStop; duplicate-key check of the rendered YAML | pass |
+| `scan-outbound-urls.mjs` | **found 5 new hosts** from main's Teams bot, Graph mail and webhooks; each checked: called only with `TEAMS=on` / `MAIL_OUTBOUND=graph` / `MAIL_INTAKE_SOURCE=graph`, or never fetched (identifier, comment). Recorded in the scanner and air-gapped-install.md; now 11 hosts (source) / 24 (with an older frontend build), 0 unexplained |
+| `test-node-proxy-ca.mjs` | 8/8 pass |
+| expand/contract: tests; check against origin/main | 6/6; no unmarked destructive changes |
+| shellcheck 0.12 on airgap + ha-tests scripts | clean |
+| backend `npm run typecheck`; `npm test` | pass; 1289/1289 |
+
+Not covered: kubeconform (not installed locally; CI runs it); the `--built` scan used the 2026-12-04 frontend build, not one with main's latest frontend; no cluster (as before). Note: local shellcheck 0.12 flags SC2337 in main's `deploy/preflight/arcus-preflight.sh`; CI's older shellcheck does not, and main's "Kubernetes chart" job passes, so it was left alone.
+
+### 2026-12-04 — High availability and air-gapped support (ARC-04, ARC-13, ARC-14, ARC-15, HA-01..HA-07, HA-12)
+
+Branch `claude/readiness-ha-airgap-30e701` (on top of the Helm chart, PR #96). Windows laptop; Docker Desktop was down and no kind/cluster was available, so nothing was installed on Kubernetes.
+
+| What | Result |
+|---|---|
+| `helm lint --strict` + `helm template` (defaults, values-ha, values-openshift, values-external-db, new values-airgap, ha-tests/values-kind) | pass |
+| New chart guard: `networkPolicy.egress.allow[]` without `cidr` refused | pass |
+| Proxy/CA/egress render (env vars on bff/worker/engine, CA ConfigMap, init container, egress NetworkPolicy) | pass (inspected rendered YAML) |
+| `node deploy/airgap/test-node-proxy-ca.mjs` (Node 24.14): fetch and https via HTTPS_PROXY with NODE_USE_ENV_PROXY=1, ignored without it, NO_PROXY, NODE_EXTRA_CA_CERTS trusted/refused, Claude SDK via proxy and via RCA_AI_BASE_URL | 8/8 pass |
+| `node deploy/airgap/scan-outbound-urls.mjs --built frontend/dist` (after `npm run build`) | 18 hosts, 0 unexplained |
+| `bundle-images.sh --list-only` (image list from the chart) | 5 images, as expected |
+| `node --test scripts/check-expand-contract.test.mjs`; check against origin/main and over the whole repository history | 6/6 pass; no unmarked destructive changes |
+| shellcheck 0.12 on `deploy/airgap/*.sh`, `deploy/ha-tests/*.sh` | clean |
+| backend `npm run typecheck`; `npm test` (incl. 2 new RCA_AI_BASE_URL tests) | pass; 1060/1060 |
+| Index rebuild timing, MySQL 8.0.46 scratch server, 1 M-row synthetic ticket table (1.2 GB) | `ALTER TABLE ... FORCE` 134 s (~110 s/GB); FULLTEXT build stopped after 20 min (not used by Arcus) |
+
+CI on PR #100 (first run): "Security scans" failed on a `${{ github.base_ref }}` interpolation in a `run:` step of the new expand/contract job (semgrep shell-injection rule), fixed by passing it through `env:`; "Kubernetes chart" failed on shellcheck SC2319 in `deploy/preflight/test.sh` (from #96, failing on #96 too), fixed; `bash deploy/preflight/test.sh` passes locally after the fix.
+
+Bugs found and fixed before commit: the first proxy test blocked its own servers (spawnSync), rewritten async; `helm` (scoop shim) hung when stdin was not a terminal, scripts now pass `</dev/null`; a failed `helm template` was hidden inside the image-list pipeline, now fatal; files written from Windows had CRLF endings (shellcheck SC1017), normalised to LF.
+
+Found by the scan: the PDF library (jsPDF) contains a CDN address used only by an output mode Arcus never calls (exports use `save()`); recorded in the scanner as explained.
+
+**Not tested (marked untested in the docs):** every failure test in `deploy/ha-tests/` (pod kill, node loss, zone loss, DB failover, storage-node loss, AI down, mail down, rolling upgrade under load, no-egress check); any real cluster install with values-ha or values-airgap; the MySQL InnoDB Cluster, Longhorn and ingress examples; building, mirroring and installing a real offline bundle; the engine side of the CA bundle (curl/OpenSSL with SSL_CERT_FILE); an AI gateway / local model behind RCA_AI_BASE_URL; the DR drill (procedure and template only).
+
 ### 2026-12-04 — Product leftovers (PAT-07, BKP-15/FUN-19, BKP-08/09, DPP-08, PAT-12, AI-13, SAS-03, SAS-05, FUN-12, DOC-07)
 
 Branch `claude/readiness-product-leftovers-170e94`. All against fakes (`FakeItopClient`, `MemoryDocStore`, a fake KMS, a recording mailer); nothing ran against the local engine (Docker not used).

@@ -407,7 +407,7 @@ jobs:
           set -euo pipefail
           CHART=deploy/helm/arcus
           for k in 1.36.0 1.37.0; do
-            for extra in "" values-ha.yaml values-openshift.yaml values-external-db.yaml; do
+            for extra in "" values-ha.yaml values-openshift.yaml values-external-db.yaml values-airgap.yaml; do
               echo "::group::Kubernetes $k ${extra:-defaults}"
               helm template arcus "$CHART" -n arcus --kube-version "$k" -f "$CHART/ci/ci-values.yaml" ${extra:+-f "$CHART/$extra"} > rendered.yaml
               grep '^kind:' rendered.yaml | sort | uniq -c
@@ -441,6 +441,22 @@ jobs:
           expect_fail "licence.mode" -f $CHART/ci/ci-values.yaml --set licence.mode=off
           # values.schema.json refuses unknown keys (a typo fails instead of being ignored)
           expect_fail "replicas.*not allowed" -f $CHART/ci/ci-values.yaml --set bff.replicas=3
+          expect_fail "networkPolicy.egress.allow\[\].cidr is required" -f $CHART/ci/ci-values.yaml --set networkPolicy.egress.restrict=true --set 'networkPolicy.egress.allow[0].ports[0]=443'
+          expect_fail "htps.*not allowed" -f $CHART/ci/ci-values.yaml --set outbound.proxy.htps=x
+      - name: Proxy, CA bundle and egress lock render (ARC-14, ARC-15)
+        run: |
+          set -euo pipefail
+          CHART=deploy/helm/arcus
+          printf '%s\n' '-----BEGIN CERTIFICATE-----' 'MIIB' '-----END CERTIFICATE-----' > ca.pem
+          helm template arcus "$CHART" -f $CHART/ci/ci-values.yaml -f $CHART/values-ha.yaml \
+            --set outbound.proxy.http=http://proxy.ci.example:3128 --set-file outbound.caBundle.pem=ca.pem \
+            --set networkPolicy.egress.restrict=true --set 'networkPolicy.egress.allow[0].cidr=10.0.0.5/32' > out.yaml
+          grep -q 'NODE_USE_ENV_PROXY, value: "1"' out.yaml
+          grep -q 'NODE_EXTRA_CA_CERTS' out.yaml
+          grep -q 'SSL_CERT_FILE' out.yaml
+          grep -q 'name: arcus-egress' out.yaml
+          kubeconform -strict -summary out.yaml
+          helm template arcus "$CHART" -f $CHART/values-ha.yaml -f deploy/ha-tests/values-kind.yaml | kubeconform -strict -summary
       - name: GitOps examples and operator manifests
         run: |
           kubeconform -strict -summary \
@@ -450,8 +466,33 @@ jobs:
             deploy/gitops/argocd deploy/gitops/flux deploy/operator/config
       - name: Shell scripts
         run: |
-          shellcheck -S warning deploy/preflight/*.sh deploy/helm/arcus/files/engine-setup.sh
+          shellcheck -S warning deploy/preflight/*.sh deploy/helm/arcus/files/engine-setup.sh deploy/airgap/*.sh
+          shellcheck -S warning -x -P deploy/ha-tests deploy/ha-tests/*.sh
+      - name: Air-gap checks (ARC-14, ARC-15)
+        run: |
+          node deploy/airgap/scan-outbound-urls.mjs
+          node deploy/airgap/test-node-proxy-ca.mjs
+          bash deploy/airgap/bundle-images.sh --version 0.0.0-ci --list-only
       - name: Pre-flight checker (stubbed kubectl)
         run: bash deploy/preflight/test.sh
       - name: Operator rules
         run: node --test deploy/operator/controller/reconcile.test.mjs
+
+  # HA-07 / ARC-13: database changes follow expand/contract (docs/contributing/database-changes.md).
+  expand-contract:
+    name: Expand/contract database rule
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Rule tests
+        run: node --test scripts/check-expand-contract.test.mjs
+      - name: This change
+        env:
+          BASE_REF: ${{ github.base_ref || 'main' }}
+        run: node scripts/check-expand-contract.mjs --base "origin/$BASE_REF"

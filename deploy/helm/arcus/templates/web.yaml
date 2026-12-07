@@ -58,6 +58,12 @@ spec:
           ports:
             - name: http
               containerPort: 80
+          {{- with .Values.web.preStopSleepSeconds }}
+          # Rolling updates: keep serving while the Service stops sending here.
+          lifecycle:
+            preStop:
+              exec: { command: ["sleep", "{{ . }}"] }
+          {{- end }}
           readinessProbe:
             httpGet: { path: /healthz, port: http }
             periodSeconds: 10
