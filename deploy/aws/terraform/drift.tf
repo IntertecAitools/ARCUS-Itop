@@ -94,7 +94,7 @@ resource "aws_iam_role_policy" "drift" {
         # Belt and braces: ReadOnlyAccess has no writes, and none may be added.
         Sid      = "NeverWrite"
         Effect   = "Deny"
-        Action   = ["s3:PutObject", "s3:DeleteObject", "iam:*Put*", "iam:*Attach*", "iam:Create*", "iam:Update*", "iam:Delete*", "ec2:Run*", "ec2:Terminate*", "ec2:Modify*", "ssm:Put*", "ssm:SendCommand", "ssm:StartSession"]
+        Action   = ["s3:PutObject", "s3:DeleteObject", "iam:Put*", "iam:Attach*", "iam:Detach*", "iam:Create*", "iam:Update*", "iam:Delete*", "ec2:Run*", "ec2:Terminate*", "ec2:Modify*", "ssm:Put*", "ssm:SendCommand", "ssm:StartSession"]
         Resource = "*"
       },
     ]
