@@ -160,6 +160,7 @@ export function registerAttachmentRoutes(app: FastifyInstance, services: Service
     const params = parse(itemParams, request.params, "path parameters");
 
     const upload = await readUpload(request);
+    await services.uploadScreen.check(upload, request.log);
     const created = await attachments.upload(params.class, String(params.id), upload);
 
     reply.code(201);

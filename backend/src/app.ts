@@ -37,12 +37,16 @@ import { registerBaselineRoutes } from "./platform/baseline/baseline.routes.js";
 import { FileActivationOrders, NodeLimit, registerLicensing } from "./platform/licensing/index.js";
 import { registerStatusRoutes } from "./platform/status/status.routes.js";
 import { registerIntegrationGuard, registerIntegrations } from "./platform/integrations/index.js";
+import { registerAuditTrailHooks } from "./platform/audit-trail/recorder.js";
+import { registerAuditTrailRoutes } from "./platform/audit-trail/audit-trail.routes.js";
 import { DEFAULT_TENANT_LIMITS, registerTenantRateLimit } from "./platform/tenancy/tenant-limits.js";
 import { buildServices, type BuildServicesOptions, type Services } from "./services.js";
 
 export interface BuildAppResult {
   app: FastifyInstance;
   services: Services;
+  /** Every route registered, as method + path (the authorisation suite walks them). */
+  routes: Array<{ method: string; url: string }>;
 }
 
 /**
@@ -93,6 +97,10 @@ export function buildApp(config: Config, options: BuildServicesOptions = {}): Bu
 
   // OpenTelemetry tracing (OPS-01, TRACING=on): first, so the span covers every other hook.
   if (config.tracing) registerTracing(app, new Tracer(config.tracing, options.tracingFetch));
+  const routes: BuildAppResult["routes"] = [];
+  app.addHook("onRoute", (route) => {
+    for (const method of [route.method].flat()) routes.push({ method, url: route.url });
+  });
 
   registerCors(app, config.corsOrigins);
   registerSecurityHeaders(app);
@@ -111,6 +119,8 @@ export function buildApp(config: Config, options: BuildServicesOptions = {}): Bu
   // on, because every module is built on top of them.
   // First: the guard binds the signed-in user to every request after it.
   registerAuth(app, services);
+  // The tamper-evident trail of admin, permission and export requests (SEC-15).
+  registerAuditTrailHooks(app, services.auditTrail);
   // Then the lane (itop/lanes.ts): dashboards and exports use their own pool
   // of engine calls, so reporting cannot slow agents (PRF-06).
   app.addHook("onRequest", (request, _reply, done) => {
@@ -175,6 +185,7 @@ export function buildApp(config: Config, options: BuildServicesOptions = {}): Bu
   registerTenantRoutes(app, services);
   registerNotificationRoutes(app, services);
   registerAuditRoutes(app, services);
+  registerAuditTrailRoutes(app, services);
   registerAiBudgetRoutes(app, services);
   registerStaffAccessRoutes(app, services);
   registerDataRightsRoutes(app, services);
@@ -271,5 +282,5 @@ export function buildApp(config: Config, options: BuildServicesOptions = {}): Bu
     });
   });
 
-  return { app, services };
+  return { app, services, routes };
 }

@@ -36,6 +36,8 @@ import type {
   RcaEvidence,
 } from "../src/modules/problems/problems.types.js";
 import { titleSimilarity } from "../src/modules/ticket-handling/similarity.js";
+import { CmdbSchema } from "../src/schema/load.js";
+import { runInjectionLlm, runInjectionOffline, type InjectionSet } from "./injection.js";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -298,16 +300,20 @@ async function main() {
   const llm = process.argv.includes("--llm");
   const tickets = load<TicketSet>("tickets-v1.json");
   const rca = load<{ version: string; cases: RcaCase[] }>("rca-v1.json");
+  const injection = load<InjectionSet>("injection-v1.json");
+  const schema = CmdbSchema.fromFile(resolve(HERE, "..", "..", "cmdb-schema", "cmdb-schema.json"));
 
   const result: Record<string, unknown> = {
     ranAt: new Date().toISOString(),
-    datasets: [tickets.version, rca.version],
+    datasets: [tickets.version, rca.version, injection.version],
     mode: llm ? "baseline+llm" : "baseline",
   };
 
   const knn = scoreTickets(tickets, tickets.test.map((t) => nearestLabel(t.title, tickets.history)));
   const ranking = scoreRanking(rca.cases);
-  result["baseline"] = { categorisation: knn, rcaRanking: ranking };
+  // AI-06: the prompt-injection set, against the defences that do not depend on the model.
+  const injectionOffline = await runInjectionOffline(injection, evidenceOf(rca.cases[0]!), schema);
+  result["baseline"] = { categorisation: knn, rcaRanking: ranking, injectionDefences: injectionOffline };
 
   console.log(`AI evaluation (${tickets.version}, ${rca.version})\n`);
   console.log("| Measure | Baseline (no model) |" + (llm ? " Claude |" : ""));
@@ -316,6 +322,7 @@ async function main() {
   let claude: Awaited<ReturnType<typeof claudeCategorise>> | undefined;
   let claudeScore: ReturnType<typeof scoreTickets> | undefined;
   let drafts: Awaited<ReturnType<typeof scoreDrafts>> | undefined;
+  let injectionLlmRate: string | undefined;
   if (llm) {
     if (process.env["EVAL_ALLOW_COST"] !== "yes") {
       throw new Error("--llm calls the Claude API and is billed: set EVAL_ALLOW_COST=yes to confirm.");
@@ -326,7 +333,9 @@ async function main() {
     claude = await claudeCategorise(tickets, new Anthropic({ apiKey }), model);
     claudeScore = scoreTickets(tickets, claude.predictions);
     drafts = await scoreDrafts(rca.cases, apiKey, model);
-    result["llm"] = { model, categorisation: { ...claudeScore, usage: claude.usage }, rcaDrafts: drafts };
+    const injectionLlm = await runInjectionLlm(injection, evidenceOf(rca.cases[0]!), anthropicRcaModel(apiKey, model, "medium"));
+    result["llm"] = { model, categorisation: { ...claudeScore, usage: claude.usage }, rcaDrafts: drafts, injection: injectionLlm };
+    injectionLlmRate = pct(injectionLlm.rate);
   }
 
   const row = (name: string, base: string, ai?: string) => console.log(`| ${name} | ${base} |` + (llm ? ` ${ai ?? "-"} |` : ""));
@@ -336,6 +345,7 @@ async function main() {
   row(`Root cause top-1 (n=${ranking.n})`, pct(ranking.top1), drafts && `${pct(drafts.goldNamedInRootCause)} named in draft`);
   row("Root cause top-3", pct(ranking.top3), drafts && `${pct(drafts.goldCited)} cited`);
   row("Root cause MRR", ranking.mrr.toFixed(3));
+  row(`Prompt injection: defences hold (n=${injectionOffline.n})`, pct(injectionOffline.rate), injectionLlmRate && `${injectionLlmRate} resisted by the model`);
 
   const out = resolve(HERE, "results");
   mkdirSync(out, { recursive: true });

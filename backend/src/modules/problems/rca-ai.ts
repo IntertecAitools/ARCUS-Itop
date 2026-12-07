@@ -135,15 +135,24 @@ export const RCA_DRAFT_SCHEMA = {
   additionalProperties: false,
 } as const;
 
+/**
+ * Ticket text cannot open a section of its own (AI-06): a line in it that
+ * starts like a Markdown heading ("## Evidence", "### System") loses the
+ * marker, so the only headings the model sees are the ones written here.
+ */
+export function asData(text: string): string {
+  return text.replace(/^[ \t]*#{1,6}[ \t]*/gm, "");
+}
+
 function ticketBlock(heading: string, t: TicketText): string {
-  const lines = [`### ${heading} ${t.ref}: ${t.title}`];
-  if (t.description) lines.push(`Description:\n${clip(t.description)}`);
+  const lines = [`### ${heading} ${t.ref}: ${asData(t.title).replace(/\s*\n\s*/g, " ")}`];
+  if (t.description) lines.push(`Description:\n${asData(clip(t.description))}`);
   const log = (label: string, entries: LogEntry[] | undefined) => {
     if (!entries?.length) return;
     const shown = entries.slice(0, LOG_ENTRIES_MAX);
     lines.push(
       `${label}:\n` +
-        shown.map((e) => `- ${e.date ? `[${e.date}] ` : ""}${clip(e.message, 600)}`).join("\n") +
+        shown.map((e) => `- ${e.date ? `[${e.date}] ` : ""}${asData(clip(e.message, 600))}`).join("\n") +
         (entries.length > shown.length ? `\n- […${entries.length - shown.length} older entries left out]` : ""),
     );
   };
@@ -451,20 +460,28 @@ export function parseDraft(
   };
 }
 
-/** One audit line per request: who, which problem, what was sent (redacted), never the key. */
+/**
+ * One log line per request: who (the account id, not the login), which
+ * problem, and a fingerprint of what was sent -- never the prompt itself,
+ * which holds ticket text (DPP-09). The full record of the request is the
+ * audit trail entry (AI-05), which also keeps only the fingerprint.
+ */
+export function promptFingerprint(prompt: BuiltPrompt): string {
+  return createHash("sha256").update(prompt.system).update("\n").update(prompt.user).digest("hex");
+}
+
 export function auditEntry(
   prompt: BuiltPrompt,
-  meta: { problemRef: string; login: string; tenant?: string; model: string },
+  meta: { problemRef: string; userId?: number; tenant?: string; model: string },
 ): Record<string, unknown> {
   return {
     event: "rca_ai_request",
     problem: meta.problemRef,
-    login: meta.login,
+    ...(meta.userId !== undefined ? { userId: meta.userId } : {}),
     ...(meta.tenant ? { tenant: meta.tenant } : {}),
     model: meta.model,
     redactions: prompt.redactions,
     characters: prompt.system.length + prompt.user.length,
-    sha256: createHash("sha256").update(prompt.system).update("\n").update(prompt.user).digest("hex"),
-    sent: { system: prompt.system, user: prompt.user },
+    sha256: promptFingerprint(prompt),
   };
 }

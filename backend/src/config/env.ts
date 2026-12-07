@@ -7,6 +7,7 @@ import { DEFAULT_AI_BUDGET, type AiBudgetConfig } from "../platform/ai-budget/ai
 import { parseTenantLimits, type TenantLimitsConfig } from "../platform/tenancy/tenant-limits.js";
 import { retentionPolicyFromEnv, type RetentionPolicy } from "../platform/data-rights/retention.js";
 import { siemConfigFromEnv, type SiemConfig } from "../platform/siem/siem.config.js";
+import { securityPart, type SecurityConfig } from "./security-env.js";
 import type { TracingConfig } from "../core/tracing.js";
 import { statusFile } from "../platform/status/status.config.js";
 
@@ -74,7 +75,7 @@ function integer(name: string, fallback: number, min: number, max: number): numb
 /** REST dialects this iTop build accepts (CoreServices::ListOperations). */
 export const SUPPORTED_REST_VERSIONS = ["1.0", "1.1", "1.2", "1.3", "1.4"] as const;
 
-export interface Config {
+export interface Config extends SecurityConfig {
   itop: {
     /** Fully-qualified rest.php endpoint. */
     endpoint: string;
@@ -853,7 +854,7 @@ function ssoConfig(): SsoConfig | undefined {
 function signInPolicy(): SignInPolicy {
   const sso = ssoConfig();
   const passwordSignIn = oneOf("PASSWORD_SIGN_IN", "all", ["all", "portal", "break-glass"] as const);
-  if (passwordSignIn !== "all" && !sso) {
+  if (passwordSignIn !== "all" && !sso && optional("SAML", "off").toLowerCase() !== "on") {
     throw new Error(`PASSWORD_SIGN_IN=${passwordSignIn} needs single sign-on (OIDC_ISSUER): staff would have no way in.`);
   }
   return {
@@ -1209,6 +1210,8 @@ export function loadConfig(envFile = resolve(PACKAGE_ROOT, ".env")): Config {
     retention: retentionPolicyFromEnv(),
     ...(licensingConfig() ? { licensing: licensingConfig()! } : {}),
     ...siemPart(),
+    // Audit trail key, upload policy, SAML, AI deadline (config/security-env.ts).
+    ...securityPart(process.env, appBaseUrl() ?? "/"),
     ...tracingPart(),
     statusFile: statusFile(optional("STATUS_FILE", ""), PACKAGE_ROOT),
     integrations: integrationsConfig(),
