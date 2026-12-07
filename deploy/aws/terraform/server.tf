@@ -87,6 +87,8 @@ resource "aws_instance" "server" {
   user_data = templatefile("${path.module}/user-data.sh", {
     backup_bucket = aws_s3_bucket.backups.bucket
     region        = var.region
+    # OPS-12: empty unless enable_app_log_shipping (app-logs.tf).
+    app_log_group = var.enable_app_log_shipping ? local.app_log_group : ""
   })
 
   metadata_options {

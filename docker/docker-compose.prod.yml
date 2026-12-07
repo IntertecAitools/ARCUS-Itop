@@ -30,7 +30,9 @@ x-itop-env: &itop-env
   ITOP_SERVICE_PASSWORD: ${ITOP_PASSWORD:?set ITOP_PASSWORD in prod.env}
   ITOP_CRON_USER: ${ITOP_USER}
   ITOP_CRON_PASSWORD: ${ITOP_PASSWORD}
-  ITOP_TIMEZONE: ${ITOP_TIMEZONE:-Europe/Paris}
+  # UTC for a new install (ARC-16). An install made before must pin its zone
+  # in prod.env (docs/operations/timezone-utc.md).
+  ITOP_TIMEZONE: ${ITOP_TIMEZONE:-UTC}
   # Single sign-on for staff: itop-setup makes iTop's external login read it.
   ITOP_EXTERNAL_AUTH_HEADER: ${ITOP_EXTERNAL_AUTH_HEADER:-}
   # itop.env holds MySQL's root password for `db`; iTop never needs it.
@@ -193,6 +195,16 @@ services:
       - --slow-query-log=ON
       - --slow-query-log-file=/var/lib/mysql/slow.log
       - --long-query-time=${MYSQL_LONG_QUERY_TIME:-1}
+      # Binary log for point-in-time restore (BKP-01; docs/operations/
+      # disaster-recovery.md, "Restore to a minute"). MySQL 8.4's own defaults,
+      # written out so a my.cnf cannot quietly turn them off: ROW format, a
+      # server id, files named binlog.NNNNNN in the data volume. Kept 8 days
+      # on the server; docker/backup/binlog-ship.sh copies the closed ones off
+      # (BINLOG_SHIPPING=on in itop.env).
+      - --server-id=${MYSQL_SERVER_ID:-1}
+      - --log-bin=binlog
+      - --binlog-format=ROW
+      - --binlog-expire-logs-seconds=${MYSQL_BINLOG_EXPIRE_SECONDS:-691200}
     volumes:
       - db-data:/var/lib/mysql
       - ./mysql-init:/docker-entrypoint-initdb.d:ro
@@ -207,6 +219,9 @@ services:
 
   # Daily dumps of both databases plus iTop's conf/ data/ env-production/,
   # into BACKUP_DIR on the host. Copy that folder off the server.
+  # BACKUP_ARCHIVE_DIR holds the monthly copies (BKP-11) and, with
+  # BINLOG_SHIPPING=on, the shipped binary logs (BKP-01): kept apart from
+  # BACKUP_DIR so the nightly copy to daily/ never picks them up.
   backup:
     image: ${MYSQL_IMAGE:-mysql:8.4.13}
     restart: unless-stopped
@@ -222,6 +237,9 @@ services:
     volumes:
       - ./backup:/scripts:ro
       - ${BACKUP_DIR:-../backups}:/backups
+      - ${BACKUP_ARCHIVE_DIR:-../backups-archive}:/archive
+      # The bundled MySQL's binary logs, read-only, for binlog-ship.sh.
+      - db-data:/mysql-data:ro
       - itop-conf:/itop/conf
       - itop-data:/itop/data
       - itop-env:/itop/env-production

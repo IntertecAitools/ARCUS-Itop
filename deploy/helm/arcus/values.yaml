@@ -200,7 +200,9 @@ engine:
       requests: { cpu: 50m, memory: 256Mi }
       limits: { cpu: "1", memory: 1Gi }
   config:
-    timezone: Europe/Paris
+    # UTC for a new install (ARC-16). An existing install: set its current
+    # zone here before upgrading (docs/operations/timezone-utc.md).
+    timezone: UTC
     language: EN US
     adminUser: admin
     # The engine's own address; only the emergency console uses it.

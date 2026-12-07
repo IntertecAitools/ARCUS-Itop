@@ -20,8 +20,8 @@
 | **Sessions, password-reset links** | `bff_sessions`, `bff_password_resets` | until they expire (hours) | `SESSION_IDLE_MINUTES` etc. | the session store's own sweep, every 5 min |
 | **Notification events and record-system logs** (mails sent, sign-in usage) | system of record (`EventNotification`, `EventLoginUsage`) | the record system's own housekeeping | not changed by the platform; to be reviewed with the first customer that needs a period | its background jobs (`itop-cron`) |
 | **AI logs** | (a) the AI draft on a problem's root cause: a field of the problem; (b) one log line per AI call (model, token usage; **no prompt or answer text**) in the BFF log; (c) daily AI-action counts in `bff_usage_daily` | (a) with the problem; (b) the server's log rotation; (c) kept (licence metering) | (b) Docker log rotation | (a) with the ticket; (b) log rotation |
-| **Application logs** | Docker json logs on the server; deploy logs in CloudWatch | Docker log rotation; deploy logs 90 days (`server.tf`), ops-check logs 30 days (`monitoring.tf`) | | automatic |
-| **Backups** | server 14 d, S3 90 d, vault 35 d locked | see `backup-immutable.md` | | lifecycle |
+| **Application logs** | Docker json logs on the server; deploy logs in CloudWatch; with `enable_app_log_shipping` also CloudWatch Logs `/<project>/app` and an S3 archive | Docker log rotation (20 MB x 5); deploy logs 90 days (`server.tf`), ops-check logs 30 days (`monitoring.tf`); app logs 90 days searchable, 365 days archived (when on) | `app_log_retention_days`, `app_log_archive_days` (`app-logs.tf`) | automatic |
+| **Backups** | server daily 35 d + monthly 12 months, S3 90 d (35 d daily / 365 d monthly with `backup_lifecycle_by_prefix`), vault 35 d locked, binlogs 7–8 d | see `backup-immutable.md` section 3 | | lifecycle |
 
 0 days always means "keep for ever". The sign-in log cannot be set below 90
 days: it is security evidence.
@@ -53,6 +53,39 @@ then daily, and logs each run (`retention: run`).
 2. Add the `RETENTION_*` values to the server settings (`prod-env` in SSM),
    run `npm run data -- retention` once to read the counts, then set
    `RETENTION_SWEEP=on` and deploy.
+
+## Application logs (OPS-12)
+
+**Status: Terraform written and validated, NOT applied**
+(`deploy/aws/terraform/app-logs.tf`, `enable_app_log_shipping = false`).
+
+```
+containers ─(Docker awslogs driver)─► CloudWatch Logs /arcus-servicedesk/app   90 days, searchable
+                                         └─ subscription filter ─► Firehose ─► S3 arcus-servicedesk-app-logs-<account>
+                                                                                encrypted, public access blocked, 365 days
+```
+
+- The server role may only create streams and put events in that group.
+- `docker logs` keeps working (Docker's local copy); `mode: non-blocking`
+  means a CloudWatch outage never stops a container.
+- A **new** server gets the awslogs driver at first boot (`user-data.sh`,
+  only when the flag is on). The **running** server keeps its user data
+  (Terraform ignores changes to it), so after applying, once, by Session
+  Manager:
+  ```bash
+  sudo tee /etc/docker/daemon.json >/dev/null <<'JSON'
+  { "log-driver": "awslogs", "log-opts": { "awslogs-region": "us-east-1", "awslogs-group": "/arcus-servicedesk/app", "tag": "{{.Name}}", "mode": "non-blocking", "max-buffer-size": "4m" } }
+  JSON
+  sudo systemctl restart docker      # containers restart (restart: unless-stopped): a short outage
+  ```
+  Containers created before the change keep json-file until recreated: the
+  next deploy recreates the changed ones; `docker compose … up -d
+  --force-recreate` does all (maintenance window). Turning it off: put the
+  json-file line back (`user-data.sh`) and restart Docker.
+- Searching: CloudWatch Logs Insights on the group; older than 90 days: the
+  S3 archive (`app/YYYY/MM/DD/`, gzip JSON from CloudWatch).
+- Contents: request lines and errors, credentials redacted by the BFF's
+  logger; AI calls log model and token counts only.
 
 ## Why tickets are not purged on a timer
 
