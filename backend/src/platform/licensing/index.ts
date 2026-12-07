@@ -12,6 +12,7 @@ import { Sealer } from "../auth/seal.js";
 import { devSigner, kmsSigner, readDevPublicKey } from "./issuer/signers.js";
 import { MemoryRegisterStore, MySqlRegisterStore, type RegisterStore } from "./issuer/register.store.js";
 import { registerDeskRoutes } from "./desk.routes.js";
+import { registerActivationService, type ActivationOrders } from "./activation.service.js";
 import { fetchRevocationList, registerActivationRoutes, type ActivationOptions } from "./activation.routes.js";
 import type { Signer } from "./sdk/index.js";
 import type { TenantStore } from "../tenancy/tenant.store.js";
@@ -28,6 +29,8 @@ export { isWriteExempt } from "./licence.guard.js";
 export { activationRequest, readActivationRequest, readRevocationList, ACTIVATION_KIND, REVOCATION_KIND, type ActivationRequest, type RevocationList } from "./activation.js";
 export { fetchRevocationList, type ActivationOptions } from "./activation.routes.js";
 export { REACTIVATION_DAYS } from "./licence.service.js";
+export { activate, registerActivationService, FileActivationOrders, MemoryActivationOrders, installationsAllowed, ACTIVATE_PATH, type ActivationOrder, type ActivationOrders } from "./activation.service.js";
+export { NodeLimit, NODE_WINDOW_MS } from "./node-limit.js";
 export { MemoryRegisterStore, type RegisterStore } from "./issuer/register.store.js";
 export { UsageService, LicenceLimitError, hardCap, ACTIVE_MS, type UsageCounters } from "./usage.service.js";
 export { isAgent, limitError } from "./usage.guard.js";
@@ -114,6 +117,8 @@ export function registerLicensing(
     desk?: LicenceDeskParts & { tenants: TenantStore };
     /** Deployed activation and the revocation list. */
     activation?: ActivationOptions;
+    /** Intertec's online activation service (LICENCE_ACTIVATION_SERVICE=on): needs the desk's register and signer. */
+    activationService?: { orders: ActivationOrders };
   },
 ): void {
   // Remembers which module's feature each route belongs to (door 1).
@@ -127,6 +132,16 @@ export function registerLicensing(
   });
   if (options.activation) registerActivationRoutes(app, licensing, options.activation);
   if (options.desk) registerDeskRoutes(app, licensing, { ...options.desk, platformLogins: options.platformLogins });
+  if (options.activationService) {
+    const signer = options.desk?.signer;
+    if (!options.desk || !signer) throw new Error("LICENCE_ACTIVATION_SERVICE=on needs a licence signer (LICENCE_SIGNER) on this server.");
+    registerActivationService(app, {
+      register: options.desk.register,
+      signer,
+      orders: options.activationService.orders,
+      log: (msg, data) => app.log.info(data, msg),
+    });
+  }
   // The daily figures: stored every hour (the day's latest), so a restart loses at most an hour of peaks.
   let snapshots: NodeJS.Timeout | undefined;
   let revocations: NodeJS.Timeout | undefined;

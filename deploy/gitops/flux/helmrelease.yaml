@@ -43,6 +43,10 @@ spec:
   values:
     publicUrl: https://helpdesk.example.com
     existingSecret: arcus-secrets
+    # INS-06: the customer's authorised person accepts the End User Licence Agreement.
+    licence:
+      acceptEula: true
+      acceptedBy: "Name Surname <name@example.com>"
     global:
       imageRegistry: registry.example.com/arcus/
   valuesFrom:

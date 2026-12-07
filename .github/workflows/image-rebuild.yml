@@ -1,0 +1,94 @@
+# PAT-04: the monthly image rebuild and rescan (docs/policies/PAT-03-security-patch-targets.md).
+# On the 2nd of every month the three images are rebuilt from scratch
+# (--pull --no-cache: the newest packages of the pinned base images), scanned
+# as the release build scans them, and given fresh SBOMs. The run's record
+# (record.md: what was built from which base image digests, and the scan
+# result) and every report are kept as an artifact for 400 days, longer than
+# the yearly audit window; the CMP-10 evidence pack links the month's run.
+# A HIGH or CRITICAL finding with a fix fails the run, which emails the
+# repository's watchers: the fix is a patch release (PAT-03 targets).
+name: Monthly image rebuild
+
+on:
+  schedule:
+    # 2nd of each month, 05:00 UTC (the evidence pack runs on the 1st).
+    - cron: "0 5 2 * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: image-rebuild
+  cancel-in-progress: false
+
+jobs:
+  rebuild:
+    name: Rebuild, scan, SBOM
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      # Keep in step with deploy/aws/buildspec-build.yml and ci.yml.
+      NODE_IMAGE: public.ecr.aws/docker/library/node:24.22.1-alpine3.24
+      NGINX_IMAGE: public.ecr.aws/docker/library/nginx:1.30.7-alpine3.24
+      PHP_IMAGE: public.ecr.aws/docker/library/php:8.4-apache
+    steps:
+      - uses: actions/checkout@v4
+      - name: Date
+        id: date
+        run: echo "day=$(date -u +%F)" >> "$GITHUB_OUTPUT"
+      - name: Rebuild from scratch
+        run: |
+          docker build --pull --no-cache -f backend/Dockerfile --build-arg NODE_IMAGE="$NODE_IMAGE" -t arcus-bff:rebuild .
+          docker build --pull --no-cache frontend --build-arg NODE_IMAGE="$NODE_IMAGE" --build-arg NGINX_IMAGE="$NGINX_IMAGE" \
+            --build-arg VITE_BFF_URL=/api --build-arg VITE_DEFAULT_LOCALE=en -t arcus-web:rebuild
+          docker build --pull --no-cache -f docker/itop-prod/Dockerfile --build-arg PHP_IMAGE="$PHP_IMAGE" -t arcus-itop:rebuild .
+      - name: Scan arcus-bff
+        id: bff
+        if: success() || failure()
+        run: bash security/scan-image.sh arcus-bff arcus-bff:rebuild
+      - name: Scan arcus-web
+        id: web
+        if: success() || failure()
+        run: bash security/scan-image.sh arcus-web arcus-web:rebuild
+      - name: Scan arcus-itop
+        id: itop
+        if: success() || failure()
+        run: bash security/scan-image.sh arcus-itop arcus-itop:rebuild
+      - name: SBOMs
+        if: success() || failure()
+        run: bash security/sbom-source.sh
+      - name: Component version register
+        if: success() || failure()
+        run: node security/component-register.mjs --out security-reports/component-register
+      - name: Record
+        if: always()
+        env:
+          BFF: ${{ steps.bff.outcome }}
+          WEB: ${{ steps.web.outcome }}
+          ITOP: ${{ steps.itop.outcome }}
+        run: |
+          mkdir -p security-reports
+          digest() { docker image inspect --format '{{index .RepoDigests 0}}' "$1" 2>/dev/null || echo "not pulled"; }
+          {
+            echo "# Monthly image rebuild, ${{ steps.date.outputs.day }}"
+            echo
+            echo "Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }} (commit ${GITHUB_SHA::8})"
+            echo
+            echo "| Image | Base image | Base digest | Scan |"
+            echo "|---|---|---|---|"
+            echo "| arcus-bff | $NODE_IMAGE | $(digest "$NODE_IMAGE") | $BFF |"
+            echo "| arcus-web | $NGINX_IMAGE | $(digest "$NGINX_IMAGE") | $WEB |"
+            echo "| arcus-itop | $PHP_IMAGE | $(digest "$PHP_IMAGE") | $ITOP |"
+            echo
+            echo "Scan reports, SBOMs and the component register are in this artifact."
+            echo "A failed scan is a patch release under PAT-03; record the ticket here when filing the evidence."
+          } > security-reports/record.md
+          cat security-reports/record.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Keep the record (400 days)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: image-rebuild-${{ steps.date.outputs.day }}
+          path: security-reports/
+          retention-days: 400

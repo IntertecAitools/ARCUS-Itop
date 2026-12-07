@@ -3,6 +3,8 @@
 {{- $b := .Values.backup }}
 {{- $claim := default (include "arcus.component" $ctx) $b.persistence.existingClaim }}
 {{- $engineClaim := default (include "arcus.component" (dict "root" . "name" "engine")) .Values.engine.persistence.existingClaim }}
+{{- $engineRWO := ne .Values.engine.persistence.accessMode "ReadWriteMany" }}
+{{- $holderCtx := dict "root" . "name" "backup-volume" }}
 {{- if not $b.persistence.existingClaim }}
 apiVersion: v1
 kind: PersistentVolumeClaim
@@ -20,6 +22,67 @@ spec:
   resources:
     requests:
       storage: {{ $b.persistence.size }}
+---
+# Holds the backup volume, so it is bound at install. Most storage classes
+# (EKS gp3, AKS managed-csi, kind) bind a volume only when a pod first uses it:
+# without a holder the volume stays Pending until the first nightly backup,
+# and `helm install --wait`, Flux and Argo CD wait for it forever. One tiny
+# pod (the backup image, sleeping); the nightly job runs on the same node.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "arcus.component" $holderCtx }}
+  labels:
+    {{- include "arcus.labels" $holderCtx | nindent 4 }}
+spec:
+  replicas: 1
+  strategy: { type: Recreate }
+  selector:
+    matchLabels:
+      {{- include "arcus.selectorLabels" $holderCtx | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "arcus.selectorLabels" $holderCtx | nindent 8 }}
+    spec:
+      serviceAccountName: {{ include "arcus.serviceAccountName" . }}
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 1
+      {{- with .Values.global.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- if $engineRWO }}
+      # Next to the engine: the nightly job must run there (engine volume is ReadWriteOnce).
+      affinity:
+        podAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - topologyKey: kubernetes.io/hostname
+              labelSelector:
+                matchLabels:
+                  {{- include "arcus.selectorLabels" (dict "root" . "name" "engine") | nindent 18 }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 33
+        runAsGroup: 33
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: hold
+          image: {{ include "arcus.image" (dict "root" . "image" $b.image) }}
+          command: ["sleep", "infinity"]
+          securityContext:
+            {{- include "arcus.restrictedContainer" . | nindent 12 }}
+            readOnlyRootFilesystem: true
+          resources:
+            requests: { cpu: 1m, memory: 8Mi }
+            limits: { cpu: 20m, memory: 32Mi }
+          volumeMounts:
+            - { name: backups, mountPath: /backups, readOnly: true }
+      volumes:
+        - name: backups
+          persistentVolumeClaim:
+            claimName: {{ $claim }}
 ---
 {{- end }}
 # Daily: both databases and the engine's files into the backup volume
@@ -54,15 +117,16 @@ spec:
           imagePullSecrets:
             {{- toYaml . | nindent 12 }}
           {{- end }}
-          {{- if ne .Values.engine.persistence.accessMode "ReadWriteMany" }}
-          # The engine's volume is ReadWriteOnce: run on the node that has it mounted.
+          {{- if or $engineRWO (not $b.persistence.existingClaim) }}
+          # On the node that has the ReadWriteOnce volumes mounted: the engine's
+          # (when it is ReadWriteOnce), else the backup volume holder's.
           affinity:
             podAffinity:
               requiredDuringSchedulingIgnoredDuringExecution:
                 - topologyKey: kubernetes.io/hostname
                   labelSelector:
                     matchLabels:
-                      {{- include "arcus.selectorLabels" (dict "root" . "name" "engine") | nindent 22 }}
+                      {{- include "arcus.selectorLabels" (dict "root" . "name" (ternary "engine" "backup-volume" $engineRWO)) | nindent 22 }}
           {{- end }}
           # www-data, like the engine: reads its files without changing their ownership.
           securityContext:
