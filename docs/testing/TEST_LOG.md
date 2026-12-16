@@ -4,6 +4,18 @@ Every test run, newest last. Entries are appended automatically by `.claude/hook
 
 ## Sessions
 
+### 2026-12-16 (night) — A genuine email to the support mailbox got no reply: automatic intake fixed
+
+| Check | Result |
+|---|---|
+| Real email from a person's mailbox to the support mailbox, code of PR #111 | **failed**: no ticket, no reply; tried three times, marked read, nothing logged |
+| Same email after the fix, picked up by the 30-second timer | passed: ticket I-000005, acknowledgement accepted by Microsoft 365 for the sender's address |
+| iTop stopped for over two minutes with that email unread | passed: four runs logged "emails are waiting", the email stayed unread, and was filed once when iTop was back |
+| Two new unit tests (timer runs as the service account; mail waits while the engine is down) | fail on the old code, pass on the fix |
+| Full backend suite | 1438 passed, 1 skipped, 0 failed |
+
+Bug: the poller has no signed-in user, so the engine client refused its calls ("Sign in to continue."). **The 17 checks of the PR #111 session missed it because they started each run through the administrator's endpoint**, which has a signed-in user. Any future end-to-end mail check must let the timer do the work. Not covered: a sender outside the company, SLA emails.
+
 ### 2026-12-16 (evening) — Staging release of 5337be73 (PR #111), and why staging deploys failed
 
 | Check | Result |
