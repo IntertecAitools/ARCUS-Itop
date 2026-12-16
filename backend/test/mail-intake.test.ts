@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import type { MailIntakeConfig } from "../src/config/env.js";
+import { serviceAccountBound } from "../src/core/request-context.js";
 import type { IncidentsService } from "../src/modules/incidents/index.js";
 import { MailIntakeService, type InboundMail, type MailSource } from "../src/modules/mail-intake/index.js";
 import {
@@ -297,6 +298,35 @@ describe("MailIntakeService", () => {
     const third = await h.svc.run();
     assert.match(String(third.outcomes[0]?.reason), /set aside after 3 attempts/);
     assert.equal(h.processed.length, 1);
+  });
+
+  it("the timer files mail as the service account: nobody is signed in then", async () => {
+    const h = harness();
+    const objects = (h.svc as unknown as { objects: { list: (...a: unknown[]) => Promise<unknown> } }).objects;
+    const list = objects.list;
+    objects.list = async (...args) => {
+      if (!serviceAccountBound()) throw new Error("Sign in to continue.");
+      return list(...args);
+    };
+    h.inbox.push(mail());
+    h.svc.start();
+    await h.svc.stop();
+    assert.equal(h.svc.status().lastRun?.outcomes[0]?.action, "created");
+    assert.equal(h.sent.length, 1);
+  });
+
+  it("keeps every email unread while the engine is down, however long, and files it afterwards", async () => {
+    const h = harness();
+    const objects = (h.svc as unknown as { objects: { list: (...a: unknown[]) => Promise<unknown> } }).objects;
+    const list = objects.list;
+    objects.list = async () => Promise.reject(new Error("engine down"));
+    h.inbox.push(mail(), mail({ subject: "Second" }));
+    for (let i = 0; i < 5; i += 1) assert.match(String((await h.svc.run()).error), /wait in the mailbox: engine down/);
+    assert.equal(h.processed.length, 0);
+    objects.list = list;
+    await h.svc.run();
+    assert.equal(h.created.length, 2);
+    assert.equal(h.processed.length, 2);
   });
 
   it("reports a mailbox it cannot read without throwing", async () => {

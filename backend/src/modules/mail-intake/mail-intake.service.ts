@@ -1,4 +1,5 @@
 import type { MailIntakeConfig } from "../../config/env.js";
+import { runAsServiceAccount, runInLane } from "../../core/request-context.js";
 import type { Logger } from "../../itop/client.js";
 import type { Mailer } from "../../platform/auth/mailer.js";
 import type { ObjectsService } from "../../platform/objects/objects.service.js";
@@ -138,9 +139,13 @@ export class MailIntakeService {
     await this.source.close?.();
   }
 
-  /** One pass over the mailbox. Overlapping calls share the pass in flight. */
+  /**
+   * One pass over the mailbox. Overlapping calls share the pass in flight.
+   * Always as the service account: the poller has no signed-in user, and the
+   * engine refuses a call that names nobody.
+   */
   run(): Promise<IntakeRun> {
-    this.inFlight ??= this.runOnce().finally(() => {
+    this.inFlight ??= runInLane("background", () => runAsServiceAccount(() => this.runOnce())).finally(() => {
       this.inFlight = undefined;
     });
     return this.inFlight;
@@ -160,9 +165,22 @@ export class MailIntakeService {
         this.totals[outcome.action] += 1;
         try {
           if (outcome.action === "failed") {
+            const context = { messageId: mail.messageId, reason: outcome.reason };
+            // The engine is down or refuses us: not this email's fault. It
+            // stays unread and uncounted, and the rest waits with it.
+            const down = await this.engineProblem();
+            if (down) {
+              error = `the engine could not be used, so emails wait in the mailbox: ${down}`;
+              this.logger?.error?.(context, "emails are waiting: the engine could not be used");
+              break;
+            }
             const tries = mail.messageId ? await this.processed.failed(mail.messageId) : MAX_ATTEMPTS;
             // Left unread to be tried again, unless it keeps failing.
-            if (tries < MAX_ATTEMPTS) continue;
+            if (tries < MAX_ATTEMPTS) {
+              this.logger?.warn?.({ ...context, tries }, "an email could not be filed; it will be tried again");
+              continue;
+            }
+            this.logger?.error?.({ ...context, tries }, "an email was set aside without a ticket: file it by hand");
             outcome.reason = `${outcome.reason ?? "failed"}; set aside after ${tries} attempts`;
           }
           if (mail.messageId) await this.processed.done(mail.messageId, outcome.action, outcome.ref);
@@ -185,6 +203,16 @@ export class MailIntakeService {
     }
     this.lastRun = { startedAt, finishedAt: new Date().toISOString(), outcomes, ...(error ? { error } : {}) };
     return this.lastRun;
+  }
+
+  /** Why the engine cannot be used right now, or undefined when it answers. */
+  private async engineProblem(): Promise<string | undefined> {
+    try {
+      await this.objects.list("Organization", { page: 1, limit: 1, oql: "SELECT Organization", fields: "id" });
+      return undefined;
+    } catch (probeError) {
+      return probeError instanceof Error ? probeError.message : String(probeError);
+    }
   }
 
   /** What one email does: file it, add it to a ticket, or skip it. */
