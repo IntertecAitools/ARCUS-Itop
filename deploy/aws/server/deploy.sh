@@ -53,6 +53,10 @@ export ITOP_ENV_FILE=$SHARED/itop.env
 # (SEC-16: SIEM_TENANTS_FILE, SIEM_TLS_CA_FILE), kept across releases.
 export STATUS_DIR=$ROOT/status SIEM_DIR=$SHARED/siem
 mkdir -p "$STATUS_DIR" "$SIEM_DIR"
+# This stack's own backups: where step 2 looks for the one it just took. The
+# shell wins over BACKUP_DIR in prod.env, which once named production's folder
+# on the staging server and stopped every deploy there.
+export BACKUP_DIR=$ROOT/backups
 # Monthly backup copies and shipped binary logs (docker/backup/backup.sh,
 # binlog-ship.sh), kept across releases, root only like the backups.
 export BACKUP_ARCHIVE_DIR=${BACKUP_ARCHIVE_DIR:-$ROOT/backups-archive}
