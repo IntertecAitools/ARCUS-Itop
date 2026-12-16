@@ -7,7 +7,7 @@ import { criteriaSchema } from "../objects/criteria.js";
 import { EDITABLE_EVENTS, type RuleInput } from "./notifications.service.js";
 
 const recipient = z.union([
-  z.object({ kind: z.enum(["caller", "agent", "team", "mentioned"]) }),
+  z.object({ kind: z.enum(["caller", "agent", "agent_not_author", "team", "mentioned"]) }),
   z.object({ kind: z.literal("people"), ids: z.array(z.number().int().positive()).min(1).max(50) }),
   z.object({ kind: z.literal("custom"), index: z.number().int().min(0).max(50) }),
 ]);

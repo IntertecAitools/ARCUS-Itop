@@ -64,6 +64,17 @@ export function useSetRuleStatus() {
   });
 }
 
+/** The platform's ready-made rules; ones that exist already are left as they are. */
+export function useAddReadyMadeRules() {
+  const invalidate = useInvalidateRules();
+  return useMutation({
+    mutationFn: () =>
+      apiClient.post<{ created: string[]; existing: string[] }>('/admin/baseline/notifications', {}),
+    // Also after a failure: some rules may have been made before it.
+    onSettled: invalidate,
+  });
+}
+
 export function useDeleteRule() {
   const invalidate = useInvalidateRules();
   return useMutation({

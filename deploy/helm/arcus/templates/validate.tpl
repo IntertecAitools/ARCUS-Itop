@@ -24,6 +24,9 @@
 {{- if lt (len $s.sessionSecret) 32 -}}
 {{- fail "secrets.sessionSecret must be at least 32 characters" -}}
 {{- end -}}
+{{- if and .Values.bff.mailRelay.enabled (lt (len $s.mailRelayPassword) 16) -}}
+{{- fail "secrets.mailRelayPassword must be at least 16 characters with bff.mailRelay.enabled" -}}
+{{- end -}}
 {{- end -}}
 {{- if .Values.worker.enabled -}}
 {{- $max := int .Values.worker.replicaCount -}}

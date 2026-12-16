@@ -212,15 +212,17 @@ iTop sends the emails defined by notification rules (`/api/admin/notifications/*
 | `ITOP_SMTP_USER`, `ITOP_SMTP_PASSWORD` | Mailbox credentials (secret) |
 | `ITOP_MAIL_FROM_ADDRESS`, `ITOP_MAIL_FROM_LABEL` | Sender |
 
-Without `ITOP_SMTP_HOST`, iTop sends no email (the set-up log says so). Sent mails are listed at `GET /api/admin/notifications/sent`. The mail values per installation are in [deploy/aws/README.md, "Mail, once IT provides the mailbox"](../../deploy/aws/README.md#mail-once-it-provides-the-mailbox).
+Without `ITOP_SMTP_HOST` or the mail relay (3.4), iTop sends no email (the set-up log says so). Sent mails are listed at `GET /api/admin/notifications/sent`. The mail values per installation are in [deploy/aws/README.md, "Mail, once IT provides the mailbox"](../../deploy/aws/README.md#mail-once-it-provides-the-mailbox).
 
-### 3.4 Microsoft Graph (🗺 Planned)
+### 3.4 Microsoft Graph and the mail relay (🟡 Built, not yet run against a real tenant)
 
-Intertec IT requires mailbox access through Microsoft Graph with the application permissions **Mail.ReadWrite** (read the support mailbox, mark and move messages) and **Mail.Send** (send as the service mailbox), instead of IMAP and SMTP basic or XOAUTH2 access. Nothing for Graph exists in the code yet. The intended shape, consistent with the current design:
+Where IT allows mailbox access only through Microsoft Graph, with the application permissions **Mail.ReadWrite** and **Mail.Send**:
 
-- a third `MailSource` beside `ImapSource` and `MailpitSource` (`modules/mail-intake/sources.ts`), reusing the same client-credentials token flow with scope `https://graph.microsoft.com/.default`;
-- a Graph implementation of the `Mailer` interface (`platform/auth/mailer.ts`) for the BFF's outbound mail;
-- iTop's own notification mail would still need SMTP, or would have to be routed through the BFF; this is an open design point.
+- **In:** `GraphSource` (`modules/mail-intake/sources.ts`, `MAIL_INTAKE_SOURCE=graph`) reads unread mail and marks it read.
+- **Out, the BFF's emails:** `GraphMailer` (`platform/auth/graph-mail.ts`, `MAIL_OUTBOUND=graph`).
+- **Out, iTop's emails** (notification rules, approvals): iTop speaks only SMTP, so it hands them to the BFF's **mail relay** (`platform/auth/mail-relay.ts`, on when `MAIL_RELAY_PASSWORD` is set), on the internal network only. The relay requires sign-in, replaces the sender with `MAIL_FROM`, and queues each email in the outbox, which retries.
+
+Settings: [backend/README.md](../../backend/README.md), "Microsoft Graph" and "Mail relay".
 
 ## 4. Single sign-on and MFA
 

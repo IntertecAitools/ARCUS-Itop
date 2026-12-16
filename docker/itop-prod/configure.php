@@ -5,7 +5,8 @@
  * the compose file, docker/prod.env). Safe to run again.
  *
  * - config-itop.php: timezone (ITOP_TIMEZONE, which the BFF reads too), the
- *   SMTP settings iTop sends notifications with, queued sending (the cron
+ *   SMTP settings iTop sends notifications with (ITOP_SMTP_*, or the BFF's
+ *   mail relay when ITOP_MAIL_RELAY_PASSWORD is set), queued sending (the cron
  *   container delivers the queue), and -- when ITOP_EXTERNAL_AUTH_HEADER is
  *   set -- the "external" login reading that header, so staff signed in by
  *   single sign-on call iTop as their UserExternal account.
@@ -41,9 +42,25 @@ $aSettings = [
 	// in ITOP_TIMEZONE (docs/operations/timezone-utc.md).
 	'timezone' => env('ITOP_TIMEZONE', 'UTC'),
 	'email_asynchronous' => true,
+	// iTop gives up on an email after one failure unless told otherwise: a mail
+	// server or BFF restarting would lose it. Every 2 minutes, for 2 hours.
+	'async_task_retries' => ['AsyncSendEmail' => ['max_retries' => 60, 'retry_delay' => 120]],
 ];
 $sSmtpHost = env('ITOP_SMTP_HOST');
-if ($sSmtpHost !== null) {
+$sRelayPassword = env('ITOP_MAIL_RELAY_PASSWORD');
+if ($sRelayPassword !== null) {
+	// iTop's emails leave through the BFF, on the internal network, and from
+	// there by MAIL_OUTBOUND (Microsoft 365 or SMTP), with retries.
+	$sSmtpHost = env('ITOP_MAIL_RELAY_HOST', 'bff');
+	$aSettings += [
+		'email_transport' => 'SMTP',
+		'email_transport_smtp.host' => $sSmtpHost,
+		'email_transport_smtp.port' => (int)env('ITOP_MAIL_RELAY_PORT', '2525'),
+		'email_transport_smtp.encryption' => '',
+		'email_transport_smtp.username' => 'engine',
+		'email_transport_smtp.password' => $sRelayPassword,
+	];
+} elseif ($sSmtpHost !== null) {
 	$aSettings += [
 		'email_transport' => 'SMTP',
 		'email_transport_smtp.host' => $sSmtpHost,
@@ -86,7 +103,7 @@ foreach ($aSettings as $sCode => $value) {
 	}
 }
 if ($sSmtpHost === null) {
-	out('ITOP_SMTP_HOST is empty: iTop sends no email until it is set');
+	out('neither MAIL_RELAY_PASSWORD nor ITOP_SMTP_HOST is set: iTop sends no email until one is');
 }
 if ($bChanged) {
 	// The installer leaves the file read-only.

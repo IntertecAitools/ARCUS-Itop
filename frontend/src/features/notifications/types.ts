@@ -10,7 +10,7 @@ export type EditableEvent =
   | 'sla_threshold';
 export type EventKind = EditableEvent | 'mentioned' | 'portal_update' | 'other';
 
-export type Role = 'caller' | 'agent' | 'team' | 'mentioned';
+export type Role = 'caller' | 'agent' | 'agent_not_author' | 'team' | 'mentioned';
 export type EmailStatus = 'on' | 'test' | 'off';
 
 export type Recipient =

@@ -83,7 +83,7 @@ Unplanned interruptions to a service. Backend: `backend/src/modules/incidents/`,
 | Duplicate detection | Similar open tickets suggested while typing and on the record; link as duplicate; duplicates resolved with the original | Agents | ✅ Built | `POST /api/ticket-handling/duplicates/suggest`, `…/:class/:id/duplicate` |
 | Cancel a ticket | Cancel with a reason | Agents | ✅ Built | `POST /api/ticket-handling/:class/:id/cancel` |
 | Worklogs | Log time spent on a ticket | Agents | ✅ Built | Ticket handling panel; `/api/ticket-handling/:class/:id/worklogs` |
-| Email to ticket | Each new email to the support mailbox becomes an incident; replies quoting the reference (`[I-000123]`) are added to that incident's log; auto-replies, bounces and our own mail are skipped | End users (by email), agents | ✅ Built — runs in the background; status and a manual run are API-only (no screen) | `backend/src/modules/mail-intake/`; `GET /api/admin/mail-intake`, `POST …/run` |
+| Email to ticket | Each new email to the support mailbox becomes an incident (or a request, by setting), with its attachments; replies quoting the reference (`[I-000123]`, `[R-000123]`) are added to that ticket's log and reopen it when resolved; auto-replies, bounces and our own mail are skipped | End users (by email), agents | ✅ Built — runs in the background; status and a manual run are API-only (no screen) | `backend/src/modules/mail-intake/`; `GET /api/admin/mail-intake`, `POST …/run` |
 | Auto-close | Resolved tickets close by themselves after the customer's delay, with a reminder to the caller first | Administrators set it; callers receive it | ✅ Built | `/auto-close`; `/api/admin/auto-close` |
 | Attachments | Upload, list, download and delete files on any ticket; visible to every user of the ticket's organisation | Agents, end users | ✅ Built | Attachments tab; `/api/objects/:class/:id/attachments` (PR #61) |
 | AI ticket categorisation | Suggest category and service for a new ticket | — | ❌ Not built | — |
@@ -219,7 +219,8 @@ Backend: `backend/src/platform/admin/notifications.*`, `platform/inbox/`, `platf
 | The bell | In-app notifications with unread count, mark read, mark all read, each opening its record | Staff, end users | ✅ Built | Topbar and portal header; `/api/me/notifications` |
 | Outbound email | Password resets, notifications and approvals by SMTP; links always point at our app | Everyone | ✅ Built | `MAIL_*` settings; `nodemailer` |
 | Inbound email | Email to ticket over IMAP, with Microsoft 365 app-only sign-in (OAuth client credentials) or a mailbox password | Agents, end users | ✅ Built | `MAIL_INTAKE_*` settings |
-| Microsoft Graph mail | Read and send mail through Microsoft Graph instead of IMAP and SMTP | — | 🗺 Planned (required by Intertec IT) | — |
+| Microsoft Graph mail | Read and send mail through Microsoft Graph instead of IMAP and SMTP; iTop's own emails go the same way through the mail relay | Everyone | 🟡 Built, not yet run against a real tenant | `MAIL_OUTBOUND=graph`, `MAIL_INTAKE_SOURCE=graph`, `MAIL_GRAPH_*`, `MAIL_RELAY_PASSWORD` |
+| Ready-made notification rules | Received, assigned, updated, resolved, SLA at 75% and missed, for incidents and requests, in English and Arabic | Administrators | ✅ Built | `/notifications` → Add ready-made rules; `POST /api/admin/baseline/notifications` |
 
 ## Import and export
 
@@ -354,7 +355,7 @@ Everything that is not fully built, from the status check of 2026-11-30 and this
 | Changes | Approver mapping per type or service | 🟡 Partly built | CAB decisions with free-text attendees |
 | Changes | Impact assessment from CIs and services | 🟡 Partly built | Calendar clash detection only |
 | AI | AI ticket categorisation | ❌ Not built | AI RCA draft exists |
-| Mail | Microsoft Graph | 🗺 Planned | IMAP and SMTP today |
+| Mail | Microsoft Graph | 🟡 Built | first run against a real Microsoft 365 mailbox |
 | Search | Global record search | 🟡 Partly built | Palette navigates only |
 | Approvals | Approval rules editor in our app | ❌ Not built | Rules are iTop records |
 | Administration | Sign-in audit screen | 🟡 Partly built | API only |

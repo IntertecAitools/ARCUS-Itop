@@ -35,6 +35,10 @@ x-itop-env: &itop-env
   ITOP_TIMEZONE: ${ITOP_TIMEZONE:-UTC}
   # Single sign-on for staff: itop-setup makes iTop's external login read it.
   ITOP_EXTERNAL_AUTH_HEADER: ${ITOP_EXTERNAL_AUTH_HEADER:-}
+  # iTop's own emails through the BFF (backend/README.md, "Mail relay"): set
+  # once, in prod.env; it then wins over ITOP_SMTP_* in itop.env.
+  ITOP_MAIL_RELAY_PASSWORD: ${MAIL_RELAY_PASSWORD:-}
+  ITOP_MAIL_RELAY_PORT: ${MAIL_RELAY_PORT:-2525}
   # itop.env holds MySQL's root password for `db`; iTop never needs it.
   MYSQL_ROOT_PASSWORD: ""
 
@@ -104,9 +108,10 @@ services:
       start_period: 20s
       retries: 3
     networks: [front, itop]
-    # Not published: only `web` talks to it.
+    # Not published: only `web` talks to it, and iTop to the mail relay.
     expose:
       - "4000"
+      - "${MAIL_RELAY_PORT:-2525}"
 
   web:
     build:

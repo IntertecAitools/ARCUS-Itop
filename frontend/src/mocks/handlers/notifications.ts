@@ -132,6 +132,19 @@ export const notificationHandlers = [
     rules = rules.map((r) => (r.id === rule.id ? rule : r));
     return HttpResponse.json(rule);
   }),
+  http.post(url('/admin/baseline/notifications'), () => {
+    const name = 'Ticket received (to the caller) [baseline]';
+    if (rules.some((r) => r.name === name)) return HttpResponse.json({ created: [], existing: [name] });
+    rules = [
+      ...rules,
+      toRule(Math.max(0, ...rules.map((r) => r.id)) + 1, {
+        name,
+        event: { kind: 'created', recordType: 'Incident' },
+        email: { to: [{ kind: 'caller' }], cc: [], subject: '[{{ref}}] We received your request', body: '{{link}}', status: 'on' },
+      }),
+    ];
+    return HttpResponse.json({ created: [name], existing: [] });
+  }),
   http.get(url('/admin/notifications/rules'), () => HttpResponse.json({ rules })),
   http.get(url('/admin/notifications/rules/:id'), ({ params }) => {
     const rule = rules.find((r) => r.id === Number(params['id']));

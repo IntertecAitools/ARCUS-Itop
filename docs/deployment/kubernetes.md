@@ -46,7 +46,7 @@ Every container has requests and limits. Only `web` accepts traffic from outside
 
    `service-account-password` and `engine-admin-password` become engine accounts: at least 12 characters with upper case, lower case, a digit and a symbol, or the engine's first-time setup fails. The chart checks this when it creates the Secret from values; with your own Secret, it cannot.
 
-   Optional keys: `oidc-client-secret` (single sign-on), `smtp-password`, `engine-smtp-password`.
+   Optional keys: `oidc-client-secret` (single sign-on), `smtp-password`, `engine-smtp-password`, `mail-graph-client-secret` (Microsoft 365 mailbox), `mail-relay-password` (with `bff.mailRelay.enabled`).
 
 2. Write your values file (`my-values.yaml`):
 

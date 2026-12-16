@@ -9,6 +9,7 @@ import {
   bilingualText,
   CATALOG,
   FAQ_CATEGORIES,
+  NOTIFICATION_RECORD_TYPES,
   NOTIFICATION_TEMPLATES,
   SERVICE_FAMILY,
   SLA_TEMPLATES,
@@ -211,31 +212,47 @@ export class BaselineService {
     return this.report;
   }
 
-  /** The bilingual notification rules, for incidents; skipped (with the reason) when mail is not set up. */
+  /**
+   * Only the ready-made notification rules, for an installation that has its
+   * own SLAs and catalogue. Safe to repeat; a rule that exists (by name) is
+   * left as it is, so edits and rules switched off stay so.
+   */
+  async applyNotificationRules(): Promise<{ created: string[]; existing: string[] }> {
+    if (!this.notifications) throw badRequest("Notification rules are not available on this server.");
+    const existing = new Set((await this.notifications.list()).map((r) => r.name));
+    const report = { created: [] as string[], existing: [] as string[] };
+    for (const { recordType, suffix } of NOTIFICATION_RECORD_TYPES) {
+      for (const t of NOTIFICATION_TEMPLATES) {
+        const name = `${t.name} ${suffix}`;
+        if (existing.has(name)) {
+          report.existing.push(name);
+          continue;
+        }
+        const text = bilingualText(t);
+        await this.notifications.create({
+          name,
+          event: { recordType, ...t.event },
+          email: { to: [{ kind: t.recipient }], cc: [], subject: text.subject, body: text.body, status: "on" },
+          inApp: { on: t.recipient !== "caller", message: t.subject.en },
+        });
+        report.created.push(name);
+      }
+    }
+    return report;
+  }
+
+  /** The bilingual notification rules; skipped (with the reason) when mail is not set up. */
   private async applyNotifications(): Promise<void> {
     if (!this.notifications) {
       this.report.notificationsNote = "Notification rules are not available on this server.";
       return;
     }
-    const existing = new Set((await this.notifications.list()).map((r) => r.name));
-    let made = 0;
     try {
-      for (const t of NOTIFICATION_TEMPLATES) {
-        const name = `${t.name} [baseline]`;
-        if (existing.has(name)) continue;
-        const text = bilingualText(t);
-        await this.notifications.create({
-          name,
-          event: { kind: t.event.kind, recordType: "Incident", ...(t.event.state ? { state: t.event.state } : {}), ...(t.event.sla ? { sla: t.event.sla } : {}) },
-          email: { to: [{ kind: t.recipient }], cc: [], subject: text.subject, body: text.body, status: "on" },
-          inApp: { on: t.recipient !== "caller", message: t.subject.en },
-        });
-        made += 1;
-      }
-      this.report.notifications = made ? "created" : "existing";
+      const { created } = await this.applyNotificationRules();
+      this.report.notifications = created.length ? "created" : "existing";
     } catch (error) {
       // Typically: no sender address or app address configured yet. The rest of the baseline stands.
-      this.report.notifications = made ? "created" : "skipped";
+      this.report.notifications = "skipped";
       this.report.notificationsNote = error instanceof Error ? error.message : String(error);
     }
   }

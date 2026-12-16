@@ -36,6 +36,12 @@ spec:
         {{- include "arcus.secretEnv" (dict "root" $root "env" "SESSION_DB_PASSWORD" "key" "session-db-password") | nindent 8 }}
         {{- include "arcus.secretEnv" (dict "root" $root "env" "OIDC_CLIENT_SECRET" "key" "oidc-client-secret" "optional" true) | nindent 8 }}
         {{- include "arcus.secretEnv" (dict "root" $root "env" "SMTP_PASSWORD" "key" "smtp-password" "optional" true) | nindent 8 }}
+        {{- include "arcus.secretEnv" (dict "root" $root "env" "MAIL_GRAPH_CLIENT_SECRET" "key" "mail-graph-client-secret" "optional" true) | nindent 8 }}
+        {{- if and $root.Values.bff.mailRelay.enabled (eq .name "bff") }}
+        {{- include "arcus.secretEnv" (dict "root" $root "env" "MAIL_RELAY_PASSWORD" "key" "mail-relay-password") | nindent 8 }}
+        - name: MAIL_RELAY_PORT
+          value: {{ $root.Values.bff.mailRelay.port | quote }}
+        {{- end }}
         {{- if .jobs }}
         {{- range $k, $v := $root.Values.worker.env }}
         - name: {{ $k }}
@@ -55,6 +61,10 @@ spec:
       ports:
         - name: http
           containerPort: {{ $root.Values.bff.service.port }}
+        {{- if and $root.Values.bff.mailRelay.enabled (eq .name "bff") }}
+        - name: mail-relay
+          containerPort: {{ $root.Values.bff.mailRelay.port }}
+        {{- end }}
       {{- with .c.preStopSleepSeconds }}
       # Rolling updates: keep serving while the Service stops sending here, then drain.
       lifecycle:
@@ -115,6 +125,11 @@ spec:
     - name: http
       port: {{ .Values.bff.service.port }}
       targetPort: http
+    {{- if .Values.bff.mailRelay.enabled }}
+    - name: mail-relay
+      port: {{ .Values.bff.mailRelay.port }}
+      targetPort: mail-relay
+    {{- end }}
 {{- include "arcus.hpa" $ctx }}
 {{- include "arcus.pdb" $ctx }}
 {{- if .Values.worker.enabled }}

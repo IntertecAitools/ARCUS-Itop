@@ -475,6 +475,16 @@ managed from **Notifications** in the frontend, administrators only:
   back from that filter (`platform/admin/conditions.ts`); parts set up in
   iTop that are not in that form are kept and ANDed back unless the user
   removes them. Dates are not offered: a trigger fires at one moment.
+- **Ready-made rules.** **Add ready-made rules** on the Notifications screen
+  (or `npm run baseline -- notifications`, or
+  `POST /api/admin/baseline/notifications`) makes one rule per template for
+  incidents and one for requests: received, assigned, updated (to the caller,
+  and to the agent except for their own changes), resolved, SLA at 75% and
+  SLA missed. English and Arabic in one email; switched on; safe to repeat
+  (a rule that exists, by name, is left as it is). Emailed tickets get the
+  acknowledgement from email to ticket instead of "received". A customer's
+  own reply also sends them the "updated" email, as a confirmation: iTop
+  cannot tell whose message it was when the platform writes it for them.
 - **In the app (the bell).** A rule can also notify in the app's bell: the
   BFF keeps one iTop `ActionNewsroom` on the rule's trigger, to the email's
   To recipients, titled with its subject. It goes with the last email rule
@@ -535,9 +545,38 @@ Without a shared iTop, run one from this repository's own `iTop/` copy:
      `email_default_sender_address` / `_label`. The file is read-only;
      `chmod u+w` it, edit, `chmod u-w`, then check with `php -l`.
 
+### Mail relay: iTop's emails through the BFF
+
+iTop only speaks SMTP, and Microsoft 365 tenants increasingly refuse SMTP
+sign-in. With `MAIL_RELAY_PASSWORD` set, the BFF listens for SMTP on the
+internal network (`platform/auth/mail-relay.ts`, port 2525, never published),
+iTop sends its emails there, and the BFF queues each one in its outbox
+(retries included) and sends it by `MAIL_OUTBOUND`, Microsoft Graph or SMTP.
+So ticket notifications and approval emails leave from the same mailbox as
+everything else, and one set of mail settings serves both.
+
+| Setting | |
+| --- | --- |
+| `MAIL_RELAY_PASSWORD` | turns it on; 16+ characters, made up by you (`openssl rand -hex 24`) |
+| `MAIL_RELAY_PORT` | default 2525 |
+| `MAIL_RELAY_HOST` | address to listen on; default `HOST` |
+
+- **Docker Compose:** set `MAIL_RELAY_PASSWORD` once, in `prod.env`. The
+  compose file hands it to iTop, whose set-up (`configure.php`) then uses the
+  relay instead of `ITOP_SMTP_*`. Applied when the `itop` container starts.
+- **Kubernetes:** `bff.mailRelay.enabled: true` and `secrets.mailRelayPassword`.
+- **Local iTop:** in `config-itop.php`, host `host.docker.internal`, port
+  2525, no encryption, username `engine`, the password.
+- It is not an open relay: signing in is required, and the From is always
+  replaced by `MAIL_FROM`. Emails are marked `Auto-Submitted`, so mailboxes
+  do not answer them. At most 200 recipients and, with Graph, 2.9 MB each.
+- "Recently sent" on the Notifications screen then shows that iTop handed the
+  email over; whether Microsoft accepted it is in the BFF's outbox and log.
+
 ### Switching to the real mail server
 
-Change **both** places; they send different emails (the BFF: password
+With the mail relay (above), only the BFF needs the mail server. Without it,
+change **both** places; they send different emails (the BFF: password
 resets; iTop: ticket notifications).
 
 | | BFF (`backend/.env`) | iTop (`config-itop.php`) |
@@ -549,8 +588,7 @@ resets; iTop: ticket notifications).
 | Sender | `MAIL_FROM` | `email_default_sender_address`, `email_default_sender_label` |
 
 If the mail provider requires OAuth instead of a password (Microsoft 365
-may), iTop has `'email_transport' => 'SMTP_OAuth'`; the BFF needs OAuth
-support added first.
+does), use `MAIL_OUTBOUND=graph` ("Microsoft Graph" below) with the mail relay.
 
 ## Approvals
 
@@ -1100,9 +1138,10 @@ enrolled in MFA).
 
 ## Email to ticket
 
-Mail sent to the support mailbox becomes an incident; a reply whose subject
-carries an incident's ref (`[I-000123]`, or a bare `I-000123`) is added to
-that incident's public log instead, without the quoted thread. It is a poller
+Mail sent to the support mailbox becomes an incident (or a service request:
+`MAIL_INTAKE_TICKET=request`); a reply whose subject carries a ticket's ref
+(`[I-000123]` or `[R-000123]`, or bare) is added to that ticket's public log
+instead, without the quoted thread. It is a poller
 in the BFF (`modules/mail-intake/`), running as the service account:
 
 - the sender's address is looked up among the Persons: found, they are the
@@ -1114,15 +1153,22 @@ in the BFF (`modules/mail-intake/`), running as the service account:
   description, origin is "mail";
 - the sender gets an acknowledgement with the ref in the subject (marked
   `Auto-Submitted`), so replying threads back (`MAIL_INTAKE_ACK=off` to stop);
-- a reply to a **closed** incident opens a new one that says which it
-  follows; a resolved one gets the reply on its log;
+- a reply to a **closed** ticket opens a new one of the same kind that says
+  which it follows; a **resolved** one gets the reply on its log and, when the
+  sender is a known contact, is reopened (`MAIL_INTAKE_REOPEN=off` to stop);
+- a request must name its caller, so with `MAIL_INTAKE_TICKET=request` mail
+  from an unknown address still becomes an incident;
+- attachments are copied to the ticket, through the same file-type and
+  malware checks and storage quota as an upload on screen; a refused file is
+  named on the ticket. Pictures inside the text are copied too, except small
+  ones (under 15 KB: signature logos), at most 20 files an email, and a file
+  the ticket already has is not copied again;
 - never a ticket: mail from the mailbox itself or from `MAIL_FROM`,
   auto-replies (`Auto-Submitted`, `Precedence: bulk`, `X-Autoreply`…),
   bounces (`mailer-daemon@`, `postmaster@`, `noreply@`) and list mail;
 - processed mail is marked read (and moved, if
   `MAIL_INTAKE_IMAP_PROCESSED_FOLDER` is set); a message that fails is
-  retried on the next runs and set aside after three;
-- attachments are not copied onto the incident yet.
+  retried on the next runs and set aside after three.
 
 Administrators can see the last run and start one: `GET /api/admin/mail-intake`,
 `POST /api/admin/mail-intake/run`.
@@ -1143,6 +1189,8 @@ and Mailpit over its API, behind one interface.
 | `MAIL_INTAKE_BATCH` | most messages per run, default 25 |
 | `MAIL_INTAKE_UNKNOWN_SENDERS` | `create` (default) or `ignore` |
 | `MAIL_INTAKE_ORG_ID` | organisation for unknown senders |
+| `MAIL_INTAKE_TICKET` | `incident` (default) or `request`: what a new email becomes |
+| `MAIL_INTAKE_REOPEN` | `on` (default) or `off` |
 | `MAIL_INTAKE_ACK` | `on` (default) or `off`; needs `SMTP_HOST` or `MAIL_OUTBOUND=graph` |
 | `MAIL_INTAKE_MAILPIT_URL` | default `http://127.0.0.1:8025` |
 | `MAIL_INTAKE_IMAP_HOST` / `_PORT` / `_SECURE` | default `outlook.office365.com`, 993, TLS |
@@ -1208,7 +1256,9 @@ minutes before it expires). Code: `platform/auth/graph-mail.ts` (client and
   `In-Reply-To` are kept (Graph's JSON form only allows `X-` headers). No
   `SMTP_*` settings are needed; `MAIL_FROM` and `APP_BASE_URL` still are,
   and `MAIL_FROM` should be the sender mailbox (or one it may send as).
-  iTop's own notification emails are unaffected (its own mail settings).
+  iTop's own notification emails go the same way with the mail relay
+  (`MAIL_RELAY_PASSWORD`, "Mail relay" above); without it they keep iTop's
+  own SMTP settings.
 - 429 and 503/504 answers are retried up to three times after `Retry-After`
   (capped at 30 s, else a short backoff); a 401 renews the token once.
   Errors name Graph's error message, never the client secret.

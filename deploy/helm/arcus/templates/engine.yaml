@@ -14,6 +14,9 @@
 {{ include "arcus.secretEnv" (dict "root" .root "env" "ITOP_DB_PASSWORD" "key" "engine-db-password") }}
 {{ include "arcus.secretEnv" (dict "root" .root "env" "ITOP_ADMIN_PASSWORD" "key" "engine-admin-password") }}
 {{ include "arcus.secretEnv" (dict "root" .root "env" "ITOP_SMTP_PASSWORD" "key" "engine-smtp-password" "optional" true) }}
+{{- if .root.Values.bff.mailRelay.enabled }}
+{{ include "arcus.secretEnv" (dict "root" .root "env" "ITOP_MAIL_RELAY_PASSWORD" "key" "mail-relay-password") }}
+{{- end }}
 {{- include "arcus.outboundEnv" (dict "root" .root "runtime" "php") }}
 {{- with .root.Values.engine.extraEnv }}
 {{ toYaml . }}

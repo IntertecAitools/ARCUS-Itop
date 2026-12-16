@@ -1,11 +1,11 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { AlertTriangle, Plus } from 'lucide-react';
+import { AlertTriangle, ListPlus, Plus } from 'lucide-react';
 import { PageHeader } from '@/components/layout';
-import { buttonClasses, Card, Select, Tabs } from '@/components/ui';
+import { Button, buttonClasses, Card, Select, Tabs } from '@/components/ui';
 import { DataTable, type Column } from '@/components/data-display';
 import { cn, dateTimeText } from '@/lib/utils';
-import { useRules, useSentEmails, useSetRuleStatus } from '../api/notifications.api';
+import { useAddReadyMadeRules, useRules, useSentEmails, useSetRuleStatus } from '../api/notifications.api';
 import { describeEvent, describeRecipients } from '../lib/describe';
 import type { EmailStatus, Rule, SentEmail } from '../types';
 
@@ -21,8 +21,19 @@ export function NotificationListPage() {
   const { data: rules, isLoading, isError, error } = useRules();
   const sent = useSentEmails(tab === 'sent');
   const setStatus = useSetRuleStatus();
+  const readyMade = useAddReadyMadeRules();
   const navigate = useNavigate();
 
+  const addReadyMade = () => {
+    if (
+      window.confirm(
+        'Add the ready-made rules for incidents and requests: received, assigned, updated, resolved, SLA at 75% and SLA missed? ' +
+          'They start switched on, so people get these emails from now on. Rules you already have are not changed.',
+      )
+    ) {
+      readyMade.mutate();
+    }
+  };
 
   const ruleColumns: Column<Rule>[] = [
     {
@@ -113,10 +124,16 @@ export function NotificationListPage() {
         title="Notifications"
         description="Who gets an email when something happens. Links in them open this platform."
         actions={
-          <Link to="/notifications/new" className={buttonClasses({ variant: 'primary', size: 'sm' })}>
-            <Plus className="me-1.5 size-4" />
-            New rule
-          </Link>
+          <div className="flex items-center gap-2">
+            <Button variant="secondary" size="sm" onClick={addReadyMade} disabled={readyMade.isPending}>
+              <ListPlus className="me-1.5 size-4" />
+              {readyMade.isPending ? 'Adding…' : 'Add ready-made rules'}
+            </Button>
+            <Link to="/notifications/new" className={buttonClasses({ variant: 'primary', size: 'sm' })}>
+              <Plus className="me-1.5 size-4" />
+              New rule
+            </Link>
+          </div>
         }
       />
 
@@ -134,6 +151,14 @@ export function NotificationListPage() {
         <>
           {isError ? errorNote(error) : null}
           {setStatus.error ? errorNote(setStatus.error) : null}
+          {readyMade.error ? errorNote(readyMade.error) : null}
+          {readyMade.data ? (
+            <p role="status" className="mb-4 text-[13px] text-ink-muted">
+              {readyMade.data.created.length
+                ? `${readyMade.data.created.length} rules added.`
+                : 'You already have all the ready-made rules.'}
+            </p>
+          ) : null}
           <Card>
             <DataTable
               data={rules ?? []}

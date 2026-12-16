@@ -11,6 +11,7 @@
  * Known issues (SUP-06) are the platform's known limitations and the bugs
  * found in testing that customers can meet, each with its workaround.
  */
+import type { Criterion } from "../objects/criteria.js";
 
 export interface Bilingual {
   en: string;
@@ -342,23 +343,37 @@ export const ARTICLES: readonly Article[] = [
 export interface NotificationTemplate {
   key: string;
   name: string;
-  event: { kind: "created" | "state_entered" | "sla_threshold"; state?: string; sla?: { timer: "tto" | "ttr"; percent: "75" | "100" } };
-  recipient: "caller" | "agent" | "team";
+  event: {
+    kind: "created" | "updated" | "state_entered" | "sla_threshold";
+    state?: string;
+    fields?: string[];
+    sla?: { timer: "tto" | "ttr"; percent: "75" | "100" };
+    conditions?: Criterion[];
+  };
+  recipient: "caller" | "agent" | "agent_not_author" | "team";
   subject: Bilingual;
   body: Bilingual;
 }
 
+/** The tickets each template makes a rule for. */
+export const NOTIFICATION_RECORD_TYPES = [
+  { recordType: "Incident", suffix: "[baseline]" },
+  { recordType: "UserRequest", suffix: "for requests [baseline]" },
+] as const;
+
 /**
  * Texts use the notification screen's {{field}} names. A bilingual email
  * carries both languages: English first, then Arabic (shown right to left).
+ * Subjects carry [{{ref}}], so a reply lands on its ticket (mail-intake).
  */
 export const NOTIFICATION_TEMPLATES: readonly NotificationTemplate[] = [
   {
     key: "ticket-created",
     name: "Ticket received (to the caller)",
-    event: { kind: "created" },
+    // Email to ticket answers emailed tickets itself.
+    event: { kind: "created", conditions: [{ field: "origin", op: "not_in", values: ["mail"] }] },
     recipient: "caller",
-    subject: { en: "We received your request {{ref}}", ar: "استلمنا طلبك {{ref}}" },
+    subject: { en: "[{{ref}}] We received your request", ar: "استلمنا طلبك" },
     body: {
       en: "Hello {{caller}},\n\nWe received your request {{ref}}: {{title}}. Its priority is {{priority}}. We will keep you posted.\n\n{{link}}",
       ar: "مرحبًا {{caller}}،\n\nاستلمنا طلبك {{ref}}: {{title}}. أولويته {{priority}}. سنبقيك على اطلاع.\n\n{{link}}",
@@ -369,10 +384,33 @@ export const NOTIFICATION_TEMPLATES: readonly NotificationTemplate[] = [
     name: "Ticket assigned (to the agent)",
     event: { kind: "state_entered", state: "assigned" },
     recipient: "agent",
-    subject: { en: "{{ref}} is assigned to you", ar: "تم إسناد {{ref}} إليك" },
+    subject: { en: "[{{ref}}] Assigned to you", ar: "تم إسناد التذكرة إليك" },
     body: {
       en: "{{ref}} ({{title}}) from {{caller}} is assigned to you. Priority {{priority}}.\n\n{{link}}",
       ar: "تم إسناد {{ref}} ({{title}}) من {{caller}} إليك. الأولوية {{priority}}.\n\n{{link}}",
+    },
+  },
+  {
+    key: "ticket-updated-caller",
+    name: "Ticket updated (to the caller)",
+    event: { kind: "updated", fields: ["public_log"] },
+    recipient: "caller",
+    subject: { en: "[{{ref}}] New update on your request", ar: "تحديث جديد على طلبك" },
+    body: {
+      en: "Hello {{caller}},\n\nThere is a new update on {{ref}} ({{title}}):\n\n{{latest_update}}\n\nTo answer, reply to this email.\n\n{{link}}",
+      ar: "مرحبًا {{caller}}،\n\nيوجد تحديث جديد على {{ref}} ({{title}}):\n\n{{latest_update}}\n\nللرد، أجب على هذه الرسالة.\n\n{{link}}",
+    },
+  },
+  {
+    key: "ticket-updated-agent",
+    name: "Ticket updated (to the agent)",
+    event: { kind: "updated", fields: ["public_log"] },
+    // Not the agent's own updates.
+    recipient: "agent_not_author",
+    subject: { en: "[{{ref}}] New message on your ticket", ar: "رسالة جديدة على تذكرتك" },
+    body: {
+      en: "{{ref}} ({{title}}) from {{caller}} has a new message:\n\n{{latest_update}}\n\n{{link}}",
+      ar: "وصلت رسالة جديدة على {{ref}} ({{title}}) من {{caller}}:\n\n{{latest_update}}\n\n{{link}}",
     },
   },
   {
@@ -380,7 +418,7 @@ export const NOTIFICATION_TEMPLATES: readonly NotificationTemplate[] = [
     name: "Ticket resolved (to the caller)",
     event: { kind: "state_entered", state: "resolved" },
     recipient: "caller",
-    subject: { en: "Your request {{ref}} is resolved", ar: "تم حل طلبك {{ref}}" },
+    subject: { en: "[{{ref}}] Your request is resolved", ar: "تم حل طلبك" },
     body: {
       en: "Hello {{caller}},\n\n{{ref}} ({{title}}) is resolved. If it is not fixed, reply to this email and we will reopen it. Please rate our help in the portal.\n\n{{link}}",
       ar: "مرحبًا {{caller}}،\n\nتم حل {{ref}} ({{title}}). إذا لم تُحل المشكلة فرد على هذه الرسالة وسنعيد فتحها. يرجى تقييم خدمتنا في البوابة.\n\n{{link}}",
@@ -391,10 +429,21 @@ export const NOTIFICATION_TEMPLATES: readonly NotificationTemplate[] = [
     name: "SLA at 75% (to the team)",
     event: { kind: "sla_threshold", sla: { timer: "ttr", percent: "75" } },
     recipient: "team",
-    subject: { en: "{{ref}} has used 75% of its time to fix", ar: "استهلك {{ref}} ‏75% من وقت الحل" },
+    subject: { en: "[{{ref}}] 75% of the time to fix is used", ar: "استُهلك ‏75% من وقت الحل" },
     body: {
       en: "{{ref}} ({{title}}, priority {{priority}}) has used 75% of its time to fix. Assigned to {{agent}}.\n\n{{link}}",
       ar: "استهلك {{ref}} ({{title}}، الأولوية {{priority}}) ‏75% من وقت الحل. مسند إلى {{agent}}.\n\n{{link}}",
+    },
+  },
+  {
+    key: "sla-breached",
+    name: "SLA missed (to the team)",
+    event: { kind: "sla_threshold", sla: { timer: "ttr", percent: "100" } },
+    recipient: "team",
+    subject: { en: "[{{ref}}] The time to fix has run out", ar: "انتهى وقت الحل" },
+    body: {
+      en: "{{ref}} ({{title}}, priority {{priority}}) has passed its time to fix. Assigned to {{agent}}.\n\n{{link}}",
+      ar: "تجاوز {{ref}} ({{title}}، الأولوية {{priority}}) وقت الحل المحدد. مسند إلى {{agent}}.\n\n{{link}}",
     },
   },
 ];

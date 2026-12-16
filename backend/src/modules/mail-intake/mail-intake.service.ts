@@ -5,29 +5,58 @@ import type { ObjectsService } from "../../platform/objects/objects.service.js";
 import type { DefaultOrganization } from "../../shared/default-organization.js";
 import { oqlString, str } from "../../shared/ticket-mapping.js";
 import type { IncidentsService } from "../incidents/index.js";
+import type { AttachmentUpload } from "../attachments/attachments.types.js";
 import type {
+  InboundFile,
   InboundMail,
   IntakeAction,
   IntakeOutcome,
   IntakeRun,
   IntakeStatus,
   MailSource,
+  TicketClass,
 } from "./mail-intake.types.js";
 import { MemoryProcessedMailStore, type MailRecord, type ProcessedMailStore } from "./processed-mail.store.js";
-import { cleanSubject, clip, findIncidentRef, isAutomatic, stripQuotedReply, textToHtml } from "./parse.js";
+import { cleanSubject, clip, findTicketRef, isAutomatic, stripQuotedReply, textToHtml } from "./parse.js";
 
 /** iTop's description and log entries; the create form allows 10,000. */
 const BODY_MAX = 9_000;
 /** A message that fails this many runs is set aside (marked processed). */
 const MAX_ATTEMPTS = 3;
+/** Most files one email adds to a ticket. */
+const MAX_FILES = 20;
+
+/** How files reach a ticket: the same checks and storage as an upload on the screen. */
+export interface IntakeFiles {
+  /** Throws, with a reason to show, when the file type is refused or it holds malware. */
+  screen(file: AttachmentUpload): Promise<void>;
+  attach(className: TicketClass, id: string, file: AttachmentUpload, from: { contactId: number; address: string }): Promise<void>;
+  /** What the ticket already has, so a repeated run or a quoted picture is not attached twice. */
+  existing(className: TicketClass, id: string): Promise<Array<{ filename: string; size: number }>>;
+}
+
+interface Ticket {
+  className: TicketClass;
+  id: string;
+  ref: string;
+  status: string;
+}
+
+const outcomeOf = (t: Pick<Ticket, "className" | "id" | "ref">) => ({
+  ref: t.ref,
+  recordType: t.className,
+  recordId: t.id,
+  ...(t.className === "Incident" ? { incidentId: t.id } : {}),
+});
 
 const escapeHtml = (text: string) =>
   text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 /**
  * Email to ticket: reads the support mailbox and turns each new email into
- * an incident, or into a public-log entry on the incident its subject names
- * (`[I-000123]`). Runs as the BFF's service account, outside any request.
+ * an incident (or a service request: MAIL_INTAKE_TICKET), or into a public-log
+ * entry on the ticket its subject names (`[I-000123]`, `[R-000123]`), with the
+ * files it carried. Runs as the BFF's service account, outside any request.
  *
  * Mail the platform sent itself, auto-replies, bounces and list mail are
  * skipped, so an acknowledgement can never start a loop.
@@ -73,6 +102,12 @@ export class MailIntakeService {
   /** With tenancy on: a sender no contact matches lands in their domain's organisation. */
   useSenderDomains(lookup: (email: string) => Promise<string | undefined>): void {
     this.orgOfDomain = lookup;
+  }
+
+  private files?: IntakeFiles;
+  /** Without this, files that came with an email are not copied to its ticket. */
+  useFiles(files: IntakeFiles): void {
+    this.files = files;
   }
 
   status(): IntakeStatus {
@@ -152,7 +187,7 @@ export class MailIntakeService {
     return this.lastRun;
   }
 
-  /** What one email does: file it, add it to an incident, or skip it. */
+  /** What one email does: file it, add it to a ticket, or skip it. */
   async handle(mail: InboundMail): Promise<IntakeOutcome> {
     const base = { messageId: mail.messageId, from: mail.from.address, subject: mail.subject };
     const skip = (reason: string): IntakeOutcome => ({ ...base, action: "skipped", reason });
@@ -173,25 +208,35 @@ export class MailIntakeService {
     if (isAutomatic(mail.from.address, mail.headers)) return skip("automatic message (auto-reply, bounce or list)");
 
     try {
-      const ref = findIncidentRef(mail.subject);
-      let closedRef: string | undefined;
-      if (ref) {
-        const existing = await this.findIncident(ref);
+      const named = findTicketRef(mail.subject);
+      const person = await this.findPerson(mail.from.address);
+      const contactId = Number(person?.id ?? 0);
+      let closed: Ticket | undefined;
+      if (named) {
+        const existing = await this.findTicket(named.className, named.ref);
         if (existing && existing.status !== "closed") {
+          const { usable, refused } = await this.screenFiles(mail.files);
           const sender = mail.from.name ? `${mail.from.name} <${mail.from.address}>` : mail.from.address;
-          const entry = `Email from ${sender}:\n\n${clip(stripQuotedReply(mail.text), BODY_MAX)}`;
+          const entry =
+            `Email from ${sender}:\n\n${clip(stripQuotedReply(mail.text), BODY_MAX)}` +
+            refused.map((r) => `\n\nNot attached: ${r}`).join("");
           const intent = `update:${existing.id}`;
-          if (inDoubt?.intent === intent && (await this.logHas(existing.id, entry))) {
-            return { ...base, action: "updated", ref, incidentId: existing.id, reason: "already added before a restart" };
-          }
+          const repeated = inDoubt?.intent === intent && (await this.logHas(existing, entry));
           if (!(await this.claim(mail, intent))) return { ...skip("being filed by another server"), deferred: true };
-          await this.incidents.addLogEntry(existing.id, entry);
-          return { ...base, action: "updated", ref, incidentId: existing.id };
+          if (!repeated) await this.addLogEntry(existing, entry);
+          const attached = await this.attachFiles(existing, usable, contactId, mail.from.address, true);
+          if (person && existing.status === "resolved" && this.config.reopenOnReply !== false) await this.reopen(existing);
+          return {
+            ...base,
+            action: "updated",
+            ...outcomeOf(existing),
+            ...(attached ? { attached } : {}),
+            ...(repeated ? { reason: "already added before a restart" } : {}),
+          };
         }
-        if (existing) closedRef = ref;
+        closed = existing;
       }
 
-      const person = await this.findPerson(mail.from.address);
       if (!person && this.config.unknownSenders === "ignore") return skip("no contact has this address");
 
       const organizationId =
@@ -200,31 +245,49 @@ export class MailIntakeService {
         this.config.orgId ??
         (await this.defaultOrganization.resolve());
       const notes: string[] = [];
-      if (closedRef) notes.push(`Follows up on ${closedRef}, which is closed.`);
+      if (closed) notes.push(`Follows up on ${closed.ref}, which is closed.`);
       if (!person) notes.push(`From ${mail.from.name ? `${mail.from.name} ` : ""}<${mail.from.address}>: no contact has this address.`);
+      const { usable, refused } = await this.screenFiles(mail.files);
+      for (const r of refused) notes.push(`Not attached: ${r}`);
       const body = clip(mail.text.trim() || "(the email had no text)", BODY_MAX);
       const description = notes.map((n) => `<p><em>${escapeHtml(n)}</em></p>`).join("") + textToHtml(body);
       const title = cleanSubject(mail.subject);
+      // A follow-up is the same kind of ticket as the closed one. A request
+      // must name its caller, so mail from an unknown address is an incident.
+      const className: TicketClass =
+        person && (closed ? closed.className === "UserRequest" : this.config.newTicket === "request") ? "UserRequest" : "Incident";
 
       if (inDoubt?.intent === "create") {
-        const filed = await this.findFiled(title, mail.from.address, person?.id);
+        const filed = await this.findFiled(className, title, mail.from.address, person?.id);
         if (filed) {
+          const attached = await this.attachFiles(filed, usable, contactId, mail.from.address, true);
           // The acknowledgement goes through the outbox under a key of its
           // own, so asking again never sends it twice.
           await this.acknowledge(mail, filed.ref, title);
-          return { ...base, action: "created", ref: filed.ref, incidentId: filed.id, reason: "already filed before a restart" };
+          return {
+            ...base,
+            action: "created",
+            ...outcomeOf(filed),
+            ...(attached ? { attached } : {}),
+            reason: "already filed before a restart",
+          };
         }
       }
       if (!(await this.claim(mail, "create"))) return { ...skip("being filed by another server"), deferred: true };
-      const created = await this.incidents.create({
-        title,
-        description,
-        organizationId,
-        ...(person ? { callerId: person.id } : {}),
-        origin: "mail",
-      });
+      const created =
+        className === "UserRequest"
+          ? await this.createRequest(title, description, organizationId, contactId)
+          : await this.incidents.create({
+              title,
+              description,
+              organizationId,
+              ...(person ? { callerId: person.id } : {}),
+              origin: "mail",
+            });
+      const ticket = { className, id: created.id, ref: created.ref };
+      const attached = await this.attachFiles(ticket, usable, contactId, mail.from.address, false);
       await this.acknowledge(mail, created.ref, title);
-      return { ...base, action: "created", ref: created.ref, incidentId: created.id };
+      return { ...base, action: "created", ...outcomeOf(ticket), ...(attached ? { attached } : {}) };
     } catch (error) {
       return { ...base, action: "failed", reason: error instanceof Error ? error.message : String(error) };
     }
@@ -235,25 +298,114 @@ export class MailIntakeService {
     return mail.messageId ? this.processed.claim(mail.messageId, intent, Date.now(), this.claimLeaseMs) : true;
   }
 
-  /** The incident an interrupted run filed for this email, if it got that far. */
-  private async findFiled(title: string, address: string, callerId?: string): Promise<{ id: string; ref: string } | undefined> {
+  private async createRequest(title: string, description: string, orgId: string, callerId: number): Promise<{ id: string; ref: string }> {
+    const { object } = await this.objects.create(
+      "UserRequest",
+      {
+        title,
+        description,
+        org_id: Number(orgId),
+        caller_id: callerId,
+        origin: "mail",
+        urgency: "3",
+        impact: "2",
+        // NOT NULL in the datamodel, recomputed by iTop from impact x urgency.
+        priority: "3",
+      },
+      { fields: "ref", comment: "Raised by email" },
+    );
+    return { id: String(object.id), ref: str(object.fields["ref"]) };
+  }
+
+  private async addLogEntry(ticket: Ticket, entry: string): Promise<void> {
+    if (ticket.className === "Incident") await this.incidents.addLogEntry(ticket.id, entry);
+    else {
+      await this.objects.update("UserRequest", Number(ticket.id), { public_log: entry }, { fields: "id", comment: "Comment added by email" });
+    }
+  }
+
+  /** The reply is on the ticket already; failing to reopen it must not file it again. */
+  private async reopen(ticket: Ticket): Promise<void> {
+    try {
+      await this.objects.applyStimulus(ticket.className, Number(ticket.id), "ev_reopen", {}, { comment: "Reopened by an email reply" });
+    } catch (error) {
+      this.logger?.warn?.({ err: error, ref: ticket.ref }, "a reply to a resolved ticket could not reopen it");
+    }
+  }
+
+  /** Which of an email's files may be attached, and why the others may not. */
+  private async screenFiles(files: InboundFile[] = []): Promise<{ usable: InboundFile[]; refused: string[] }> {
+    const usable: InboundFile[] = [];
+    const refused: string[] = [];
+    if (!this.files) return { usable, refused };
+    for (const file of files) {
+      if (usable.length >= MAX_FILES) {
+        refused.push(`${file.filename} (an email adds at most ${MAX_FILES} files)`);
+        continue;
+      }
+      try {
+        if (!file.content.length) continue;
+        await this.files.screen(file);
+        usable.push(file);
+      } catch (error) {
+        refused.push(`${file.filename} (${error instanceof Error ? error.message : String(error)})`);
+      }
+    }
+    return { usable, refused };
+  }
+
+  /** Copies the files to the ticket. One that fails is logged: the ticket itself stands. */
+  private async attachFiles(
+    ticket: Pick<Ticket, "className" | "id" | "ref">,
+    files: InboundFile[],
+    contactId: number,
+    address: string,
+    /** The ticket may have some of them already. */
+    check: boolean,
+  ): Promise<number> {
+    if (!this.files || !files.length) return 0;
+    const have = new Set<string>();
+    if (check) {
+      try {
+        for (const f of await this.files.existing(ticket.className, ticket.id)) have.add(`${f.filename}:${f.size}`);
+      } catch (error) {
+        this.logger?.warn?.({ err: error, ref: ticket.ref }, "could not read a ticket's attachments");
+      }
+    }
+    let attached = 0;
+    for (const file of files) {
+      const key = `${file.filename}:${file.content.length}`;
+      if (have.has(key)) continue;
+      try {
+        await this.files.attach(ticket.className, ticket.id, file, { contactId, address });
+        have.add(key);
+        attached += 1;
+      } catch (error) {
+        this.logger?.warn?.({ err: error, ref: ticket.ref, file: file.filename }, "a file from an email could not be attached");
+      }
+    }
+    return attached;
+  }
+
+  /** The ticket an interrupted run filed for this email, if it got that far. */
+  private async findFiled(className: TicketClass, title: string, address: string, callerId?: string): Promise<Ticket | undefined> {
     const who = callerId ? `caller_id = ${Number(callerId)}` : `description LIKE '%${oqlString(address)}%'`;
-    const result = await this.objects.list("Incident", {
+    const result = await this.objects.list(className, {
       page: 1,
       limit: 50,
-      oql: `SELECT Incident WHERE origin = 'mail' AND title = '${oqlString(title)}' AND ${who}`,
+      oql: `SELECT ${className} WHERE origin = 'mail' AND title = '${oqlString(title)}' AND ${who}`,
       fields: "ref",
     });
     const newest = [...result.items].sort((a, b) => Number(b.id) - Number(a.id))[0];
-    return newest ? { id: String(newest.id), ref: str(newest.fields["ref"]) } : undefined;
+    return newest ? { className, id: String(newest.id), ref: str(newest.fields["ref"]), status: "new" } : undefined;
   }
 
-  /** Whether the incident's public log already has this entry (compared loosely: the engine re-encodes it). */
-  private async logHas(id: string, entry: string): Promise<boolean> {
-    const result = await this.objects.list("Incident", {
+  /** Whether the ticket's public log already has this entry (compared loosely: the engine re-encodes it). */
+  private async logHas({ className, id }: Ticket, entry: string): Promise<boolean> {
+    const result = await this.objects.list(className, {
       page: 1,
       limit: 1,
-      oql: `SELECT Incident WHERE id = ${Number(id)}`,
+      oql: `SELECT ${className} WHERE id = ${Number(id)}`,
       fields: "public_log",
     });
     const flat = (t: string) => t.replace(/\\n|\\r/g, " ").replace(/[^\p{L}\p{N}@.]+/gu, " ").replace(/\s+/g, " ").trim();
@@ -261,15 +413,15 @@ export class MailIntakeService {
     return want.length > 0 && flat(JSON.stringify(result.items[0]?.fields["public_log"] ?? "")).includes(want);
   }
 
-  private async findIncident(ref: string): Promise<{ id: string; status: string } | undefined> {
-    const result = await this.objects.list("Incident", {
+  private async findTicket(className: TicketClass, ref: string): Promise<Ticket | undefined> {
+    const result = await this.objects.list(className, {
       page: 1,
       limit: 1,
-      oql: `SELECT Incident WHERE ref = '${oqlString(ref)}'`,
+      oql: `SELECT ${className} WHERE ref = '${oqlString(ref)}'`,
       fields: "ref,status",
     });
     const row = result.items[0];
-    return row ? { id: String(row.id), status: str(row.fields["status"]) } : undefined;
+    return row ? { className, ref, id: String(row.id), status: str(row.fields["status"]) } : undefined;
   }
 
   private async findPerson(email: string): Promise<{ id: string; orgId?: string } | undefined> {
@@ -287,7 +439,7 @@ export class MailIntakeService {
 
   /**
    * Tells the sender their ref, with it in brackets in the subject so a
-   * reply lands on the same incident. Marked auto-generated, so a mailbox
+   * reply lands on the same ticket. Marked auto-generated, so a mailbox
    * that respects it does not answer, and we skip it if one does.
    */
   private async acknowledge(mail: InboundMail, ref: string, title: string): Promise<void> {
@@ -307,7 +459,7 @@ export class MailIntakeService {
         ...(mail.messageId ? { dedupeKey: `mail-ack:${mail.messageId}` } : {}),
       });
     } catch (error) {
-      // The incident exists; a lost acknowledgement must not refile it.
+      // The ticket exists; a lost acknowledgement must not refile it.
       this.logger?.warn?.({ err: error, ref }, "could not send the acknowledgement");
     }
   }

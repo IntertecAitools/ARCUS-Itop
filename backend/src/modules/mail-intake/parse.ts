@@ -2,18 +2,41 @@
  * Pure helpers that turn an email into ticket text. No I/O, so every rule
  * about which mail becomes what is unit-tested on its own.
  */
+import type { TicketClass } from "./mail-intake.types.js";
 
-/** iTop's Incident ref, `I-000123`. In brackets in our own subjects. */
-const BRACKETED_REF = /\[\s*(I-\d{4,})\s*\]/i;
-const BARE_REF = /\b(I-\d{6,})\b/i;
+/** iTop's refs: incident `I-000123`, request `R-000123`. In brackets in our own subjects. */
+const BRACKETED_REF = /\[\s*([IR]-\d{4,})\s*\]/i;
+const BARE_REF = /\b([IR]-\d{6,})\b/i;
 
 /**
- * The incident ref an email is about, if its subject names one: `[I-000123]`
- * (what our own emails carry) anywhere, or failing that a bare `I-000123`.
+ * The ticket an email is about, if its subject names one: `[I-000123]` or
+ * `[R-000123]` (what our own emails carry) anywhere, or failing that a bare ref.
  */
-export function findIncidentRef(subject: string): string | undefined {
+export function findTicketRef(subject: string): { ref: string; className: TicketClass } | undefined {
   const match = BRACKETED_REF.exec(subject) ?? BARE_REF.exec(subject);
-  return match ? match[1]!.toUpperCase() : undefined;
+  if (!match) return undefined;
+  const ref = match[1]!.toUpperCase();
+  return { ref, className: ref.startsWith("R") ? "UserRequest" : "Incident" };
+}
+
+const EXTENSIONS: Record<string, string> = {
+  "image/png": "png",
+  "image/jpeg": "jpg",
+  "image/gif": "gif",
+  "image/bmp": "bmp",
+  "image/webp": "webp",
+  "application/pdf": "pdf",
+  "text/plain": "txt",
+  "message/rfc822": "eml",
+};
+
+/** A file name safe to store: no path, no control characters; made up when the email gave none. */
+export function fileNameOf(name: string | undefined, mimeType: string, index: number): string {
+  // eslint-disable-next-line no-control-regex
+  const clean = (name?.split(/[/\\]/).pop() ?? "").replace(/[\u0000-\u001f\u007f"]/g, "").trim().slice(-200);
+  if (clean) return clean;
+  const extension = EXTENSIONS[mimeType.toLowerCase()];
+  return `attachment-${index + 1}${extension ? `.${extension}` : ""}`;
 }
 
 /** The subject as a ticket title: no reply/forward prefixes, no ref, one line. */

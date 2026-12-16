@@ -6,12 +6,13 @@ import type { IncidentsService } from "../src/modules/incidents/index.js";
 import { MailIntakeService, type InboundMail, type MailSource } from "../src/modules/mail-intake/index.js";
 import {
   cleanSubject,
-  findIncidentRef,
+  findTicketRef,
   htmlToText,
   isAutomatic,
   stripQuotedReply,
   textToHtml,
 } from "../src/modules/mail-intake/parse.js";
+import { fromMime } from "../src/modules/mail-intake/sources.js";
 import type { Mail, Mailer } from "../src/platform/auth/mailer.js";
 import { MemoryOutboxStore, OutboxMailer } from "../src/platform/auth/mail-outbox.js";
 import {
@@ -23,11 +24,12 @@ import type { DefaultOrganization } from "../src/shared/default-organization.js"
 
 describe("mail-intake parsing", () => {
   it("finds the incident ref in our bracketed form first, then a bare one", () => {
-    assert.equal(findIncidentRef("RE: [I-000123] Printer jam"), "I-000123");
-    assert.equal(findIncidentRef("Re: still broken (i-000042)"), "I-000042");
-    assert.equal(findIncidentRef("[ I-0042 ] short"), "I-0042");
-    assert.equal(findIncidentRef("Invoice I-42 attached"), undefined);
-    assert.equal(findIncidentRef("New laptop please"), undefined);
+    assert.equal(findTicketRef("RE: [I-000123] Printer jam")?.ref, "I-000123");
+    assert.equal(findTicketRef("Re: still broken (i-000042)")?.ref, "I-000042");
+    assert.equal(findTicketRef("[ I-0042 ] short")?.ref, "I-0042");
+    assert.deepEqual(findTicketRef("RE: [R-000077] New laptop"), { ref: "R-000077", className: "UserRequest" });
+    assert.equal(findTicketRef("Invoice I-42 attached"), undefined);
+    assert.equal(findTicketRef("New laptop please"), undefined);
   });
 
   it("cleans a subject into a title", () => {
@@ -95,6 +97,7 @@ function mail(overrides: Partial<InboundMail> = {}): InboundMail {
 function harness(options: {
   config?: Partial<MailIntakeConfig>;
   incidents?: Array<{ id: number; ref: string; status: string }>;
+  requests?: Array<{ id: number; ref: string; status: string }>;
   people?: Array<{ id: number; email: string; org_id: string }>;
   failCreate?: number;
   /** The engine writes the incident, then the call fails anyway (a timeout). */
@@ -109,6 +112,10 @@ function harness(options: {
   const created: Array<Record<string, unknown>> = [];
   const logged: Array<{ id: string; message: string }> = [];
   const sent: Mail[] = [];
+  const requested: Array<Record<string, unknown>> = [];
+  const updated: Array<Record<string, unknown>> = [];
+  const stimuli: string[] = [];
+  const attached: Array<{ to: string; filename: string; size: number; contactId: number }> = [];
   const processed: string[] = [];
   let failures = options.failCreate ?? 0;
   let lateFailures = options.createThenFail ?? 0;
@@ -122,10 +129,20 @@ function harness(options: {
         ? created
             .map((c, i) => ({ id: 101 + i, fields: { ref: `I-0001${String(i + 1).padStart(2, "0")}` }, title: c["title"] }))
             .filter((c) => c.title === filed[1])
-        : className === "Incident"
-          ? incidents.filter((i) => i.ref === value).map((i) => ({ id: i.id, fields: { ref: i.ref, status: i.status } }))
+        : className === "Incident" || className === "UserRequest"
+          ? (className === "Incident" ? incidents : (options.requests ?? [])).filter((i) => i.ref === value).map((i) => ({ id: i.id, fields: { ref: i.ref, status: i.status } }))
           : people.filter((p) => p.email === value).map((p) => ({ id: p.id, fields: { org_id: p.org_id } }));
       return { items, total: items.length };
+    },
+    create: async (className: string, fields: Record<string, unknown>) => {
+      requested.push({ className, ...fields });
+      return { object: { id: 900, fields: { ref: "R-000900" } } };
+    },
+    update: async (className: string, id: number, fields: Record<string, unknown>) => {
+      updated.push({ className, id, ...fields });
+    },
+    applyStimulus: async (className: string, id: number, stimulus: string) => {
+      stimuli.push(`${className}:${id}:${stimulus}`);
     },
   } as unknown as ObjectsService;
 
@@ -168,10 +185,18 @@ function harness(options: {
       "Arcus Servicedesk <desk@arcus.test>",
     );
     service.useStore(store, options.leaseMs ?? 0);
+    service.useFiles({
+      screen: async (f) => {
+        if (f.filename.endsWith(".exe")) throw new Error("Files of this type (.exe) cannot be attached.");
+      },
+      attach: async (className, id, f, from) =>
+        void attached.push({ to: `${className}:${id}`, filename: f.filename, size: f.content.length, contactId: from.contactId }),
+      existing: async (className, id) => attached.filter((a) => a.to === `${className}:${id}`),
+    });
     return service;
   };
   const svc = start();
-  return { svc, inbox, created, logged, sent, processed, restart: start, store };
+  return { svc, inbox, created, requested, updated, stimuli, attached, logged, sent, processed, restart: start, store };
 }
 
 describe("MailIntakeService", () => {
@@ -286,6 +311,99 @@ describe("MailIntakeService", () => {
     const run = await broken.run();
     assert.equal(run.error, "login failed");
     assert.equal(h.created.length, 0);
+  });
+});
+
+describe("MailIntakeService: service requests, reopening and files", () => {
+  const file = (filename: string, size = 10) => ({ filename, mimeType: "application/octet-stream", content: Buffer.alloc(size, 1) });
+
+  it("adds a reply to the request its subject names, instead of a new incident", async () => {
+    const h = harness({ requests: [{ id: 42, ref: "R-000042", status: "assigned" }] });
+    const outcome = await h.svc.handle(mail({ subject: "RE: [R-000042] New laptop", text: "Any news?" }));
+    assert.equal(outcome.action, "updated");
+    assert.equal(outcome.recordType, "UserRequest");
+    assert.equal(outcome.recordId, "42");
+    assert.equal(outcome.incidentId, undefined);
+    assert.deepEqual(h.updated, [{ className: "UserRequest", id: 42, public_log: "Email from Ana <ana@example.com>:\n\nAny news?" }]);
+    assert.equal(h.created.length, 0);
+    assert.deepEqual(h.stimuli, []);
+  });
+
+  it("files new emails as requests when told to, and follows a closed request with a request", async () => {
+    const h = harness({ config: { newTicket: "request" } });
+    const outcome = await h.svc.handle(mail({ subject: "New laptop" }));
+    assert.equal(outcome.ref, "R-000900");
+    assert.equal(h.requested[0]?.["className"], "UserRequest");
+    assert.equal(h.requested[0]?.["caller_id"], 50);
+    assert.equal(h.requested[0]?.["org_id"], 3);
+    assert.equal(h.sent[0]?.subject, "[R-000900] New laptop");
+
+    const closed = harness({ requests: [{ id: 42, ref: "R-000042", status: "closed" }] });
+    await closed.svc.handle(mail({ subject: "RE: [R-000042] New laptop" }));
+    assert.match(String(closed.requested[0]?.["description"]), /Follows up on R-000042, which is closed/);
+  });
+
+  it("files an unknown sender's email as an incident even then: a request must name its caller", async () => {
+    const h = harness({ config: { newTicket: "request" } });
+    await h.svc.handle(mail({ from: { address: "new@else.com", name: "Neo" } }));
+    assert.equal(h.requested.length, 0);
+    assert.equal(h.created.length, 1);
+  });
+
+  it("reopens a resolved ticket on its customer's reply, but not a stranger's, and not when off", async () => {
+    const incidents = [{ id: 7, ref: "I-000007", status: "resolved" }];
+    const reply = { subject: "RE: [I-000007] Printer jam", text: "Still jammed." };
+    const h = harness({ incidents });
+    await h.svc.handle(mail(reply));
+    assert.deepEqual(h.stimuli, ["Incident:7:ev_reopen"]);
+    await h.svc.handle(mail({ ...reply, from: { address: "new@else.com", name: "" } }));
+    assert.equal(h.stimuli.length, 1);
+    const off = harness({ incidents, config: { reopenOnReply: false } });
+    await off.svc.handle(mail(reply));
+    assert.deepEqual(off.stimuli, []);
+    assert.equal(off.logged.length, 1);
+  });
+
+  it("copies files to the new ticket, and says which were refused", async () => {
+    const h = harness();
+    const outcome = await h.svc.handle(mail({ files: [file("photo.png"), file("setup.exe")] }));
+    assert.equal(outcome.attached, 1);
+    assert.deepEqual(h.attached, [{ to: "Incident:101", filename: "photo.png", size: 10, contactId: 50 }]);
+    assert.match(String(h.created[0]?.["description"]), /Not attached: setup\.exe \(Files of this type/);
+  });
+
+  it("copies a reply's files once, however often the thread quotes them", async () => {
+    const h = harness({ requests: [{ id: 42, ref: "R-000042", status: "assigned" }] });
+    const subject = "RE: [R-000042] New laptop";
+    await h.svc.handle(mail({ subject, files: [file("screen.png", 20)] }));
+    const second = await h.svc.handle(mail({ subject, files: [file("screen.png", 20), file("new.pdf", 30)] }));
+    assert.equal(second.attached, 1);
+    assert.deepEqual(h.attached.map((a) => a.filename), ["screen.png", "new.pdf"]);
+  });
+
+  it("reads files from the email: keeps attachments and screenshots, drops signature logos", async () => {
+    const b64 = (n: number) => Buffer.alloc(n, 7).toString("base64").replace(/(.{76})/g, "$1\r\n");
+    const part = (headers: string[], size: number) => ["--b", ...headers, "Content-Transfer-Encoding: base64", "", b64(size)];
+    const mime = [
+      "From: Ana <ana@example.com>",
+      "Subject: Files",
+      "List-Id: <news.example.com>",
+      "MIME-Version: 1.0",
+      'Content-Type: multipart/related; boundary="b"',
+      "",
+      "--b",
+      "Content-Type: text/html",
+      "",
+      '<p>See</p><img src="cid:logo"><img src="cid:shot">',
+      ...part(["Content-Type: image/png; name=logo.png", "Content-ID: <logo>", "Content-Disposition: inline"], 2_000),
+      ...part(["Content-Type: image/png; name=shot.png", "Content-ID: <shot>", "Content-Disposition: inline"], 40_000),
+      ...part(["Content-Type: application/pdf", 'Content-Disposition: attachment; filename="../../etc/invoice.pdf"'], 500),
+      "--b--",
+      "",
+    ].join("\r\n");
+    const parsed = await fromMime("1", Buffer.from(mime), "x");
+    assert.deepEqual(parsed.files?.map((f) => [f.filename, f.content.length]), [["shot.png", 40_000], ["invoice.pdf", 500]]);
+    assert.equal(isAutomatic(parsed.from.address, parsed.headers), true, "a newsletter is recognised by List-Id");
   });
 });
 

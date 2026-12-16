@@ -55,8 +55,16 @@ function eventKindOf(triggerClass: string): EventKind {
 export const SLA_TIMERS = ["tto", "ttr"] as const;
 export const SLA_PERCENTS = ["75", "100"] as const;
 
-export type Role = "caller" | "agent" | "team" | "mentioned";
-export const ROLES: Role[] = ["caller", "agent", "team", "mentioned"];
+/** `agent_not_author`: the assigned agent, unless the change is their own. */
+export type Role = "caller" | "agent" | "agent_not_author" | "team" | "mentioned";
+export const ROLES: Role[] = ["caller", "agent", "agent_not_author", "team", "mentioned"];
+/** The attribute a role reads; none for the person mentioned. */
+const ROLE_FIELD: Partial<Record<Role, string>> = {
+  caller: "caller_id",
+  agent: "agent_id",
+  agent_not_author: "agent_id",
+  team: "team_id",
+};
 
 export type Recipient =
   | { kind: Role }
@@ -148,6 +156,7 @@ export interface RuleInput {
 const ROLE_CONDITION: Record<Role, string> = {
   caller: "id = :this->caller_id",
   agent: "id = :this->agent_id",
+  agent_not_author: "id = :this->agent_id AND id != :current_contact_id",
   team:
     "id IN (SELECT Person AS p JOIN lnkPersonToTeam AS l ON l.person_id = p.id " +
     "WHERE l.team_id = :this->team_id)",
@@ -661,7 +670,7 @@ export class NotificationsService {
         label: info.labels.fields[code] ?? code,
       })),
       slaPercents: [...SLA_PERCENTS],
-      roles: ROLES.filter((r) => r !== "mentioned").filter((r) => info.fields[`${r}_id`]),
+      roles: ROLES.filter((r) => ROLE_FIELD[r] && info.fields[ROLE_FIELD[r]]),
       tokens: availableTokens(info, Boolean(this.appBaseUrl)),
     };
   }
@@ -695,10 +704,9 @@ export class NotificationsService {
     }
     for (const r of [...email.to, ...email.cc]) {
       if (r.kind === "mentioned") throw badRequest("“The person mentioned” only applies to mention rules.");
-      if (r.kind === "caller" || r.kind === "agent" || r.kind === "team") {
-        if (!info.fields[`${r.kind}_id`]) {
-          throw badRequest(`${info.labels.class || info.name} has no ${r.kind}, so it cannot be emailed.`);
-        }
+      const field = r.kind === "people" || r.kind === "custom" ? undefined : ROLE_FIELD[r.kind];
+      if (field && !info.fields[field]) {
+        throw badRequest(`${info.labels.class || info.name} has no ${field.replace("_id", "")}, so it cannot be emailed.`);
       }
     }
     for (const c of event.conditions ?? []) {

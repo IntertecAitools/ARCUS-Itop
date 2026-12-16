@@ -299,6 +299,23 @@ All runbooks: [docs/operations/runbooks/](../../docs/operations/runbooks/README.
 
 ## Mail, once IT provides the mailbox
 
+Intertec's mailbox is reached through Microsoft Graph (IT does not allow SMTP
+sign-in). Everything goes in `prod-env`; iTop's own emails follow through the
+mail relay:
+
+| Setting | Value |
+|---|---|
+| `MAIL_OUTBOUND` | `graph` |
+| `MAIL_GRAPH_TENANT_ID`, `MAIL_GRAPH_CLIENT_ID` | from IT |
+| `MAIL_GRAPH_CLIENT_SECRET` (secret) | from IT; note its expiry date |
+| `MAIL_GRAPH_MAILBOX`, `MAIL_INTAKE_ADDRESS` | the mailbox |
+| `MAIL_FROM` | `Intertec Servicedesk <the mailbox>` |
+| `MAIL_RELAY_PASSWORD` (secret) | 16+ random characters you make up |
+| `MAIL_INTAKE_SOURCE` | `graph` |
+
+Then **Release change**, and **Add ready-made rules** on the Notifications
+screen. With a mail server that takes SMTP instead:
+
 | File | Setting | Value |
 |---|---|---|
 | `prod-env` | `SMTP_HOST`, `SMTP_PORT` | `smtp.office365.com`, `587` |

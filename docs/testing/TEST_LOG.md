@@ -4,6 +4,22 @@ Every test run, newest last. Entries are appended automatically by `.claude/hook
 
 ## Sessions
 
+### 2026-12-16 — All mail through the Microsoft 365 mailbox: mail relay, email intake gaps, ready-made rules (FUN-08)
+
+Branch `claude/mail-graph-complete`. Against a mocked Microsoft Graph and fakes; the relay tests use real SMTP on localhost.
+
+| Check | Result |
+|---|---|
+| New `mail-relay` tests: sender replaced, hidden recipients, marked automatic, sign-in required, size limit, "try again" when it cannot queue, and the whole way engine → relay → outbox → Graph (refused once, retried, sent once) | passed |
+| `mail-intake` (new: replies to requests, new mail as requests, reopening, files copied and refused, quoted files once, logos dropped, newsletters recognised), `mail-graph`, `baseline`, `notifications` | passed |
+| Backend typecheck, build, full `npm test` | passed, 1436/1437 (1 skipped: needs a real service) |
+| Frontend typecheck, lint, build; notifications tests (2 new) | passed, 7/7 |
+| Helm lint; templates with the relay off (no trace of it) and on, with every example values file; a missing relay password | passed; refused as intended |
+
+Found and fixed: newsletters read over IMAP or Graph were not recognised as list mail (the parser folds `List-Id` away), so they would have become tickets; iTop gave up on an email after one failed try (`async_task_retries` is now set); the ready-made rules covered incidents only, and no update or missed-SLA email existed. While testing, an older baseline test assumed incident-only rules and the old subject; updated.
+
+Not covered: a real Microsoft 365 mailbox (waiting for the client secret on this PC); a real iTop sending through the relay, and `configure.php` itself (Docker was not running, no PHP on this PC); the whole frontend suite (only the notifications tests were run).
+
 ### 2026-12-07 (later) — PR #100 (HA and air-gap) merged with `main` again after #108 and #110
 
 Text conflicts: `.github/workflows/ci.yml` (guard-rail list: main's licence and schema checks, plus this PR's egress check and proxy/CA render step; both kept) and `TEST_LOG.md` (both kept). **Not flagged by git, found by the checks:** main's new strict `values.schema.json` (unknown keys refused) and licence/EULA gate broke this PR's chart additions. Fixed in this merge:
