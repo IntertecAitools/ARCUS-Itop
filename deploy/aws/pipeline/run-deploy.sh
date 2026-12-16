@@ -32,6 +32,27 @@ export ARCUS_ROOT=$ROOT ARCUS_STACK=$STACK
 exec bash "\$REL/deploy/aws/server/deploy.sh" "$APP_TAG" "$ITOP_TAG" "$IMAGE_BASE" "$PARAM_PATH" "$REGION" "$BACKUP_BUCKET" "$SIGNING_KEY" "$MONITORING"
 EOF
 
+# Staging and demo share a server that is stopped every evening to save money
+# (nonprod.tf): start it and wait until it takes commands. Starting a running
+# server changes nothing. Production is never started from here.
+if [ -n "$STACK" ]; then
+  echo "Making sure the $STACK server $INSTANCE_ID is running"
+  aws ec2 start-instances --region "$REGION" --instance-ids "$INSTANCE_ID" \
+    --query 'StartingInstances[0].[PreviousState.Name,CurrentState.Name]' --output text ||
+    echo "Could not start it (is ec2:StartInstances in the CodeBuild role? release-stages.tf); trying the deploy anyway"
+  PING=""
+  for _ in $(seq 1 "${START_TRIES:-40}"); do
+    PING=$(aws ssm describe-instance-information --region "$REGION" --filters "Key=InstanceIds,Values=$INSTANCE_ID" \
+      --query 'InstanceInformationList[0].PingStatus' --output text 2>/dev/null || true)
+    [ "$PING" = Online ] && break
+    sleep "${START_WAIT_S:-10}"
+  done
+  if [ "$PING" != Online ]; then
+    echo "The $STACK server $INSTANCE_ID is not reachable (${PING:-no answer}): start it in EC2, then retry this stage" >&2
+    exit 1
+  fi
+fi
+
 jq -n --arg c "$SCRIPT" '{commands: [$c], executionTimeout: ["5400"]}' > /tmp/ssm-params.json
 
 echo "Deploying app $APP_TAG, iTop $ITOP_TAG to $INSTANCE_ID"

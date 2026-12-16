@@ -4,6 +4,18 @@ Every test run, newest last. Entries are appended automatically by `.claude/hook
 
 ## Sessions
 
+### 2026-12-16 (evening) — Staging release of 5337be73 (PR #111), and why staging deploys failed
+
+| Check | Result |
+|---|---|
+| Pipeline run 57ac7f28, Staging | failed: the staging server was stopped (it stops every evening and nothing started it) |
+| Runs of 7 December (PRs #100, #103), Staging | had failed on the backup check: staging's `BACKUP_DIR` setting named production's folder |
+| After correcting the setting and starting the server: Staging retried | passed, with the iTop upgrade; on-server smoke 7/7, public smoke test passed |
+| `deploy/aws/pipeline/test-deploy.sh` (new, stubbed aws): staging server started first, unreachable server refused, production never started | passed |
+| `test-smoke.sh`, shellcheck, `terraform fmt`; `terraform plan` | passed; only `ec2:StartInstances` on the staging server, plus a missing alert email subscription that is not from this change |
+
+Fixed on branch `claude/staging-deploy-fix`: the deploy always uses its own stack's backup folder, and starts the staging server first. Not covered: a pipeline run with these changes (the permission is not applied yet); production still runs 0cf72f53 until the release is approved.
+
 ### 2026-12-16 (later) — First run against the real Microsoft 365 mailbox (FUN-08)
 
 Branch `claude/mail-graph-complete`. A throwaway copy of the production Compose stack (own iTop 3.4 installed by `itop-setup`, MySQL, cron, backend), Microsoft Graph to the real support mailbox. A test-only block refused any email not addressed to the tester; it never had to act. Incoming emails were placed in the mailbox's inbox through Graph, not sent from outside.

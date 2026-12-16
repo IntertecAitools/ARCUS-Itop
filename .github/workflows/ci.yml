@@ -342,6 +342,8 @@ jobs:
           shellcheck -S warning deploy/aws/server/*.sh deploy/aws/pipeline/*.sh deploy/aws/server/origin-tls/*.sh
           # PAT-05 smoke test (stubbed curl) and the origin TLS config (DPP-06, dry run).
           bash deploy/aws/pipeline/test-smoke.sh
+          # The staging server is started before a deploy to it (stubbed aws).
+          bash deploy/aws/pipeline/test-deploy.sh
           out=$(mktemp -d)
           ORIGIN_DOMAIN=origin.ci.example CERT_EMAIL=ci@example.com DRY_RUN=1 OUT_DIR="$out" bash deploy/aws/server/origin-tls/setup-origin-tls.sh
           grep -q "ssl_protocols       TLSv1.2 TLSv1.3;" "$out/arcus-origin-tls.conf"

@@ -55,10 +55,14 @@ function Put([string] $File, [string] $Name, [string] $Value, [switch] $Secret) 
   $script:created++
 }
 
+# Each stack has its own folder on its server: /opt/arcus, or /opt/arcus-staging
+# and /opt/arcus-demo (deploy/aws/pipeline/run-deploy.sh).
+$stack = ($Path.TrimEnd('/') -split '/')[-1]
+$BackupDir = if ($stack -eq 'prod') { '/opt/arcus/backups' } else { "/opt/arcus-$stack/backups" }
 Write-Host "prod.env ($Path/prod-env)"
 $prod = [ordered]@{
   WEB_BIND = '0.0.0.0'; WEB_PORT = '8088'; COMPOSE_PROFILES = 'bundled-db'
-  BACKUP_DIR = '/opt/arcus/backups'; MYSQL_IMAGE = 'public.ecr.aws/docker/library/mysql:8.4.13'
+  BACKUP_DIR = $BackupDir; MYSQL_IMAGE = 'public.ecr.aws/docker/library/mysql:8.4.13'
   ITOP_BASE_URL = 'http://itop'; ITOP_USER = 'arcus-service'; ITOP_REST_VERSION = '1.4'
   ITOP_TIMEOUT_MS = '30000'; ITOP_RETRIES = '2'; ITOP_TIMEZONE = $EngineTimeZone
   ITOP_DEFAULT_COMMENT = 'via arcus-backend'; LOG_LEVEL = 'info'
