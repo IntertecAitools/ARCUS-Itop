@@ -19,7 +19,7 @@
 | IRAOPS on Azure (shared build, own approval, pull-based release agent) | ✅ Built |
 | Daily backups with off-server copies; restore procedure | ✅ Built |
 | Image signing in the pipeline | 🟡 Partly built: written and tested in CI, off until switched on in Terraform |
-| Email to ticket from a real Microsoft 365 mailbox | 🟡 Partly built: built and tested against Mailpit, not yet against a real mailbox |
+| Email to ticket from a real Microsoft 365 mailbox | ✅ Built; tested against a real mailbox through Microsoft Graph (IMAP only against Mailpit) |
 | A custom domain name for production and IRAOPS | 🗺 Planned: both still use the cloud provider's address |
 
 ## Contents

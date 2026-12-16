@@ -15,6 +15,7 @@ export const EVENT_LABEL: Record<EventKind, string> = {
 export const ROLE_LABEL: Record<Role, string> = {
   caller: 'The caller',
   agent: 'The assigned agent',
+  agent_not_author: 'The assigned agent, except for their own changes',
   team: 'The assigned team',
   mentioned: 'The person mentioned',
 };

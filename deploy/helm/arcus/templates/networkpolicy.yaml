@@ -31,6 +31,12 @@ spec:
         {{- include "arcus.fromComponents" (dict "root" . "names" (list "web")) | nindent 8 }}
       ports:
         - port: {{ .Values.bff.service.port }}
+    {{- if .Values.bff.mailRelay.enabled }}
+    - from:
+        {{- include "arcus.fromComponents" (dict "root" . "names" (list "engine")) | nindent 8 }}
+      ports:
+        - port: {{ .Values.bff.mailRelay.port }}
+    {{- end }}
 ---
 # worker: answers nobody (its port is for its own health checks).
 apiVersion: networking.k8s.io/v1

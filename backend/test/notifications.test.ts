@@ -64,6 +64,12 @@ describe("recipients", () => {
     assert.equal(parsed.custom.length, 1);
   });
 
+  it("leaves the agent out of their own changes, and reads that back", () => {
+    const oql = buildRecipients([{ kind: "agent_not_author" }, { kind: "team" }], []);
+    assert.match(oql, /id = :this->agent_id AND id != :current_contact_id OR id IN/);
+    assert.deepEqual(parseRecipients(oql).roles, ["agent_not_author", "team"]);
+  });
+
   it("reads iTop's own mention recipient", () => {
     assert.deepEqual(parseRecipients("SELECT Person WHERE id = :mentioned->id").roles, ["mentioned"]);
   });

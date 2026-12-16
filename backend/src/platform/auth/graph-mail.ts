@@ -216,11 +216,15 @@ export class GraphMailer implements Mailer {
   }
 
   async send(mail: Mail): Promise<void> {
-    const built = await this.composer.sendMail({ from: this.config.from, ...mail });
-    const mime = built.message as Buffer;
+    const body = mail.relayed?.mime ?? (await this.compose(mail)).toString("base64");
     await this.client.request("POST", `${userPath(this.config.graph.sender)}/sendMail`, {
-      body: mime.toString("base64"),
+      body,
       contentType: "text/plain",
     });
+  }
+
+  private async compose(mail: Mail): Promise<Buffer> {
+    const built = await this.composer.sendMail({ from: this.config.from, ...mail });
+    return built.message as Buffer;
   }
 }

@@ -60,6 +60,10 @@ data:
   ITOP_SMTP_PORT: {{ .Values.engine.config.smtp.port | toString | quote }}
   ITOP_SMTP_ENCRYPTION: {{ .Values.engine.config.smtp.encryption | quote }}
   ITOP_SMTP_USER: {{ .Values.engine.config.smtp.user | quote }}
+  {{- if .Values.bff.mailRelay.enabled }}
+  ITOP_MAIL_RELAY_HOST: {{ include "arcus.component" (dict "root" . "name" "bff") | quote }}
+  ITOP_MAIL_RELAY_PORT: {{ .Values.bff.mailRelay.port | toString | quote }}
+  {{- end }}
   ITOP_MAIL_FROM_ADDRESS: {{ .Values.engine.config.smtp.fromAddress | quote }}
   ITOP_MAIL_FROM_LABEL: {{ .Values.engine.config.smtp.fromLabel | quote }}
   ITOP_CRON_AFTER_SETUP: "true"

@@ -3,8 +3,8 @@ import { simpleParser } from "mailparser";
 
 import type { MailIntakeConfig } from "../../config/env.js";
 import { GraphClient, type GraphClientOptions, userPath } from "../../platform/auth/graph-mail.js";
-import type { InboundMail, MailSource } from "./mail-intake.types.js";
-import { htmlToText } from "./parse.js";
+import type { InboundFile, InboundMail, MailSource } from "./mail-intake.types.js";
+import { fileNameOf, htmlToText } from "./parse.js";
 
 /**
  * The support mailbox, behind one interface: the real one over IMAP or
@@ -25,31 +25,43 @@ const headerMap = (entries: Iterable<[string, unknown]>): Record<string, string>
   return out;
 };
 
+/** A picture inside the text smaller than this is a logo or icon, not a screenshot. */
+const SIGNATURE_IMAGE_BYTES = 15_000;
+
 /**
  * A raw RFC 822 message as InboundMail: the same mapping for every source that
- * hands us MIME (IMAP, Graph), so threading headers come through alike.
+ * hands us MIME (IMAP, Graph, Mailpit), so threading headers come through alike.
  */
 export async function fromMime(id: string, source: Buffer, fallbackMessageId: string): Promise<InboundMail> {
   const parsed = await simpleParser(source);
   const from = parsed.from?.value[0];
+  const headers = headerMap(parsed.headers.entries() as Iterable<[string, unknown]>);
+  // The parser folds List-Id and List-Unsubscribe into one object; newsletters
+  // are recognised by them, so they are read from the header lines.
+  for (const { key, line } of parsed.headerLines) {
+    if (key.startsWith("list-")) headers[key] ??= line.slice(line.indexOf(":") + 1).replace(/\s+/g, " ").trim();
+  }
+  const files: InboundFile[] = parsed.attachments
+    .filter((a) => !(a.related && a.contentType.startsWith("image/") && a.size < SIGNATURE_IMAGE_BYTES))
+    .map((a, i) => ({
+      filename: fileNameOf(a.filename || undefined, a.contentType, i),
+      mimeType: a.contentType || "application/octet-stream",
+      content: a.content,
+    }));
   return {
     id,
     messageId: parsed.messageId ?? fallbackMessageId,
     from: { address: (from?.address ?? "").toLowerCase(), name: from?.name ?? "" },
     subject: parsed.subject ?? "",
     text: parsed.text?.trim() ? parsed.text : htmlToText(typeof parsed.html === "string" ? parsed.html : ""),
-    headers: headerMap(parsed.headers.entries() as Iterable<[string, unknown]>),
+    headers,
+    ...(files.length ? { files } : {}),
   };
 }
 
 /* ------------------------------------------------------------------------ *
  * Mailpit (development and e2e only)
  * ------------------------------------------------------------------------ */
-
-interface MailpitAddress {
-  Name?: string;
-  Address?: string;
-}
 
 /**
  * Mailpit, the local test mailbox: it speaks no IMAP, so its API stands in.
@@ -82,20 +94,10 @@ export class MailpitSource implements MailSource {
     const ids = (found.messages ?? []).map((m) => m.ID).reverse();
     const out: InboundMail[] = [];
     for (const id of ids) {
-      const [message, headers] = await Promise.all([
-        this.json<{ MessageID?: string; From?: MailpitAddress; Subject?: string; Text?: string; HTML?: string }>(
-          `/api/v1/message/${encodeURIComponent(id)}`,
-        ),
-        this.json<Record<string, string[]>>(`/api/v1/message/${encodeURIComponent(id)}/headers`),
-      ]);
-      out.push({
-        id,
-        messageId: message.MessageID || id,
-        from: { address: (message.From?.Address ?? "").toLowerCase(), name: message.From?.Name ?? "" },
-        subject: message.Subject ?? "",
-        text: message.Text?.trim() ? message.Text : htmlToText(message.HTML ?? ""),
-        headers: headerMap(Object.entries(headers)),
-      });
+      const path = `/api/v1/message/${encodeURIComponent(id)}/raw`;
+      const response = await fetch(`${this.baseUrl}${path}`, { signal: AbortSignal.timeout(15_000) });
+      if (!response.ok) throw new Error(`Mailpit ${path} answered HTTP ${response.status}`);
+      out.push(await fromMime(id, Buffer.from(await response.arrayBuffer()), id));
     }
     return out;
   }

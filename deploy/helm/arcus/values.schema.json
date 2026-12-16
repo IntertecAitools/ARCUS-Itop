@@ -112,6 +112,12 @@
         },
         "engineSmtpPassword": {
           "type": "string"
+        },
+        "mailGraphClientSecret": {
+          "type": "string"
+        },
+        "mailRelayPassword": {
+          "type": "string"
         }
       }
     },
@@ -340,6 +346,20 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "mailRelay": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "port": {
+              "type": "integer",
+              "minimum": 1025,
+              "maximum": 65535
+            }
+          }
+        },
         "replicaCount": {
           "type": "integer",
           "minimum": 1

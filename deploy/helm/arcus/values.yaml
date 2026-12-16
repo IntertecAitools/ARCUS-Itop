@@ -57,6 +57,8 @@ secrets:
   oidcClientSecret: ""            # key: oidc-client-secret            optional (single sign-on)
   smtpPassword: ""                # key: smtp-password                 optional (BFF mail)
   engineSmtpPassword: ""          # key: engine-smtp-password          optional (ticket notifications)
+  mailGraphClientSecret: ""       # key: mail-graph-client-secret      optional (Microsoft 365 mailbox, MAIL_GRAPH_*)
+  mailRelayPassword: ""           # key: mail-relay-password           REQUIRED with bff.mailRelay.enabled, 16+ characters
 
 serviceAccount:
   create: true
@@ -129,6 +131,12 @@ bff:
   trustProxy: "2"
   # The engine's service account name (the password is in the Secret).
   serviceUser: arcus-service
+  # The engine's own emails (ticket notifications, approvals) leave through the BFF and
+  # its MAIL_OUTBOUND, e.g. Microsoft 365 (backend/README.md, "Mail relay"). On: replaces
+  # engine.config.smtp. Cluster-internal; needs secrets.mailRelayPassword and bff.env mail settings.
+  mailRelay:
+    enabled: false
+    port: 2525
   # Any other BFF setting from docker/prod.env.example, as plain strings, e.g.
   #   LOG_LEVEL: info
   #   OIDC_ISSUER: https://login.microsoftonline.com/<tenant>/v2.0

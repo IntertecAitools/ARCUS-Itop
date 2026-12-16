@@ -224,16 +224,28 @@ describe("applying the baseline", () => {
     assert.deepEqual(en, rows);
   });
 
-  it("creates the four bilingual notification rules on incidents", async () => {
+  it("creates the bilingual notification rules on incidents and requests", async () => {
     const { baseline, rules } = fresh();
     const report = await baseline.apply();
     assert.equal(report.notifications, "created");
-    assert.equal(rules.rules.length, NOTIFICATION_TEMPLATES.length);
+    assert.equal(rules.rules.length, NOTIFICATION_TEMPLATES.length * 2);
+    assert.deepEqual([...new Set(rules.rules.map((r) => r.event.recordType))], ["Incident", "UserRequest"]);
     for (const r of rules.rules) {
-      assert.equal(r.event.recordType, "Incident");
+      assert.match(r.email.subject, /^\[\{\{ref\}\}\]/, "a reply finds its ticket");
       assert.match(r.email.subject, /\|/);
       assert.match(r.email.body, /[؀-ۿ]/);
     }
+  });
+
+  it("adds only the missing rules when asked for the rules alone", async () => {
+    const { baseline, rules, itop } = fresh();
+    const first = await baseline.applyNotificationRules();
+    assert.equal(first.created.length, NOTIFICATION_TEMPLATES.length * 2);
+    assert.equal(itop.rows("FAQ").length, 0, "nothing else is touched");
+    rules.rules.pop();
+    const again = await baseline.applyNotificationRules();
+    assert.equal(again.created.length, 1);
+    assert.equal(again.existing.length, NOTIFICATION_TEMPLATES.length * 2 - 1);
   });
 
   it("still applies everything else when mail is not set up", async () => {
@@ -288,10 +300,11 @@ describe("a full incident on the baseline", () => {
 
     // Lifecycle, with the notification rule each step fires.
     const fired: string[] = [];
+    const onIncidents = rules.rules.filter((r) => r.event.recordType === "Incident");
     const fire = (state: string) => {
-      for (const r of rules.rules) if (r.event.kind === "state_entered" && r.event.state === state) fired.push(r.name);
+      for (const r of onIncidents) if (r.event.kind === "state_entered" && r.event.state === state) fired.push(r.name);
     };
-    for (const r of rules.rules) if (r.event.kind === "created") fired.push(r.name);
+    for (const r of onIncidents) if (r.event.kind === "created") fired.push(r.name);
     for (const [stimulus, fields, state] of [
       ["ev_assign", { agent_id: 7, team_id: 3 }, "assigned"],
       ["ev_resolve", { resolution_code: "assistance", solution: "MFA reset" }, "resolved"],
@@ -314,6 +327,6 @@ describe("a full incident on the baseline", () => {
     assert.match(html, /<p>Hello \$this->caller_id_friendlyname\$,<\/p>/);
     assert.match(html, /<p dir="rtl" style="text-align:right">مرحبًا \$this->caller_id_friendlyname\$،<\/p>/);
     assert.match(html, /records\/Incident\/\$this->id\$/);
-    assert.equal(bilingualText(NOTIFICATION_TEMPLATES[0]!).subject, "We received your request {{ref}} | استلمنا طلبك {{ref}}");
+    assert.equal(bilingualText(NOTIFICATION_TEMPLATES[0]!).subject, "[{{ref}}] We received your request | استلمنا طلبك");
   });
 });

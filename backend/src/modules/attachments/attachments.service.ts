@@ -74,6 +74,8 @@ export interface Uploader {
   /** Their Person; 0 when the account has none. */
   contactId: number;
   login: string;
+  /** Where it came from, for the history: "in the self-service portal" unless said. */
+  via?: string;
 }
 
 export class AttachmentsService {
@@ -241,7 +243,7 @@ export class AttachmentsService {
       {
         fields: METADATA_FIELDS,
         comment: onBehalfOf
-          ? `Attached ${file.filename} for ${onBehalfOf.login} in the self-service portal`
+          ? `Attached ${file.filename} for ${onBehalfOf.login} ${onBehalfOf.via ?? "in the self-service portal"}`
           : `Attached ${file.filename}`,
       },
     );

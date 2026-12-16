@@ -17,6 +17,11 @@ export interface Mail {
   dedupeKey?: string;
   /** Files built in memory (e.g. a scheduled report's CSV); never read from disk or a URL. */
   attachments?: Array<{ filename: string; content: string; contentType: string }>;
+  /**
+   * A complete message taken by the mail relay (mail-relay.ts), sent as it is:
+   * base64 MIME, with the envelope. `to` and `subject` are then for the record.
+   */
+  relayed?: { mime: string; from: string; recipients: string[] };
 }
 
 /** Sends email. An interface so tests can capture what would be sent. */
@@ -44,6 +49,11 @@ export class SmtpMailer implements Mailer {
   }
 
   async send(mail: Mail): Promise<void> {
+    if (mail.relayed) {
+      const { mime, from, recipients } = mail.relayed;
+      await this.transport.sendMail({ raw: Buffer.from(mime, "base64"), envelope: { from, to: recipients } });
+      return;
+    }
     await this.transport.sendMail({ from: this.config.from, ...mail });
   }
 }

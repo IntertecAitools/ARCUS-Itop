@@ -136,6 +136,12 @@ export function buildApp(config: Config, options: BuildServicesOptions = {}): Bu
     app.addHook("onReady", async () => outbox.start());
     app.addHook("onClose", async () => outbox.stop());
   }
+  // The engine's emails, taken over SMTP on the internal network.
+  if (services.mailRelay) {
+    const relay = services.mailRelay;
+    app.addHook("onReady", async () => relay.start());
+    app.addHook("onClose", async () => relay.stop());
+  }
   // Internal SLOs (HA-10): every answer's route, status and time.
   app.addHook("onResponse", async (request, reply) => {
     services.slo.record(request.routeOptions.url, reply.statusCode, reply.elapsedTime);

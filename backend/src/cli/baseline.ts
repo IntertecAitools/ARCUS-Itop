@@ -2,6 +2,7 @@
  * The out-of-the-box configuration (FUN-04) from the command line:
  *
  *   npm run baseline -- apply [--org 12] [--no-notifications]
+ *   npm run baseline -- notifications            only the notification rules
  *   npm run baseline -- show                     what it holds, changes nothing
  *
  * In production, in the bff container: node dist/cli/baseline.js apply.
@@ -27,8 +28,14 @@ async function main(): Promise<void> {
     console.log(`Notification rules: ${NOTIFICATION_TEMPLATES.map((t) => t.name).join(", ")}`);
     return;
   }
+  if (command === "notifications") {
+    const services = buildServices(loadConfig());
+    const { created, existing } = await runAsServiceAccount(() => services.baseline.applyNotificationRules());
+    console.log(`Notification rules created: ${created.length ? created.join(", ") : "none"}. Already there: ${existing.length}.`);
+    process.exit(0);
+  }
   if (command !== "apply") {
-    console.error("Usage: baseline apply [--org <id>] [--no-notifications] | baseline show");
+    console.error("Usage: baseline apply [--org <id>] [--no-notifications] | baseline notifications | baseline show");
     process.exit(2);
   }
   const config = loadConfig();

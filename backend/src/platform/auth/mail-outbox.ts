@@ -232,18 +232,35 @@ export class OutboxMailer implements Mailer {
    * either (the BFF database is down too) -- then the caller learns of it.
    */
   async send(mail: Mail): Promise<void> {
+    const id = await this.enqueue(mail);
+    if (!id) return;
+    const [row] = await this.store.claim(1, this.now(), this.leaseMs, id);
+    if (row) await this.deliver(row);
+  }
+
+  /**
+   * Queues the email and returns; delivery starts in the background, one
+   * email at a time. For the mail relay, whose sender waits for the answer.
+   * Throws when it cannot be queued.
+   */
+  async queue(mail: Mail): Promise<void> {
+    if (!(await this.enqueue(mail))) return;
+    void this.drain().catch((error: unknown) => this.logger?.warn?.({ err: error }, "mail outbox drain failed"));
+  }
+
+  /** The new row's id, or undefined when the email was queued before. */
+  private async enqueue(mail: Mail): Promise<string | undefined> {
     const at = this.now();
     const id = outboxId(mail);
-    const headers = mail.dedupeKey && !mail.headers?.["Message-ID"]
+    const headers = mail.dedupeKey && !mail.relayed && !mail.headers?.["Message-ID"]
       ? { ...mail.headers, "Message-ID": `<${id.slice(0, 32)}@outbox.arcus>` }
       : mail.headers;
     const queued = await this.store.enqueue({ id, mail: { ...mail, ...(headers ? { headers } : {}) }, attempts: 0, nextAt: at }, at);
     if (!queued) {
       this.logger?.debug?.({ id }, "email already queued under this key");
-      return;
+      return undefined;
     }
-    const [row] = await this.store.claim(1, at, this.leaseMs, id);
-    if (row) await this.deliver(row);
+    return id;
   }
 
   /** Delivers what is due; returns how many were sent. Overlapping calls share one pass. */

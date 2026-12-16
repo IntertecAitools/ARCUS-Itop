@@ -439,6 +439,7 @@ jobs:
           expect_fail "licence.acceptEula must be true" -f $CHART/ci/ci-values.yaml --set licence.acceptEula=false
           expect_fail "licence.acceptedBy is required" -f $CHART/ci/ci-values.yaml --set licence.acceptedBy=
           expect_fail "licence.mode" -f $CHART/ci/ci-values.yaml --set licence.mode=off
+          expect_fail "secrets.mailRelayPassword must be at least 16" -f $CHART/ci/ci-values.yaml --set bff.mailRelay.enabled=true
           # values.schema.json refuses unknown keys (a typo fails instead of being ignored)
           expect_fail "replicas.*not allowed" -f $CHART/ci/ci-values.yaml --set bff.replicas=3
           expect_fail "networkPolicy.egress.allow\[\].cidr is required" -f $CHART/ci/ci-values.yaml --set networkPolicy.egress.restrict=true --set 'networkPolicy.egress.allow[0].ports[0]=443'
@@ -456,6 +457,12 @@ jobs:
           grep -q 'SSL_CERT_FILE' out.yaml
           grep -q 'name: arcus-egress' out.yaml
           kubeconform -strict -summary out.yaml
+          # The engine's emails through the BFF: a port, its policy and both passwords.
+          helm template arcus "$CHART" -f $CHART/ci/ci-values.yaml --set bff.mailRelay.enabled=true \
+            --set-string secrets.mailRelayPassword=ci-placeholder-relay > relay.yaml
+          test "$(grep -c 'key: mail-relay-password' relay.yaml)" -ge 2
+          grep -q 'ITOP_MAIL_RELAY_HOST: "arcus-bff"' relay.yaml
+          kubeconform -strict -summary relay.yaml
           helm template arcus "$CHART" -f $CHART/values-ha.yaml -f deploy/ha-tests/values-kind.yaml | kubeconform -strict -summary
       - name: GitOps examples and operator manifests
         run: |

@@ -117,6 +117,7 @@ import { MySqlSessionStore } from "./platform/auth/session.mysql.js";
 import { MemorySessionStore, type SessionStore } from "./platform/auth/session.store.js";
 import { createMailer, type Mailer } from "./platform/auth/mailer.js";
 import { MemoryOutboxStore, MySqlOutboxStore, OutboxMailer, type OutboxStore } from "./platform/auth/mail-outbox.js";
+import { MailRelay } from "./platform/auth/mail-relay.js";
 import { MemoryProcessedMailStore, MySqlProcessedMailStore } from "./modules/mail-intake/processed-mail.store.js";
 import { PasswordResetService } from "./platform/auth/password-reset.service.js";
 import {
@@ -252,6 +253,8 @@ export interface Services {
   autoClose: AutoCloseService;
   /** Outgoing email queue with retries; absent when email is not set up (HA-09). */
   mailOutbox?: OutboxMailer;
+  /** Takes the engine's emails over SMTP (platform/auth/mail-relay.ts). Off when absent. */
+  mailRelay?: MailRelay;
   /** Per-tenant file storage quota (PRF-07). */
   storageQuota: StorageQuota;
   requestForms: RequestFormsService;
@@ -529,6 +532,11 @@ export function buildServices(config: Config, options: BuildServicesOptions = {}
         : new MemoryOutboxStore());
   const outbox = transport && outboxStore ? new OutboxMailer(transport, outboxStore, options.logger) : undefined;
   const mailer: Mailer | undefined = outbox ?? transport;
+  // The engine's own emails leave the same way: queued here, sent by `transport`.
+  const mailRelay =
+    config.mailRelay && mailer
+      ? new MailRelay(config.mailRelay, (mail) => (outbox ? outbox.queue(mail) : mailer.send(mail)), options.logger)
+      : undefined;
   const dashboards =
     options.dashboards ?? Dashboards.fromFile(config.dashboardsPath, objects, schema);
   const transfer = new TransferService(client, schema);
@@ -608,6 +616,8 @@ export function buildServices(config: Config, options: BuildServicesOptions = {}
   objects.addTransitionGuard((className, _id, stimulus) => dispatch.guard(className, stimulus));
   objects.addStimulusListener((className, object, stimulus) => dispatch.afterStimulus(className, object, stimulus));
   incidents.useDispatchCheck(() => dispatch.available());
+  const uploadScreen = new UploadScreen(config.uploads);
+  const attachments = withQuota(new AttachmentsService(objects, schema, client), storageQuota);
   const mailIntake = config.mailIntake
     ? new MailIntakeService(
         config.mailIntake,
@@ -622,6 +632,13 @@ export function buildServices(config: Config, options: BuildServicesOptions = {}
     : undefined;
   // HA-08: Message-IDs in the BFF database, so a restart never refiles an email.
   mailIntake?.useStore(stores?.pool ? new MySqlProcessedMailStore(stores.pool) : new MemoryProcessedMailStore());
+  mailIntake?.useFiles({
+    screen: (file) => uploadScreen.check(file, options.logger as never),
+    attach: async (className, id, file, from) => {
+      await attachments.upload(className, id, file, { userId: 0, contactId: from.contactId, login: from.address, via: "by email" });
+    },
+    existing: async (className, id) => (await attachments.list(className, id)).items,
+  });
   // An email from an unknown sender lands in the organisation its domain belongs to.
   mailIntake?.useSenderDomains(async (email) => {
     if (!tenancy.enabled) return undefined;
@@ -700,7 +717,7 @@ export function buildServices(config: Config, options: BuildServicesOptions = {}
     dashboards,
     client,
     objects,
-    attachments: withQuota(new AttachmentsService(objects, schema, client), storageQuota),
+    attachments,
     storageQuota,
     lookups: new LookupsService(client, schema, config.lookupCacheTtlMs),
     relations,
@@ -714,7 +731,7 @@ export function buildServices(config: Config, options: BuildServicesOptions = {}
     signInAudit,
     auditTrail,
     ...(config.saml ? { saml: new SamlService(config.saml, new Sealer(config.auth.secret, "saml-state")) } : {}),
-    uploadScreen: new UploadScreen(config.uploads),
+    uploadScreen,
     ...(siem ? { siem } : {}),
     slo: new SloRecorder(),
     status: new StatusService(config.statusFile, Date.now, options.logger),
@@ -736,6 +753,7 @@ export function buildServices(config: Config, options: BuildServicesOptions = {}
     ...(events ? { events } : {}),
     autoClose,
     ...(outbox ? { mailOutbox: outbox } : {}),
+    ...(mailRelay ? { mailRelay } : {}),
     ticketExtras,
     problems: new ProblemsService(objects, client, config.itop.timezone),
     rca,

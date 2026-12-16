@@ -11,6 +11,7 @@ import { siemConfigFromEnv, type SiemConfig } from "../platform/siem/siem.config
 import { securityPart, type SecurityConfig } from "./security-env.js";
 import type { TracingConfig } from "../core/tracing.js";
 import { statusFile } from "../platform/status/status.config.js";
+import type { MailRelayConfig } from "../platform/auth/mail-relay.js";
 
 /**
  * Relative paths in .env resolve against the package root (the directory
@@ -159,6 +160,8 @@ export interface Config extends SecurityConfig {
    * unknown single sign-on address at such a domain gets one.
    */
   selfRegistration?: boolean;
+  /** The engine's own emails, taken over SMTP and sent by the BFF (platform/auth/mail-relay.ts). Off when absent. */
+  mailRelay?: MailRelayConfig;
   /** Email-to-ticket from a support mailbox (modules/mail-intake). Off when absent. */
   mailIntake?: MailIntakeConfig;
   /**
@@ -365,6 +368,10 @@ export interface MailIntakeConfig {
   orgId?: string;
   /** Answer each new ticket with its ref, so replies thread back to it. */
   acknowledge: boolean;
+  /** What a new email becomes. Default "incident"; a request needs a known sender. */
+  newTicket?: "incident" | "request";
+  /** A known sender's reply to a resolved ticket reopens it. Default true. */
+  reopenOnReply?: boolean;
   /** Most messages one run reads. */
   batchSize: number;
   mailpit?: { url: string };
@@ -704,6 +711,28 @@ export function graphCredentials(purpose: string): GraphCredentials {
 
 const looksLikeAddress = (value: string): boolean => /^[^\s@<>]+@[^\s@<>]+$/.test(value);
 
+/**
+ * The engine's emails through the BFF (platform/auth/mail-relay.ts): on when
+ * MAIL_RELAY_PASSWORD is set. Needs outbound mail (`outbound`) to pass them to.
+ */
+export function mailRelayConfig(outbound: PasswordResetConfig | undefined, host: string): MailRelayConfig | undefined {
+  const password = optional("MAIL_RELAY_PASSWORD", "");
+  if (!password) return undefined;
+  if (password.length < 16) throw new Error("MAIL_RELAY_PASSWORD must be at least 16 characters.");
+  if (!outbound) throw new Error("MAIL_RELAY_PASSWORD needs outbound mail: set MAIL_OUTBOUND=graph or SMTP_HOST.");
+  const from = parseMailbox(outbound.from);
+  if (!from) throw new Error(`MAIL_FROM is not an email address: "${outbound.from}".`);
+  return {
+    host: optional("MAIL_RELAY_HOST", host),
+    port: integer("MAIL_RELAY_PORT", 2525, 1, 65_535),
+    user: "engine",
+    password,
+    from,
+    // Graph takes 4 MB a request, and base64 adds a third.
+    maxBytes: outbound.transport === "graph" ? 2_900_000 : 10_000_000,
+  };
+}
+
 export function mailIntakeConfig(): MailIntakeConfig | undefined {
   const source = optional("MAIL_INTAKE_SOURCE", "").toLowerCase();
   if (!source || source === "off") return undefined;
@@ -714,6 +743,10 @@ export function mailIntakeConfig(): MailIntakeConfig | undefined {
   if (unknownSenders !== "create" && unknownSenders !== "ignore") {
     throw new Error(`MAIL_INTAKE_UNKNOWN_SENDERS must be create or ignore, got "${unknownSenders}".`);
   }
+  const newTicket = optional("MAIL_INTAKE_TICKET", "incident").toLowerCase();
+  if (newTicket !== "incident" && newTicket !== "request") {
+    throw new Error(`MAIL_INTAKE_TICKET must be incident or request, got "${newTicket}".`);
+  }
   const orgId = optional("MAIL_INTAKE_ORG_ID", "");
   const base = {
     source: source as MailIntakeConfig["source"],
@@ -722,6 +755,8 @@ export function mailIntakeConfig(): MailIntakeConfig | undefined {
     unknownSenders: unknownSenders as MailIntakeConfig["unknownSenders"],
     ...(orgId ? { orgId } : {}),
     acknowledge: optional("MAIL_INTAKE_ACK", "on").toLowerCase() !== "off",
+    newTicket: newTicket as "incident" | "request",
+    reopenOnReply: optional("MAIL_INTAKE_REOPEN", "on").toLowerCase() !== "off",
     batchSize: integer("MAIL_INTAKE_BATCH", 25, 1, 200),
   };
   if (source === "mailpit") {
@@ -1165,6 +1200,7 @@ export function loadConfig(envFile = resolve(PACKAGE_ROOT, ".env")): Config {
           .filter((o) => o !== "");
 
   const sessionStore = sessionStoreConfig();
+  const mailRelay = mailRelayConfig(passwordResetConfig(), optional("HOST", "127.0.0.1"));
 
   return {
     itop: {
@@ -1216,6 +1252,7 @@ export function loadConfig(envFile = resolve(PACKAGE_ROOT, ".env")): Config {
     ...(optional("ITOP_DEFAULT_ORG_ID", "") ? { defaultOrgId: optional("ITOP_DEFAULT_ORG_ID", "") } : {}),
     tenancy: tenancyConfig(sessionStore),
     selfRegistration: optional("SELF_REGISTRATION", "off").toLowerCase() === "on",
+    ...(mailRelay ? { mailRelay } : {}),
     ...(mailIntakeConfig() ? { mailIntake: mailIntakeConfig()! } : {}),
     ...(eventsConfig() ? { events: eventsConfig()! } : {}),
     autoCloseIntervalMs: integer("AUTO_CLOSE_CHECK_MINUTES", 60, 0, 1_440) * 60_000,
