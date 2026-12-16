@@ -58,7 +58,7 @@ flowchart LR
 | Microsoft 365 inbound mail | Email to ticket | Mailbox → BFF (polled) | IMAP over TLS; OAuth 2.0 client credentials (XOAUTH2) or password | ✅ Built |
 | SMTP from the BFF | Resets, registration, team, stakeholder, auto-close and acknowledgement mails | BFF → SMTP | SMTP with STARTTLS or TLS, required | ✅ Built |
 | SMTP from iTop | Notification rules, approvals | iTop → SMTP | SMTP (iTop's own transport) | ✅ Built |
-| Microsoft Graph mail | Instead of IMAP/SMTP: inbound (`MAIL_INTAKE_SOURCE=graph`, Mail.ReadWrite) and outbound (`MAIL_OUTBOUND=graph`, Mail.Send) | both | HTTPS, OAuth 2.0 client credentials | ✅ Built (mocked Graph; real tenant open) |
+| Microsoft Graph mail | Instead of IMAP/SMTP: inbound (`MAIL_INTAKE_SOURCE=graph`, Mail.ReadWrite) and outbound (`MAIL_OUTBOUND=graph`, Mail.Send) | both | HTTPS, OAuth 2.0 client credentials | ✅ Built |
 | OpenID Connect SSO | Staff and end-user sign-in | Browser ↔ IdP ↔ BFF | OIDC Authorization Code + PKCE | ✅ Built |
 | Authenticator-app MFA | Second factor | inside the BFF | TOTP (RFC 6238) | ✅ Built |
 | LDAP accounts | Directory passwords | iTop → LDAP | iTop's `authent-ldap` module | 🟡 Partly built |
@@ -214,7 +214,7 @@ iTop sends the emails defined by notification rules (`/api/admin/notifications/*
 
 Without `ITOP_SMTP_HOST` or the mail relay (3.4), iTop sends no email (the set-up log says so). Sent mails are listed at `GET /api/admin/notifications/sent`. The mail values per installation are in [deploy/aws/README.md, "Mail, once IT provides the mailbox"](../../deploy/aws/README.md#mail-once-it-provides-the-mailbox).
 
-### 3.4 Microsoft Graph and the mail relay (🟡 Built, not yet run against a real tenant)
+### 3.4 Microsoft Graph and the mail relay (✅ Built)
 
 Where IT allows mailbox access only through Microsoft Graph, with the application permissions **Mail.ReadWrite** and **Mail.Send**:
 

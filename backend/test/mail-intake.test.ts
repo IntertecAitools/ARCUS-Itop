@@ -223,7 +223,7 @@ describe("MailIntakeService", () => {
     );
     assert.equal(outcome.action, "updated");
     assert.equal(outcome.incidentId, "7");
-    assert.deepEqual(h.logged, [{ id: "7", message: "Email from Ana <ana@example.com>:\n\nStill jammed." }]);
+    assert.deepEqual(h.logged, [{ id: "7", message: "<p>Email from Ana &lt;ana@example.com&gt;:</p><p>Still jammed.</p>" }]);
     assert.equal(h.created.length, 0);
     assert.equal(h.sent.length, 0);
   });
@@ -324,7 +324,7 @@ describe("MailIntakeService: service requests, reopening and files", () => {
     assert.equal(outcome.recordType, "UserRequest");
     assert.equal(outcome.recordId, "42");
     assert.equal(outcome.incidentId, undefined);
-    assert.deepEqual(h.updated, [{ className: "UserRequest", id: 42, public_log: "Email from Ana <ana@example.com>:\n\nAny news?" }]);
+    assert.deepEqual(h.updated, [{ className: "UserRequest", id: 42, public_log: "<p>Email from Ana &lt;ana@example.com&gt;:</p><p>Any news?</p>" }]);
     assert.equal(h.created.length, 0);
     assert.deepEqual(h.stimuli, []);
   });

@@ -17,7 +17,7 @@ import type {
   TicketClass,
 } from "./mail-intake.types.js";
 import { MemoryProcessedMailStore, type MailRecord, type ProcessedMailStore } from "./processed-mail.store.js";
-import { cleanSubject, clip, findTicketRef, isAutomatic, stripQuotedReply, textToHtml } from "./parse.js";
+import { cleanSubject, clip, findTicketRef, isAutomatic, htmlToText, stripQuotedReply, textToHtml } from "./parse.js";
 
 /** iTop's description and log entries; the create form allows 10,000. */
 const BODY_MAX = 9_000;
@@ -317,10 +317,12 @@ export class MailIntakeService {
     return { id: String(object.id), ref: str(object.fields["ref"]) };
   }
 
+  /** iTop's log is HTML: unescaped, "Ana <ana@example.com>" reads as a tag and takes the text after it along. */
   private async addLogEntry(ticket: Ticket, entry: string): Promise<void> {
-    if (ticket.className === "Incident") await this.incidents.addLogEntry(ticket.id, entry);
+    const html = textToHtml(entry);
+    if (ticket.className === "Incident") await this.incidents.addLogEntry(ticket.id, html);
     else {
-      await this.objects.update("UserRequest", Number(ticket.id), { public_log: entry }, { fields: "id", comment: "Comment added by email" });
+      await this.objects.update("UserRequest", Number(ticket.id), { public_log: html }, { fields: "id", comment: "Comment added by email" });
     }
   }
 
@@ -408,7 +410,9 @@ export class MailIntakeService {
       oql: `SELECT ${className} WHERE id = ${Number(id)}`,
       fields: "public_log",
     });
-    const flat = (t: string) => t.replace(/\\n|\\r/g, " ").replace(/[^\p{L}\p{N}@.]+/gu, " ").replace(/\s+/g, " ").trim();
+    // Tags go, and with them an address written as <ana@example.com>, on both sides.
+    const flat = (t: string) =>
+      htmlToText(t.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/\\n|\\r/g, " ")).replace(/[^\p{L}\p{N}@.]+/gu, " ").replace(/\s+/g, " ").trim();
     const want = flat(entry).slice(0, 160);
     return want.length > 0 && flat(JSON.stringify(result.items[0]?.fields["public_log"] ?? "")).includes(want);
   }

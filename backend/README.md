@@ -563,7 +563,8 @@ everything else, and one set of mail settings serves both.
 
 - **Docker Compose:** set `MAIL_RELAY_PASSWORD` once, in `prod.env`. The
   compose file hands it to iTop, whose set-up (`configure.php`) then uses the
-  relay instead of `ITOP_SMTP_*`. Applied when the `itop` container starts.
+  relay instead of `ITOP_SMTP_*`. Applied by `itop-setup`, then restart `itop`
+  and `itop-cron`; the AWS and Azure deploys do both at every release.
 - **Kubernetes:** `bff.mailRelay.enabled: true` and `secrets.mailRelayPassword`.
 - **Local iTop:** in `config-itop.php`, host `host.docker.internal`, port
   2525, no encryption, username `engine`, the password.
@@ -1289,10 +1290,10 @@ From IT, instead of steps 1, 3 and 4 above:
 Then: `MAIL_INTAKE_SOURCE=graph`, `MAIL_INTAKE_ADDRESS=servicedesk@…`,
 `MAIL_OUTBOUND=graph`, the three `MAIL_GRAPH_*` credentials and `MAIL_FROM`.
 `node --import tsx --test test/mail-graph.test.ts` covers it against a
-mocked Graph. **Open:** it has not been run against a real Microsoft 365
-tenant; that first run (send a mail in, see the incident and the
-acknowledgement, reply and see it thread, test a 429 under load) needs a
-tenant owner.
+mocked Graph. Run against a real Microsoft 365 mailbox on 2026-12-16 (docs/testing/TEST_LOG.md):
+intake, replies, attachments, acknowledgements, and iTop's notification and
+approval emails through the mail relay. Throttling (429) under real load is
+still only tested against the mock.
 
 ## Changes
 

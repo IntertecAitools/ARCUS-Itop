@@ -44,7 +44,7 @@ describe("field encryption (DPP-08): the cipher", () => {
   it("detects tampering and binds a value to its tenant", async () => {
     const cipher = new FieldCipher(kek(), new MemoryDocStore());
     const token = await cipher.encrypt("acme", "secret");
-    const flipped = token.slice(0, -3) + (token.endsWith("A") ? "B" : "A") + token.slice(-2);
+    const flipped = token.slice(0, -3) + (token.at(-3) === "A" ? "B" : "A") + token.slice(-2);
     await assert.rejects(cipher.decrypt(flipped));
     await cipher.encrypt("globex", "x");
     await assert.rejects(cipher.decrypt(token.replace("acme.d1", "globex.d1")));

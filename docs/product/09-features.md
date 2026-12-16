@@ -219,7 +219,7 @@ Backend: `backend/src/platform/admin/notifications.*`, `platform/inbox/`, `platf
 | The bell | In-app notifications with unread count, mark read, mark all read, each opening its record | Staff, end users | ✅ Built | Topbar and portal header; `/api/me/notifications` |
 | Outbound email | Password resets, notifications and approvals by SMTP; links always point at our app | Everyone | ✅ Built | `MAIL_*` settings; `nodemailer` |
 | Inbound email | Email to ticket over IMAP, with Microsoft 365 app-only sign-in (OAuth client credentials) or a mailbox password | Agents, end users | ✅ Built | `MAIL_INTAKE_*` settings |
-| Microsoft Graph mail | Read and send mail through Microsoft Graph instead of IMAP and SMTP; iTop's own emails go the same way through the mail relay | Everyone | 🟡 Built, not yet run against a real tenant | `MAIL_OUTBOUND=graph`, `MAIL_INTAKE_SOURCE=graph`, `MAIL_GRAPH_*`, `MAIL_RELAY_PASSWORD` |
+| Microsoft Graph mail | Read and send mail through Microsoft Graph instead of IMAP and SMTP; iTop's own emails go the same way through the mail relay | Everyone | ✅ Built | `MAIL_OUTBOUND=graph`, `MAIL_INTAKE_SOURCE=graph`, `MAIL_GRAPH_*`, `MAIL_RELAY_PASSWORD` |
 | Ready-made notification rules | Received, assigned, updated, resolved, SLA at 75% and missed, for incidents and requests, in English and Arabic | Administrators | ✅ Built | `/notifications` → Add ready-made rules; `POST /api/admin/baseline/notifications` |
 
 ## Import and export
@@ -355,7 +355,7 @@ Everything that is not fully built, from the status check of 2026-11-30 and this
 | Changes | Approver mapping per type or service | 🟡 Partly built | CAB decisions with free-text attendees |
 | Changes | Impact assessment from CIs and services | 🟡 Partly built | Calendar clash detection only |
 | AI | AI ticket categorisation | ❌ Not built | AI RCA draft exists |
-| Mail | Microsoft Graph | 🟡 Built | first run against a real Microsoft 365 mailbox |
+| Mail | Microsoft Graph | ✅ Built | not yet switched on in production |
 | Search | Global record search | 🟡 Partly built | Palette navigates only |
 | Approvals | Approval rules editor in our app | ❌ Not built | Rules are iTop records |
 | Administration | Sign-in audit screen | 🟡 Partly built | API only |

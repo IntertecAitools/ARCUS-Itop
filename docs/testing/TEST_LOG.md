@@ -4,6 +4,23 @@ Every test run, newest last. Entries are appended automatically by `.claude/hook
 
 ## Sessions
 
+### 2026-12-16 (later) — First run against the real Microsoft 365 mailbox (FUN-08)
+
+Branch `claude/mail-graph-complete`. A throwaway copy of the production Compose stack (own iTop 3.4 installed by `itop-setup`, MySQL, cron, backend), Microsoft Graph to the real support mailbox. A test-only block refused any email not addressed to the tester; it never had to act. Incoming emails were placed in the mailbox's inbox through Graph, not sent from outside.
+
+| Check | Result |
+|---|---|
+| App sign-in; support mailbox reachable; another mailbox refused (403); no tenant-wide permission in the token | passed |
+| `configure.php` on a real iTop: mail relay, retries, sender | passed |
+| End to end, 17 checks: email to incident, attachment, marked read, acknowledgement, reply on the log without the quoted thread, reopening, auto-reply and newsletter skipped, reply to a request | 17/17 (first run 14/17, below) |
+| iTop's own emails through relay, outbox and Graph, seen in Sent Items: assigned, updated, resolved, approval requested, request approved | passed, all from the support mailbox |
+| Backend typecheck, build, full `npm test` after the fix | 1436/1437 (1 skipped) |
+| Frontend `ChangeExtras` (CI failure) | 8/8 after the fix |
+
+Bugs found and fixed: **the text of an emailed reply was lost** on the ticket: the log is HTML, and "Name <address>" read as a tag that swallowed the rest (also on main, incidents; fakes did not show it), now escaped. Two tests that fail by chance: `ChangeExtras` counted two changes, but from mid December a third falls in the year-end freeze; `field-encryption` "detects tampering" changed nothing in about 1 run in 64. The README said the relay settings apply when iTop starts; they apply when `itop-setup` runs. One of the three first-run failures was test data (two people with one address).
+
+Not covered: an email arriving from outside, seen in a person's inbox; SLA emails; throttling under real load. Found, not fixed: comments typed in the portal and on staff screens reach the same HTML log unescaped, so text like `<name@example.com>` can vanish there too (read in the code, not reproduced).
+
 ### 2026-12-16 — All mail through the Microsoft 365 mailbox: mail relay, email intake gaps, ready-made rules (FUN-08)
 
 Branch `claude/mail-graph-complete`. Against a mocked Microsoft Graph and fakes; the relay tests use real SMTP on localhost.
