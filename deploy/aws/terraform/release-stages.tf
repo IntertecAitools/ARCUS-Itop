@@ -104,6 +104,13 @@ resource "aws_iam_role_policy" "codebuild_release_stages" {
         Action   = ["ssm:SendCommand"]
         Resource = local.extra_deploy_targets
       }],
+      # run-deploy.sh starts the staging server, which stops every evening.
+      local.staging_pipeline ? [{
+        Sid      = "StartStagingServer"
+        Effect   = "Allow"
+        Action   = ["ec2:StartInstances"]
+        Resource = [aws_instance.nonprod[0].arn]
+      }] : [],
       local.staging_pipeline ? [{
         Sid      = "StagingDeployLog"
         Effect   = "Allow"

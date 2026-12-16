@@ -41,9 +41,11 @@ build is deployed there **before** anyone is asked to approve, so the
 approver sees a release that already runs. Staging's data is test data:
 never copy production data there.
 
-Staging stops outside working hours to save cost (`nonprod_weekday_hours`):
-a build outside those hours waits at the staging deploy until it times out.
-Start the server first, or re-run the stage in the morning.
+The staging server is stopped every evening to save cost (20:00 UAE). The
+staging deploy starts it and waits up to about 7 minutes for it
+(`deploy/aws/pipeline/run-deploy.sh`); it then runs until the evening. If the
+stage says it could not start or reach the server, start it in EC2
+(`arcus-servicedesk-nonprod`) and press **Retry** on the stage.
 
 ## Canary tenants and waves
 
