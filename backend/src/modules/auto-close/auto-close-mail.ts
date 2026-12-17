@@ -17,6 +17,7 @@ export function reminderMail(input: { ref: string; title: string; name: string; 
     `<p>${escapeHtml(greeting)}</p>` +
     `<p>We resolved <strong>${escapeHtml(ref)}</strong>, ${escapeHtml(title)}. If that sorted it, there is nothing ` +
     `to do: it closes by itself on <strong>${escapeHtml(closesOn)}</strong>.</p>` +
-    `<p>If it is not sorted, <a href="${escapeHtml(ticketUrl)}">reopen it</a> before then.</p>`;
-  return { subject, text, html };
+    `<p>If it is not sorted, reopen it before then.</p>` +
+    `<p><a href="${escapeHtml(ticketUrl)}">View or reopen it</a></p>`;
+  return { subject, text, html, design: { title: "Your request is resolved" } };
 }

@@ -37,6 +37,13 @@ spec:
         {{- include "arcus.secretEnv" (dict "root" $root "env" "OIDC_CLIENT_SECRET" "key" "oidc-client-secret" "optional" true) | nindent 8 }}
         {{- include "arcus.secretEnv" (dict "root" $root "env" "SMTP_PASSWORD" "key" "smtp-password" "optional" true) | nindent 8 }}
         {{- include "arcus.secretEnv" (dict "root" $root "env" "MAIL_GRAPH_CLIENT_SECRET" "key" "mail-graph-client-secret" "optional" true) | nindent 8 }}
+        # The name and mark at the top of every email.
+        - name: APP_NAME
+          value: {{ $root.Values.branding.appName | quote }}
+        - name: PLATFORM_NAME
+          value: {{ $root.Values.branding.platformName | quote }}
+        - name: BRAND_MARK
+          value: {{ $root.Values.branding.brandMark | quote }}
         {{- if and $root.Values.bff.mailRelay.enabled (eq .name "bff") }}
         {{- include "arcus.secretEnv" (dict "root" $root "env" "MAIL_RELAY_PASSWORD" "key" "mail-relay-password") | nindent 8 }}
         - name: MAIL_RELAY_PORT

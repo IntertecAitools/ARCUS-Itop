@@ -116,6 +116,8 @@ import { currentTenant } from "./core/request-context.js";
 import { MySqlSessionStore } from "./platform/auth/session.mysql.js";
 import { MemorySessionStore, type SessionStore } from "./platform/auth/session.store.js";
 import { createMailer, type Mailer } from "./platform/auth/mailer.js";
+import { DesignedMailer } from "./platform/auth/mail-design.js";
+import { ticketReader } from "./platform/auth/mail-ticket.js";
 import { MemoryOutboxStore, MySqlOutboxStore, OutboxMailer, type OutboxStore } from "./platform/auth/mail-outbox.js";
 import { MailRelay } from "./platform/auth/mail-relay.js";
 import { MemoryProcessedMailStore, MySqlProcessedMailStore } from "./modules/mail-intake/processed-mail.store.js";
@@ -522,7 +524,17 @@ export function buildServices(config: Config, options: BuildServicesOptions = {}
   // Every email goes through the outbox (HA-09): queued (in the BFF database
   // when there is one), delivered with retries, so SMTP being down delays
   // email but fails nothing. MAIL_OUTBOX=off sends directly, as before.
-  const transport = options.mailer ?? (reset ? createMailer(reset) : undefined);
+  // Every email gets its looks as it leaves, the engine's own included.
+  const transport =
+    options.mailer ??
+    (reset
+      ? new DesignedMailer(createMailer(reset), {
+          brand: reset.brand ?? { name: "Intertec", platform: "Servicedesk", mark: "intertec" },
+          repliesFiled: Boolean(config.mailIntake),
+          ticket: ticketReader(client),
+          ...(options.logger ? { logger: options.logger } : {}),
+        })
+      : undefined);
   const outboxStore =
     options.mailOutbox ??
     (options.mailer || config.mailOutbox === false
@@ -632,6 +644,7 @@ export function buildServices(config: Config, options: BuildServicesOptions = {}
     : undefined;
   // HA-08: Message-IDs in the BFF database, so a restart never refiles an email.
   mailIntake?.useStore(stores?.pool ? new MySqlProcessedMailStore(stores.pool) : new MemoryProcessedMailStore());
+  if (reset) mailIntake?.useLinks(reset.appBaseUrl);
   mailIntake?.useFiles({
     screen: (file) => uploadScreen.check(file, options.logger as never),
     attach: async (className, id, file, from) => {

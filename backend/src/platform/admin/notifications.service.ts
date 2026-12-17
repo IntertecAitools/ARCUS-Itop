@@ -341,7 +341,12 @@ export function bodyToItop(text: string, recordType: string, appBaseUrl: string 
     .filter(Boolean);
   return paragraphs
     // An Arabic paragraph (bilingual templates, FUN-06) reads right to left.
-    .map((p) => `<p${ARABIC.test(p) ? ' dir="rtl" style="text-align:right"' : ""}>${escapeHtml(p).replace(/\n/g, "<br>")}</p>`)
+    .map((p) =>
+      // The message itself stands in a box of its own (platform/auth/mail-design.ts).
+      p === "{{latest_update}}"
+        ? `<blockquote>${p}</blockquote>`
+        : `<p${ARABIC.test(p) ? ' dir="rtl" style="text-align:right"' : ""}>${escapeHtml(p).replace(/\n/g, "<br>")}</p>`,
+    )
     .map((p) => tokensToPlaceholders(p, recordType, appBaseUrl, true))
     .join("\n");
 }
@@ -369,7 +374,7 @@ export function bodyFromItop(html: string): string {
   const text = decodeEntities(
     withLinks
       .replace(/<br\s*\/?>/gi, "\n")
-      .replace(/<\/(p|div|li|h\d)>/gi, "\n\n")
+      .replace(/<\/(p|div|li|h\d|blockquote)>/gi, "\n\n")
       .replace(/<[^>]+>/g, ""),
   );
   return placeholdersToTokens(text)

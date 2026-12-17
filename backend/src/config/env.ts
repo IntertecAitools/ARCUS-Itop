@@ -400,6 +400,8 @@ export interface GraphCredentials {
 }
 
 export interface PasswordResetConfig {
+  /** The names and mark at the top of every email (APP_NAME, PLATFORM_NAME, BRAND_MARK, as on the web container). */
+  brand?: { name: string; platform: string; mark: "intertec" | "iraops" };
   /** Outbound path: SMTP (default) or Microsoft Graph sendMail (MAIL_OUTBOUND=graph). */
   transport?: "smtp" | "graph";
   /** Graph sendMail as `sender`; set when transport is graph. */
@@ -826,6 +828,7 @@ export function passwordResetConfig(): PasswordResetConfig | undefined {
       throw new Error("MAIL_OUTBOUND=graph needs MAIL_GRAPH_SENDER (or MAIL_GRAPH_MAILBOX) to be an email address.");
     }
     return {
+      brand: mailBrand(),
       transport: "graph",
       graph: { ...graphCredentials("MAIL_OUTBOUND=graph"), sender },
       from,
@@ -841,6 +844,7 @@ export function passwordResetConfig(): PasswordResetConfig | undefined {
   if (!base) throw new Error("APP_BASE_URL is required when SMTP_HOST is set: reset links point at it.");
   const port = integer("SMTP_PORT", 587, 1, 65_535);
   return {
+    brand: mailBrand(),
     smtp: {
       host,
       port,
@@ -1063,6 +1067,15 @@ function releaseDate(): string | undefined {
  */
 function productNames(): { product: string; company: string } {
   return { product: optional("PRODUCT_NAME", "Arcus"), company: optional("COMPANY_NAME", "Intertec") };
+}
+
+/** An empty PLATFORM_NAME means no second line, as in the web app. */
+function mailBrand(): NonNullable<PasswordResetConfig["brand"]> {
+  return {
+    name: optional("APP_NAME", optional("VITE_APP_NAME", "Intertec")),
+    platform: (process.env["PLATFORM_NAME"] ?? process.env["VITE_PLATFORM_NAME"] ?? "Servicedesk").trim(),
+    mark: optional("BRAND_MARK", "intertec") === "iraops" ? "iraops" : "intertec",
+  };
 }
 
 /**

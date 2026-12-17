@@ -233,6 +233,7 @@ export class ReportSchedulesService {
             subject: rendered.subject,
             text: rendered.text,
             html: rendered.html,
+            design: rendered.design,
             headers: { "Auto-Submitted": "auto-generated" },
             ...(schedule.attachCsv
               ? { attachments: [{ filename: rendered.filename, content: rendered.csv, contentType: "text/csv; charset=utf-8" }] }

@@ -105,6 +105,12 @@ export class MailIntakeService {
     this.orgOfDomain = lookup;
   }
 
+  private appBaseUrl?: string;
+  /** With the platform's address, an acknowledgement to a contact links to their ticket. */
+  useLinks(appBaseUrl: string): void {
+    this.appBaseUrl = appBaseUrl;
+  }
+
   private files?: IntakeFiles;
   /** Without this, files that came with an email are not copied to its ticket. */
   useFiles(files: IntakeFiles): void {
@@ -291,7 +297,7 @@ export class MailIntakeService {
           const attached = await this.attachFiles(filed, usable, contactId, mail.from.address, true);
           // The acknowledgement goes through the outbox under a key of its
           // own, so asking again never sends it twice.
-          await this.acknowledge(mail, filed.ref, title);
+          await this.acknowledge(mail, filed, title, Boolean(person));
           return {
             ...base,
             action: "created",
@@ -314,7 +320,7 @@ export class MailIntakeService {
             });
       const ticket = { className, id: created.id, ref: created.ref };
       const attached = await this.attachFiles(ticket, usable, contactId, mail.from.address, false);
-      await this.acknowledge(mail, created.ref, title);
+      await this.acknowledge(mail, created, title, Boolean(person));
       return { ...base, action: "created", ...outcomeOf(ticket), ...(attached ? { attached } : {}) };
     } catch (error) {
       return { ...base, action: "failed", reason: error instanceof Error ? error.message : String(error) };
@@ -474,19 +480,26 @@ export class MailIntakeService {
    * reply lands on the same ticket. Marked auto-generated, so a mailbox
    * that respects it does not answer, and we skip it if one does.
    */
-  private async acknowledge(mail: InboundMail, ref: string, title: string): Promise<void> {
+  private async acknowledge(mail: InboundMail, ticket: { id: string; ref: string }, title: string, known: boolean): Promise<void> {
     if (!this.config.acknowledge || !this.mailer) return;
+    const { ref } = ticket;
+    const link = known && this.appBaseUrl ? `${this.appBaseUrl}/portal/requests/${ticket.id}` : undefined;
+    const greeting = known && mail.from.name ? `Hello ${mail.from.name},` : "Hello,";
     const subject = `[${ref}] ${title}`.slice(0, 200);
     const text =
-      `We have logged your email as ${ref}.\n\n` +
+      `${greeting}\n\nThank you for getting in touch. We have logged your email as ${ref} and our service desk will look at it.\n\n` +
+      (link ? `View your ticket: ${link}\n\n` : "") +
       `To add to it, reply to this email and keep [${ref}] in the subject.`;
     try {
       await this.mailer.send({
         to: mail.from.address,
         subject,
         text,
-        html: `<p>We have logged your email as <strong>${escapeHtml(ref)}</strong>.</p>` +
-          `<p>To add to it, reply to this email and keep [${escapeHtml(ref)}] in the subject.</p>`,
+        html: `<p>${escapeHtml(greeting)}</p>` +
+          `<p>Thank you for getting in touch. We have logged your email as <strong>${escapeHtml(ref)}</strong> and our service desk will look at it.</p>` +
+          (link ? `<p><a href="${escapeHtml(link)}">View your ticket</a></p>` : "") +
+          `<p>Something to add? Reply to this email and we will put it on your ticket.</p>`,
+        design: { title: "We received your request" },
         headers: { "Auto-Submitted": "auto-generated", ...(mail.messageId ? { "In-Reply-To": mail.messageId } : {}) },
         ...(mail.messageId ? { dedupeKey: `mail-ack:${mail.messageId}` } : {}),
       });

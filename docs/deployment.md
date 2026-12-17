@@ -775,9 +775,9 @@ says Intertec Servicedesk, as it always has. Change them, then
 
 | Setting | Read by | Default | What it names |
 | --- | --- | --- | --- |
-| `APP_NAME` | web | `Intertec` (or `VITE_APP_NAME`) | The wordmark, the tab title, the landing page. |
-| `PLATFORM_NAME` | web | `Servicedesk` (or `VITE_PLATFORM_NAME`) | The line under the wordmark; empty for none. |
-| `BRAND_MARK` | web | `intertec` | The built-in logo and favicon: `intertec` or `iraops`. |
+| `APP_NAME` | web, BFF | `Intertec` (or `VITE_APP_NAME`) | The wordmark, the tab title, the landing page, the top of every email. |
+| `PLATFORM_NAME` | web, BFF | `Servicedesk` (or `VITE_PLATFORM_NAME`) | The line under the wordmark, in emails too; empty for none. |
+| `BRAND_MARK` | web, BFF | `intertec` | The built-in logo (in emails too) and favicon: `intertec` or `iraops`. |
 | `COMPANY_NAME` | web, BFF | `Intertec` | The company that issues licences: the agreements, the licence page and its messages. |
 | `PRODUCT_NAME` | BFF | `Arcus` | The product in the licence agreement and terms of service. |
 | `PUBLIC_NAME` | BFF | `Servicedesk` | What messages call the system of record. |

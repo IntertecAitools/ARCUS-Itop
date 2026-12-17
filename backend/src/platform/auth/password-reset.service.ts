@@ -171,5 +171,6 @@ export function resetMail(account: Account, token: string, config: PasswordReset
       `To choose a new one, open this link within ${minutes} minutes:</p>` +
       `<p><a href="${escapeHtml(link)}">Choose a new password</a></p>` +
       `<p>If you did not ask for this, ignore this email; your password stays the same.</p>`,
+    design: { lead: "Choose a new one to get back in." },
   };
 }
