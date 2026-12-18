@@ -54,7 +54,7 @@ const options = {
     { code: 'ttr', label: 'TTR' },
   ],
   slaPercents: ['75', '100'],
-  roles: ['caller', 'agent', 'team'],
+  roles: ['caller', 'agent', 'team', 'agent_manager', 'caller_manager', 'team_leads'],
   tokens: [
     { token: 'ref', label: 'Reference' },
     { token: 'title', label: 'Title' },
