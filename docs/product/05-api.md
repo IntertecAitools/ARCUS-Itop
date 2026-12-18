@@ -459,6 +459,14 @@ Source: `platform/approvals/approvals.routes.ts`. Feature `approvals_forms` (sta
 | GET | `/api/approvals/requests/:id` | staff who can read the request | — | `{ approval \| null }` |
 | GET | `/api/portal/requests/:id/approval` | signed-in, own or own-organisation request | — | `{ approval \| null }` |
 | POST | `/api/admin/approvals/notifications` | admin; needs `APP_BASE_URL` | — | `{ triggerId, approverEmailId, approverBellId, requesterRules }` (sets up iTop's approval mails; idempotent) |
+| GET | `/api/admin/approvals/rules` | admin (platform operator under tenancy) | — | `{ rules }`: each `{ id, name, description, workingHours, requestTypes, levels }` |
+| GET | `/api/admin/approvals/rules/:id` | admin | — | One rule; 404 if none |
+| GET | `/api/admin/approvals/rule-options` | admin | — | `{ requestTypes, workingHours, teams, teamLeadRole, mailConfigured }` for the editor |
+| POST | `/api/admin/approvals/rules` | admin | `name, description?, workingHoursId, requestTypeIds (≤ 1000), levels (1–2: approvers, decision, timeLimitHours, onTimeout, standIn?)` | 201 with the rule; 400 for a duplicate name or unknown people, teams, request types or working hours; 409 when iTop has no approval extension |
+| PUT | `/api/admin/approvals/rules/:id` | admin | As POST | The rule. Request types not listed are taken off the rule; listed ones are moved from any other rule |
+| DELETE | `/api/admin/approvals/rules/:id` | admin | — | 204; takes the rule off its request types first |
+
+Source of the rule routes: `platform/approvals/approval-rules.routes.ts`; the screen turns the choices into iTop's approver OQL and back (`approval-rules.oql.ts`), keeping any part it does not recognise as a read-only "set up elsewhere" item.
 
 ### 2.16 In-app notifications
 

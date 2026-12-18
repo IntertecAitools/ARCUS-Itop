@@ -205,7 +205,7 @@ On Combodo's approval extension (approval rules per service subcategory, approva
 | Approval card on the request | Levels, approvers, answers and status on the request's record screen and portal page | Agents, requesters | ✅ Built | `GET /api/approvals/requests/:id`, `GET /api/portal/requests/:id/approval` |
 | Substitutes | A substitute approver sees and answers the approval | Approvers | ✅ Built | `approvals.service.ts` |
 | Approval notifications | Email to approvers, a bell entry, approved and rejected emails, all linking to our screens | Approvers, requesters | ✅ Built — set up once per iTop by an operator command, no screen | `POST /api/admin/approvals/notifications`, `backend/src/cli/approvals-setup.ts` |
-| Approval rules editor | Define who approves which subcategory in our app | — | ❌ Not built — rules are maintained as iTop records (reachable through the generic record screens) | — |
+| Approval rules editor | Define which request types need approval and who approves: up to two levels of the requester's manager, a team's members, a team's team leads or named people; how a level is decided; a time limit with an automatic answer and a stand-in; working hours. Writes iTop's approver queries, so nobody writes OQL; parts set up in iTop by hand are kept | Administrators | ✅ Built — applies to new requests only | `/approval-rules`, `/approval-rules/:id`; `/api/admin/approvals/rules`, `/api/admin/approvals/rule-options` |
 
 ## Notifications and mail
 
@@ -357,7 +357,6 @@ Everything that is not fully built, from the status check of 2026-11-30 and this
 | AI | AI ticket categorisation | ❌ Not built | AI RCA draft exists |
 | Mail | Microsoft Graph | ✅ Built | not yet switched on in production |
 | Search | Global record search | 🟡 Partly built | Palette navigates only |
-| Approvals | Approval rules editor in our app | ❌ Not built | Rules are iTop records |
 | Administration | Sign-in audit screen | 🟡 Partly built | API only |
 | Administration | MFA reset from the Users screen | 🟡 Partly built | API only |
 | Administration | Email-to-ticket status screen | 🟡 Partly built | API only |

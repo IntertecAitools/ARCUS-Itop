@@ -31,6 +31,7 @@ import {
   ShieldCheck,
   Handshake,
   Timer,
+  UserCheck,
   UsersRound,
   type LucideIcon,
 } from 'lucide-react';
@@ -504,6 +505,29 @@ export const modules: ModuleDefinition[] = [
         label: 'Rule',
         component: lazy(() =>
           import('@/features/notifications').then((m) => ({ default: m.NotificationEditorPage })),
+        ),
+      },
+    ],
+  },
+  {
+    id: 'approval-rules',
+    feature: 'approvals_forms',
+    home: 'AdminTools',
+    label: 'Approval rules',
+    path: 'approval-rules',
+    icon: UserCheck,
+    group: 'administration',
+    description: 'Which kinds of request need approval before work starts, and who approves them.',
+    adminOnly: true,
+    component: lazy(() =>
+      import('@/features/approval-rules').then((m) => ({ default: m.ApprovalRuleListPage })),
+    ),
+    children: [
+      {
+        path: ':id',
+        label: 'Rule',
+        component: lazy(() =>
+          import('@/features/approval-rules').then((m) => ({ default: m.ApprovalRuleEditorPage })),
         ),
       },
     ],

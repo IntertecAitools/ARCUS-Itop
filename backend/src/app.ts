@@ -32,6 +32,7 @@ import { registerInboxRoutes } from "./platform/inbox/inbox.routes.js";
 import { registerPortalRoutes } from "./platform/portal/portal.routes.js";
 import { registerEventRoutes } from "./platform/events/index.js";
 import { registerApprovalRoutes } from "./platform/approvals/approvals.routes.js";
+import { registerApprovalRuleRoutes } from "./platform/approvals/approval-rules.routes.js";
 import { registerTranslationRoutes } from "./platform/translations/translations.routes.js";
 import { registerBaselineRoutes } from "./platform/baseline/baseline.routes.js";
 import { FileActivationOrders, NodeLimit, registerLicensing } from "./platform/licensing/index.js";
@@ -200,6 +201,7 @@ export function buildApp(config: Config, options: BuildServicesOptions = {}): Bu
   registerInboxRoutes(app, services);
   registerPortalRoutes(app, services);
   registerApprovalRoutes(app, services);
+  registerApprovalRuleRoutes(app, services);
   registerTranslationRoutes(app, services.translations);
   registerBaselineRoutes(app, services.baseline);
   if (services.events) {
