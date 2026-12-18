@@ -4,6 +4,15 @@ Every test run, newest last. Entries are appended automatically by `.claude/hook
 
 ## Sessions
 
+### 2026-12-18 (later) — Release build of af4d26c0 (PR #115) stopped by the image security scan
+
+| Check | Result |
+|---|---|
+| AWS build `arcus-servicedesk-build:e28fd04c` | tests passed; **failed** at the iTop image scan: the image `itop-8aac9d81a007c453` (built 23 Nov, reused from ECR) had 39 newly published findings (1 critical, 38 high), all in `linux-libc-dev` 6.12.121-1, fixed in 6.12.122-1 |
+| Local rebuild of the iTop image | not run: Docker was not running on the PC. GitHub CI builds the iTop image from scratch and runs the same scan (`security/scan-image.sh`) on the PR |
+
+Fix, as `security/README.md` prescribes: the date in `docker/itop-prod/base-refresh` (2026-11-23 → 2026-12-18), so the next build makes a new iTop image with Debian's current security fixes instead of reusing the old one. The new image tag makes the next deploy run iTop's upgrade step, as for any iTop change.
+
 ### 2026-12-18 — Release build of 12fe5d95 (PR #114) failed on a date-dependent test
 
 | Check | Result |
