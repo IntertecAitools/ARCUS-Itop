@@ -161,7 +161,8 @@ export class EvaluationsService {
       tenantId: tenant.id,
       company: input.company,
       contactEmail: input.contactEmail,
-      startedAt: new Date().toISOString(),
+      // The service's clock, as for every other date here: the 60-day limit counts from it.
+      startedAt: (this.deps.now?.() ?? new Date()).toISOString(),
       expiresOn: addDays(today, this.deps.days - 1),
       status: "active",
       ...(licenceId ? { licenceId } : {}),
