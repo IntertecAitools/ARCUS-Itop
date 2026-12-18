@@ -1,7 +1,9 @@
 import { useState, type FormEvent } from 'react';
+import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Button, Input } from '@/components/ui';
+import { overlayHost } from '@/lib/overlay-host';
 import { useChangePassword } from '../hooks/useSession';
 import { changePasswordSchema } from '../schemas';
 
@@ -39,7 +41,9 @@ export function ChangePasswordDialog({ onClose }: { onClose: () => void }) {
     </div>
   );
 
-  return (
+  // Portalled: opened from the top bar, whose backdrop blur would otherwise
+  // fix this overlay to the bar and clip it to the bar's height.
+  return createPortal(
     <div
       className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-[var(--arcus-scrim)] px-4 py-10 backdrop-blur-[2px]"
       onClick={onClose}
@@ -85,6 +89,7 @@ export function ChangePasswordDialog({ onClose }: { onClose: () => void }) {
           )}
         </div>
       </form>
-    </div>
+    </div>,
+    overlayHost(),
   );
 }

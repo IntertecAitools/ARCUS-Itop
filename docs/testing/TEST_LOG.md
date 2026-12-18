@@ -4,6 +4,19 @@ Every test run, newest last. Entries are appended automatically by `.claude/hook
 
 ## Sessions
 
+### 2026-12-18 — Change password dialog and notification rule fixes
+
+Branch `fix/dialog-and-notifications`, from `main` at c34977b5 (what production runs).
+
+| What ran | Result | Notes |
+| --- | --- | --- |
+| New Vitest tests: dialog outside the top bar, sent-result colours, editor (On by default, Test needs an address, no bell for end-user-only recipients, mail notice), list (mail notice) | ✅ 19/19 in the touched features | The first editor run hung: the test mock returned a new options object each render (effects re-ran forever); fixed by caching it |
+| New backend tests in `notifications.test.ts`: readable "mail isn't set up", mail status in options, bell silenced when a rule is off and restored when on, bell created silenced for an Off rule | ✅ 19/19 in the file | |
+| Backend unit tests + typecheck | ✅ 1,455 passed, 0 failed (1,456 total), clean | |
+| Frontend unit tests + typecheck + build | ✅ 428/428, clean, built | |
+
+Not covered: no live check against a local iTop (Docker was not used for this change), and no Playwright journey for the dialog; the component test covers where it renders, not its pixels.
+
 ### 2026-12-18 (later) — Release build of af4d26c0 (PR #115) stopped by the image security scan
 
 | Check | Result |
