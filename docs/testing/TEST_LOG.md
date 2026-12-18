@@ -4,6 +4,24 @@ Every test run, newest last. Entries are appended automatically by `.claude/hook
 
 ## Sessions
 
+### 2026-12-18 (later still) — Approval rules admin screen
+
+| Check | Result |
+|---|---|
+| New backend tests `backend/test/approval-rules.test.ts` (20): OQL both ways (manager, team members, team leads, people, stand-ins, Combodo's sample manager query), parts kept from iTop, create/update/delete on an in-memory iTop, request types moved between rules, refusals that write nothing, editor options, iTop without the extension, route validation | 19/20 on the first run, then 20/20 (see bug below) |
+| Full backend suite; backend typecheck | 1471 passed, 1 skipped, 0 failed; passed |
+| New frontend tests (`features/approval-rules`: editor page 5, level rules, wording) with `src/config` and the sidebar test | 6 files, 41 tests passed |
+| Full frontend suite | 429 passed, 1 failed: "second-language content > lists help articles in Arabic" (`PortalArabicContent.test.tsx`) could not find its link in time during the full run on this very slow PC; run alone it passed 4/4. Not touched by this change |
+| Frontend typecheck; `npm run build` | passed; built (usual chunk-size warnings only) |
+| Live `node scripts/e2e-approval-rules.mjs` (BFF :4100 → local iTop :8080, `itop_prod`, Combodo approval extensions) | 11/11: options (63 request types, 3 working hours, 16 teams, "Team leader" role, no mail); the existing "E2E approvals" rule read as people/people; created a two-level rule (requester's manager, everyone must approve, 24 h with a 50% stand-in; then a team's team leads) and read it back, raw iTop fields checked; R-002308 went to Awaiting approval, the manager approved, level 2 asked only the team lead, who approved, so the request was Approved; with the request type taken off the rule R-002310 stayed New with no approval; the rule was deleted (404 afterwards) |
+| The screen in the built-in browser (Vite :5174 → BFF :4100), signed in as a test administrator | list with both notes and the rule; the editor of a rule made in iTop (two levels, specific people); time limit, stand-in with "about 12 working hours", team leads with the role hint; New rule with working hours. Nothing saved from the browser |
+
+The automatic hook did not record these runs in this worktree; they are listed here instead.
+
+Bugs found and fixed before the PR: the backend test expected the requester's manager before a part kept from iTop, but the screen keeps the order the parts were chosen in (the test was wrong). In the browser, ticking "Ask a stand-in" on a level that had none offered nobody, where a new level offers the approver's manager; fixed in `lib/levels.ts` with a test.
+
+Not covered: an automatic answer after a time limit really runs out and a stand-in being asked (both need iTop's cron to wait out working hours); email and the bell (no mail on the PC, as in production). Test data left on the local iTop, all named e2e: accounts `e2e.rules.requester`, `e2e.rules.lead`, `e2e.rules.manager`, `e2e.rules.admin`; the team "E2E approval rules team"; the request type "E2E approval rules screen" (no rule); requests R-002308 and R-002310; the requester's manager.
+
 ### 2026-12-18 (later) — Release build of af4d26c0 (PR #115) stopped by the image security scan
 
 | Check | Result |

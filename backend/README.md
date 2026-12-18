@@ -730,11 +730,10 @@ Any later upgrade must keep all of them.
    (`chmod a-w`) and `apache2ctl graceful` is enough instead of a restart.
 4. Make sure iTop's cron runs (timeouts, reminders, the bell).
 5. `npm run approvals:setup` against that iTop.
-6. In iTop's data (until the platform has a screen for it; REST as an
-   administrator works): create a `CoverageWindow` (e.g. 24×7: each weekday
-   00:00–24:00) and an `ApprovalRule`, and set `approvalrule_id` on the
-   service subcategories that need approval. `scripts/e2e-approvals.mjs`
-   shows the fields.
+6. Create the working hours (a `CoverageWindow`, e.g. 24×7: each weekday
+   00:00–24:00) in **Business hours**, then the rule in **Administration →
+   Approval rules** (see below). `scripts/e2e-approvals.mjs` shows the raw
+   iTop fields if you need to do it over REST.
 7. `node scripts/e2e-approvals.mjs` checks it end to end (see the script's
    header; it creates `e2e.*` accounts and an "E2E needs approval"
    subcategory, so run it on a test iTop). Its BFF needs `MFA_REQUIRED=off`
@@ -752,9 +751,58 @@ then `/api/nav/counts` answered 502 on that iTop ("class 'ApprovalScheme' is
 not valid"); it now carries `pendingApprovals`. `npm run approvals:setup` was
 run against it, so the notifications exist there too.
 
-Not covered yet: a platform screen to manage approval rules; reminders and
-substitutes were not exercised (no timeouts in the test rule); approvals on
-anything but user requests (the extension supports only those).
+Not covered yet: reminders and substitutes were not exercised end to end (no
+timeouts in the test rules); approvals on anything but user requests (the
+extension supports only those).
+
+### The Approval rules screen
+
+**Administration → Approval rules** (`/approval-rules`, administrators only;
+feature `approvals_forms`; under tenancy only the platform operator, since
+`ApprovalRule` has no organisation). An administrator picks, per rule:
+
+- the **request types** (service subcategories) that need it; a request type
+  has one rule, so ticking one here moves it off any other rule;
+- up to **two levels**, each with who approves — the requester's manager
+  (`Person.manager_id`), the members of chosen teams, the team leads of chosen
+  teams (members whose role in the team is the contact type named exactly
+  "Team leader"), specific people — and how the level is decided: *the first
+  answer decides* (`first_reply`), *everyone must approve* (`first_reject`),
+  *one approval is enough* (`first_approve`);
+- optionally a **time limit** in working hours, after which the request is
+  approved or rejected automatically, and a **stand-in** (the approver's
+  manager and/or people) asked after a percentage of that time;
+- the **working hours** the time limits count in (required by iTop even
+  without a time limit).
+
+The BFF (`approval-rules.oql.ts`) turns those choices into the level's
+`SELECT Person WHERE …` query and reads them back the same way. A part of a
+query it does not recognise (written in iTop by hand) shows as "set up
+elsewhere" and is written back unchanged unless the administrator removes it.
+Only inactive team members are left out. A level whose query finds nobody
+(e.g. a requester with no manager) is skipped by the extension.
+
+Things to know:
+
+- Rules apply to **new requests**: the extension builds a request's approval
+  when it is raised, so a running approval keeps the rule it started with.
+- Approvers answer on their **Approvals** page, so each needs a platform
+  account linked to their Person record.
+- Without a notification sender (`NOTIFICATION_FROM` or `MAIL_FROM` unset)
+  approvers get no email or bell notice; the screen says so and tells the
+  administrator to point approvers to their Approvals page.
+- Once any rule exists, iTop hides the console's manual transitions on new
+  user requests (`HideTransitionsIfApprovalRule`); our screens are not
+  affected.
+
+Endpoints: `GET|POST /api/admin/approvals/rules`,
+`GET|PUT|DELETE /api/admin/approvals/rules/:id`,
+`GET /api/admin/approvals/rule-options`. The live check is
+`node scripts/e2e-approval-rules.mjs` (BFF at `E2E_BFF_URL`, default
+`http://127.0.0.1:4100/api`; needs `MFA_REQUIRED=off` and an iTop with the
+extension, a CoverageWindow and the "Team leader" contact type). It creates
+`e2e.rules.*` accounts, an "E2E approval rules team" and an "E2E approval
+rules screen" request type, so run it on a test iTop.
 
 ## Audit
 
