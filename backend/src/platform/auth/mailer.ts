@@ -2,12 +2,16 @@ import { createTransport } from "nodemailer";
 
 import type { PasswordResetConfig } from "../../config/env.js";
 import { GraphMailer } from "./graph-mail.js";
+import type { MailDesign } from "./mail-design.js";
 
 export interface Mail {
   to: string;
   subject: string;
   text: string;
+  /** Simple HTML; its looks are added when it leaves (mail-design.ts). */
   html: string;
+  /** What the design cannot read from the subject and the HTML. Not sent. */
+  design?: MailDesign;
   /** Extra headers, e.g. Auto-Submitted on automatic answers. */
   headers?: Record<string, string>;
   /**
@@ -16,7 +20,14 @@ export interface Mail {
    */
   dedupeKey?: string;
   /** Files built in memory (e.g. a scheduled report's CSV); never read from disk or a URL. */
-  attachments?: Array<{ filename: string; content: string; contentType: string }>;
+  attachments?: Array<{
+    filename: string;
+    content: string | Buffer;
+    contentType: string;
+    /** A picture inside the text, by this id. */
+    cid?: string;
+    contentDisposition?: "inline" | "attachment";
+  }>;
   /**
    * A complete message taken by the mail relay (mail-relay.ts), sent as it is:
    * base64 MIME, with the envelope. `to` and `subject` are then for the record.

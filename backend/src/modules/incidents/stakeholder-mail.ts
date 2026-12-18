@@ -18,7 +18,7 @@ export function stakeholderMail(ref: string, title: string, message: string) {
   const text = `Update on ${ref}, ${title}:\n\n${message}\n\nReply to this email to add to the incident.`;
   const html =
     `<p>Update on <strong>${escapeHtml(ref)}</strong>, ${escapeHtml(title)}:</p>` +
-    `<p>${escapeHtml(message).replace(/\r?\n/g, "<br>")}</p>` +
+    `<blockquote>${escapeHtml(message).replace(/\r?\n/g, "<br>")}</blockquote>` +
     `<p style="color:#666">Reply to this email to add to the incident.</p>`;
-  return { subject, text, html };
+  return { subject, text, html, design: { title: "Update on a major incident" } };
 }

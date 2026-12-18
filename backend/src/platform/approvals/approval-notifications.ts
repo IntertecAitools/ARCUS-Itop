@@ -82,7 +82,7 @@ export async function ensureApprovalNotifications(
         "<p>Hello $approver->html(first_name)$,</p>",
         "<p>Your approval is requested for $this->html(ref)$, raised by $this->html(caller_id_friendlyname)$.</p>",
         "<p><b>Title</b>: $this->html(title)$<br><b>Service</b>: $this->html(service_name)$ / $this->html(servicesubcategory_name)$</p>",
-        `<p><a href="${escapeHtml(link)}">Approve or reject it in the helpdesk</a></p>`,
+        `<p><a href="${escapeHtml(link)}">Approve or reject it</a></p>`,
       ].join("\n"),
     },
   );

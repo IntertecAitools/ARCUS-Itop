@@ -14,6 +14,7 @@ export function dispatchMail(input: { ref: string; title: string; team: string; 
   const html =
     `<p><strong>${escapeHtml(ref)}</strong>, ${escapeHtml(title)}, has been sent to ` +
     `<strong>${escapeHtml(team)}</strong>. Nobody has taken it yet.</p>` +
-    `<p><a href="${escapeHtml(ticketUrl)}">Open it</a> · <a href="${escapeHtml(queueUrl)}">Your team's queue</a></p>`;
-  return { subject, text, html };
+    `<p><a href="${escapeHtml(ticketUrl)}">Open the ticket</a></p>` +
+    `<p>Or see <a href="${escapeHtml(queueUrl)}">your team's queue</a>.</p>`;
+  return { subject, text, html, design: { title: `A ticket for ${team}` } };
 }

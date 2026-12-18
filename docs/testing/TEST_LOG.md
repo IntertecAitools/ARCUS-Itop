@@ -4,6 +4,21 @@ Every test run, newest last. Entries are appended automatically by `.claude/hook
 
 ## Sessions
 
+### 2026-12-17 — One design for every email (tickets, approvals, time limits, reports, password resets)
+
+| Check | Result |
+|---|---|
+| New tests `backend/test/mail-design.test.ts` (13): headline from the subject, escaping, one button, no progress line without a ticket, all 7 ready-made rules keep English and Arabic, engine emails keep headers, hidden recipients and files, invitations untouched, sending survives a failed or slow ticket lookup, service-account lookup | passed |
+| Full backend suite | 1451 passed, 1 skipped, 0 failed |
+| Typecheck; `helm lint --strict` and `helm template` (brand settings reach the BFF) | passed |
+| Rendered in Chrome at 700, 820 and 390 px | no sideways scroll |
+| Rendered with Word's engine (what Outlook for Windows uses) | square corners, pictures, button and Arabic part shown |
+| Mail test copy on the PC, real route (timer → acknowledgement; engine → relay → Microsoft Graph), sending blocked for trial runs | 3 samples (received, new update, resolved; I-000009) sent only to the tester's own address |
+
+Bugs found and fixed before the PR: a button's label disappeared when its link held a `>` (link colouring ran after the button was built); "Assigned to" showed with no name (iTop returns a space); Word dropped the space above the headline and under the message box (now spacer rows); iTop wraps its text in one div that crossed into the Arabic part (removed).
+
+Not covered: rules saved before this change show the latest update without its box until they are saved again on the Notifications screen (iTop tidies the HTML, so where the message ends cannot be told safely). Not checked in Outlook for Mac or Gmail. The sample buttons point at the test copy's address; production's come from its own `APP_BASE_URL`.
+
 ### 2026-12-16 (night) — A genuine email to the support mailbox got no reply: automatic intake fixed
 
 | Check | Result |

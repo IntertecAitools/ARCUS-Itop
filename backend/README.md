@@ -647,6 +647,19 @@ portal an Approvals link with a count plus a prompt on the home page, shown
 to end users who have approvals waiting. The approval also shows on the
 request itself: the record screen for staff, the request page in the portal.
 
+### How emails look
+
+Every email gets one design as it leaves (`platform/auth/mail-design.ts`),
+iTop's own (through the mail relay) included, so the texts on the
+Notifications screen stay plain texts. The subject without its `[ref]` is the
+headline; a paragraph that is only a link becomes the button; the latest update goes
+in a box (a rule saved before this shows it without, until it is saved again); Arabic after the line of dashes gets its own right-to-left part. If
+the subject names a ticket, its progress line and details are read as the
+email leaves; if that or the design fails, the email is sent without it. The
+name and mark are `APP_NAME`, `PLATFORM_NAME` and `BRAND_MARK`, as in the web
+app. Pictures travel inside the email (`mail-images.ts`). Check changes in
+Word as well as a browser: Outlook for Windows draws emails with Word.
+
 ### Approval notifications
 
 `npm run approvals:setup` (or `POST /api/admin/approvals/notifications`) sets

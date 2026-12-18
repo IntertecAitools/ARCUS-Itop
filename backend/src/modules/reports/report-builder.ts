@@ -1,3 +1,4 @@
+import type { MailDesign } from "../../platform/auth/mail-design.js";
 import type { ItopClient } from "../../itop/client.js";
 import { normalizeObjects, parseFoundCount } from "../../itop/normalize.js";
 import { toItopTime } from "../../shared/itop-time.js";
@@ -44,6 +45,7 @@ export interface RenderedReport {
   subject: string;
   text: string;
   html: string;
+  design: MailDesign;
   csv: string;
   filename: string;
 }
@@ -196,25 +198,17 @@ export function renderReport(table: ReportTable, scheduleName: string, productNa
     "\n\n" +
     [table.columns, ...table.rows].map((row) => row.join(" | ")).join("\n") +
     (attachCsv ? "\n\nThe rows are attached as a CSV file.\n" : "\n");
-  const cell = "padding:4px 8px;border:1px solid #d0d5dd;text-align:start";
+  const cell = "padding:8px 10px;border-bottom:1px solid #e3e8f0;text-align:start;font-size:14px";
   const html =
-    `<div style="font-family:Segoe UI,Arial,sans-serif;font-size:14px">` +
-    `<h2 style="margin:0 0 4px">${escapeHtml(table.title)}</h2>` +
-    `<p style="margin:0 0 12px;color:#555">${escapeHtml(table.period)}</p>` +
-    `<table style="border-collapse:collapse;margin-bottom:16px"><tbody>` +
-    table.headline
-      .map(([label, value]) => `<tr><th style="${cell}">${escapeHtml(label)}</th><td style="${cell}">${escapeHtml(value)}</td></tr>`)
-      .join("") +
-    `</tbody></table>` +
     (table.rows.length
-      ? `<table style="border-collapse:collapse"><thead><tr>` +
-        table.columns.map((c) => `<th style="${cell};background:#f2f4f7">${escapeHtml(c)}</th>`).join("") +
+      ? `<table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;margin-bottom:18px"><thead><tr>` +
+        table.columns.map((c) => `<th style="${cell};background:#f3f6fb">${escapeHtml(c)}</th>`).join("") +
         `</tr></thead><tbody>` +
         table.rows.map((row) => `<tr>${row.map((v) => `<td style="${cell}">${escapeHtml(v)}</td>`).join("")}</tr>`).join("") +
         `</tbody></table>`
       : `<p>Nothing to report for this period.</p>`) +
-    (attachCsv ? `<p style="color:#555">The rows are attached as a CSV file.</p>` : "") +
-    `<p style="color:#888;font-size:12px">Sent by the scheduled report “${escapeHtml(scheduleName)}”.</p>` +
-    `</div>`;
-  return { subject, text, html, csv: toCsv(table), filename: `${slug || "report"}.csv` };
+    (attachCsv ? `<p>The rows are attached as a CSV file.</p>` : "") +
+    `<p>Sent by the scheduled report “${escapeHtml(scheduleName)}”.</p>`;
+  const design = { title: table.title, lead: table.period, details: table.headline, wide: true };
+  return { subject, text, html, design, csv: toCsv(table), filename: `${slug || "report"}.csv` };
 }
