@@ -5,8 +5,10 @@ import { PageHeader } from '@/components/layout';
 import { Button, buttonClasses, Card, CardBody, CardHeader, Input, Select, Skeleton } from '@/components/ui';
 import { ConditionRows, isComplete, useClassInfo, type Criterion } from '@/features/records';
 import { RecordPicker, type Option } from '@/features/users';
+import { errorMessage } from '@/lib/api-client';
 import { cn } from '@/lib/utils';
 import { useDeleteRule, useRule, useRuleOptions, useSaveRule } from '../api/notifications.api';
+import { MailNotice } from '../components/MailNotice';
 import { describeEvent, EVENT_LABEL, insertToken, ROLE_LABEL } from '../lib/describe';
 import type { EditableEvent, EmailStatus, Recipient, RecipientInput, Role, Rule, RuleInput } from '../types';
 
@@ -132,9 +134,10 @@ function RuleEditor({ id, rule }: { id: string; rule: Rule | undefined }) {
   const [cc, setCc] = useState<RecipientState>(rule ? toState(rule.email.cc) : EMPTY);
   const [subject, setSubject] = useState(rule?.email.subject ?? '');
   const [body, setBody] = useState(rule?.email.body ?? '');
-  const [status, setStatus] = useState<EmailStatus>(rule?.email.status ?? 'test');
+  // On by default: Test needs a test address, so it can't be the starting point.
+  const [status, setStatus] = useState<EmailStatus>(rule?.email.status ?? 'on');
   const [testRecipient, setTestRecipient] = useState(rule?.email.testRecipient ?? '');
-  const [inAppOn, setInAppOn] = useState(rule?.inApp.on ?? true);
+  const [inAppOn, setInAppOn] = useState(rule?.inApp.on ?? false);
   const [inAppMessage, setInAppMessage] = useState(rule?.inApp.message ?? '');
   const [conditions, setConditions] = useState<Criterion[]>(rule?.event.conditions ?? []);
   const [keepCondition, setKeepCondition] = useState(rule?.event.keptCondition ?? false);
@@ -149,6 +152,12 @@ function RuleEditor({ id, rule }: { id: string; rule: Rule | undefined }) {
   const [formError, setFormError] = useState<string | null>(null);
 
   const { data: options } = useRuleOptions(recordType);
+  const mailMissing = options?.mail?.sender === false;
+  // iTop shows bell notifications only to people with access to the staff
+  // app: the person who raised a ticket (an end user) never sees them.
+  const callerOnly =
+    to.roles.length > 0 && to.roles.every((r) => r === 'caller') && !to.people.length && !to.custom.length;
+  const bellAvailable = !callerOnly;
   const typeLabel = options?.recordTypes.find((t) => t.name === recordType)?.label ?? recordType;
 
   // The events this record type offers: no SLA timers, no SLA event; no
@@ -216,6 +225,10 @@ function RuleEditor({ id, rule }: { id: string; rule: Rule | undefined }) {
       setFormError('Choose the status.');
       return;
     }
+    if (status === 'test' && !testRecipient.includes('@')) {
+      setFormError('Test mode sends only to the test address: enter one, or choose On or Off.');
+      return;
+    }
     setFormError(null);
     const input: RuleInput = {
       name: name.trim(),
@@ -237,12 +250,12 @@ function RuleEditor({ id, rule }: { id: string; rule: Rule | undefined }) {
         status,
         ...(testRecipient.trim() ? { testRecipient: testRecipient.trim() } : {}),
       },
-      inApp: { on: inAppOn, message: inAppMessage.trim() },
+      inApp: { on: inAppOn && bellAvailable, message: inAppMessage.trim() },
     };
     save.mutate(input, { onSuccess: (saved) => navigate(`/notifications/${saved.id}`, { replace: true }) });
   };
 
-  const error = formError ?? (save.error instanceof Error ? save.error.message : remove.error instanceof Error ? remove.error.message : null);
+  const error = formError ?? (save.error ? errorMessage(save.error) : remove.error ? errorMessage(remove.error) : null);
 
   return (
     <>
@@ -261,6 +274,8 @@ function RuleEditor({ id, rule }: { id: string; rule: Rule | undefined }) {
           </Link>
         }
       />
+
+      <MailNotice mail={options?.mail} />
 
       {error ? (
         <div role="alert" className="mb-4 rounded-card border border-critical/30 bg-critical-soft px-4 py-3 text-[13px] text-critical-ink">
@@ -458,11 +473,22 @@ function RuleEditor({ id, rule }: { id: string; rule: Rule | undefined }) {
       </Section>
 
       <Section title="In the app" subtitle="A notification in the bell of the people in To, alongside the email.">
-        <label className="flex items-center gap-2 text-[13px] text-ink">
-          <input type="checkbox" checked={inAppOn} onChange={(e) => setInAppOn(e.target.checked)} />
+        <label className={cn('flex items-center gap-2 text-[13px]', bellAvailable ? 'text-ink' : 'text-ink-muted')}>
+          <input
+            type="checkbox"
+            checked={inAppOn && bellAvailable}
+            disabled={!bellAvailable}
+            onChange={(e) => setInAppOn(e.target.checked)}
+          />
           Also show it in the app’s bell
         </label>
-        {inAppOn ? (
+        {!bellAvailable ? (
+          <p className={HINT}>
+            The person who raised the ticket uses the self-service portal, which has no bell. Add a staff recipient (the
+            agent, the team or named people) to use it.
+          </p>
+        ) : null}
+        {inAppOn && bellAvailable ? (
           <div>
             <label htmlFor="in-app-message" className={LABEL}>
               Short message
@@ -525,7 +551,12 @@ function RuleEditor({ id, rule }: { id: string; rule: Rule | undefined }) {
         ) : (
           <span />
         )}
-        <Button onClick={submit} loading={save.isPending}>
+        <Button
+          onClick={submit}
+          loading={save.isPending}
+          disabled={mailMissing}
+          title={mailMissing ? 'Notification emails aren’t set up on this server yet' : undefined}
+        >
           {rule ? 'Save changes' : 'Create rule'}
         </Button>
       </div>

@@ -94,8 +94,17 @@ export interface Choice {
   label: string;
 }
 
+/** Whether notification emails can go out (from the BFF). */
+export interface MailStatus {
+  /** A sender address is set: without it, rules can't be saved. */
+  sender: boolean;
+  /** iTop hands its emails to the platform's mail relay. */
+  relay: boolean;
+}
+
 export interface RuleOptions {
   recordTypes: RecordType[];
+  mail?: MailStatus;
   states?: Choice[];
   fields?: Choice[];
   slaTimers?: Choice[];
