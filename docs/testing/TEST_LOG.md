@@ -4,6 +4,16 @@ Every test run, newest last. Entries are appended automatically by `.claude/hook
 
 ## Sessions
 
+### 2026-12-18 — Release build of 12fe5d95 (PR #114) failed on a date-dependent test
+
+| Check | Result |
+|---|---|
+| AWS build `arcus-servicedesk-build:09c912b5` (PR #114 merged) | **failed**: 1450 passed, 1 failed: "evaluation tenants … an extension brings it back" (`Missing expected rejection`, expected "at most 60 days") |
+| Same test after the fix | passed (11/11 in `orders-evaluations.test.ts`) |
+| Full backend suite; typecheck | 1451 passed, 1 skipped, 0 failed; passed |
+
+Bug: an evaluation recorded its start date from the computer's clock, not the service's own clock, which every other date there uses. The test sets that clock to 4 Dec 2026; from 18 Dec the real date made the 60-day limit 14 days later, so the second extension was no longer refused. In use both clocks are the same, so nobody was affected. Fixed in `evaluations.service.ts` (start date from the service's clock). Unrelated to the email design in PR #114.
+
 ### 2026-12-17 — One design for every email (tickets, approvals, time limits, reports, password resets)
 
 | Check | Result |
