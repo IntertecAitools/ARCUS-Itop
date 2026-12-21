@@ -578,6 +578,7 @@ export function buildServices(config: Config, options: BuildServicesOptions = {}
     config.appBaseUrl,
     config.notificationSender,
     config.itop.timezone,
+    Boolean(mailRelay),
   );
   // A FAQ or known error made on any screen starts as a draft.
   objects.addCreateListener((className, object) => knowledge.onCreate(className, object));

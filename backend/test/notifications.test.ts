@@ -229,4 +229,44 @@ describe("NotificationsService", () => {
       /test address/,
     );
   });
+
+  it("says plainly that mail isn't set up when there is no sender address", async () => {
+    const service = new NotificationsService(fakeItop().client, sampleSchema(), BASE, undefined);
+    await assert.rejects(() => service.create(rule), /aren't set up on this server yet/);
+  });
+
+  it("tells the screens whether a sender and the mail relay are set up", () => {
+    const itop = fakeItop();
+    assert.deepEqual(new NotificationsService(itop.client, sampleSchema(), BASE, undefined).options().mail, {
+      sender: false,
+      relay: false,
+    });
+    const ready = new NotificationsService(itop.client, sampleSchema(), BASE, sender, undefined, true);
+    assert.deepEqual(ready.options("UserRequest").mail, { sender: true, relay: true });
+  });
+
+  it("silences the bell part when the rule is off or under test, and keeps it remembered", async () => {
+    const itop = fakeItop();
+    const service = new NotificationsService(itop.client, sampleSchema(), BASE, sender);
+    const created = await service.create({ ...rule, inApp: { on: true, message: "{{ref}} resolved" } });
+    const bell = () => [...itop.objects.values()].find((o) => o.class === "ActionNewsroom")!;
+    assert.equal(bell().fields["status"], "enabled");
+
+    const off = await service.setStatus(created.id, "off");
+    assert.equal(bell().fields["status"], "disabled");
+    // Switched off, the rule still has its bell part: switching it on again restores it.
+    assert.equal(off.inApp.on, true);
+
+    const on = await service.setStatus(created.id, "on");
+    assert.equal(bell().fields["status"], "enabled");
+    assert.equal(on.inApp.on, true);
+  });
+
+  it("creates the bell part silenced when the rule is saved off", async () => {
+    const itop = fakeItop();
+    const service = new NotificationsService(itop.client, sampleSchema(), BASE, sender);
+    await service.create({ ...rule, email: { ...rule.email, status: "off" }, inApp: { on: true, message: "" } });
+    const bell = [...itop.objects.values()].find((o) => o.class === "ActionNewsroom")!;
+    assert.equal(bell.fields["status"], "disabled");
+  });
 });

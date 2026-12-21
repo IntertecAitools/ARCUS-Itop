@@ -4,10 +4,22 @@ import { AlertTriangle, ListPlus, Plus } from 'lucide-react';
 import { PageHeader } from '@/components/layout';
 import { Button, buttonClasses, Card, Select, Tabs } from '@/components/ui';
 import { DataTable, type Column } from '@/components/data-display';
+import { errorMessage } from '@/lib/api-client';
 import { cn, dateTimeText } from '@/lib/utils';
-import { useAddReadyMadeRules, useRules, useSentEmails, useSetRuleStatus } from '../api/notifications.api';
+import {
+  useAddReadyMadeRules,
+  useRuleOptions,
+  useRules,
+  useSentEmails,
+  useSetRuleStatus,
+} from '../api/notifications.api';
+import { MailNotice } from '../components/MailNotice';
+import { sentTone } from '../lib/sent-result';
 import { describeEvent, describeRecipients } from '../lib/describe';
 import type { EmailStatus, Rule, SentEmail } from '../types';
+
+/** Sent green, queued plain, failed red: iTop's send log is free text. */
+const TONE_CLASS = { good: 'text-good-ink', neutral: 'text-ink-muted', bad: 'text-critical-ink' } as const;
 
 const STATUS_OPTIONS: Array<{ value: EmailStatus; label: string }> = [
   { value: 'on', label: 'On' },
@@ -22,6 +34,9 @@ export function NotificationListPage() {
   const sent = useSentEmails(tab === 'sent');
   const setStatus = useSetRuleStatus();
   const readyMade = useAddReadyMadeRules();
+  const { data: options } = useRuleOptions();
+  // Ready-made rules are saved like any rule, so they need a sender address too.
+  const mailMissing = options?.mail?.sender === false;
   const navigate = useNavigate();
 
   const addReadyMade = () => {
@@ -102,7 +117,7 @@ export function NotificationListPage() {
       size: 120,
       cell: ({ row }) => (
         <span
-          className={cn('block truncate', /sent/i.test(row.original.result) ? 'text-good-ink' : 'text-critical-ink')}
+          className={cn('block truncate', TONE_CLASS[sentTone(row.original.result)])}
           title={row.original.result}
         >
           {row.original.result || '—'}
@@ -113,7 +128,7 @@ export function NotificationListPage() {
 
   const errorNote = (e: unknown) => (
     <div role="alert" className="mb-4 rounded-card border border-critical/30 bg-critical-soft px-4 py-3 text-[13px] text-critical-ink">
-      {e instanceof Error ? e.message : 'This could not be loaded.'}
+      {e instanceof Error ? errorMessage(e) : 'This could not be loaded.'}
     </div>
   );
 
@@ -125,7 +140,13 @@ export function NotificationListPage() {
         description="Who gets an email when something happens. Links in them open this platform."
         actions={
           <div className="flex items-center gap-2">
-            <Button variant="secondary" size="sm" onClick={addReadyMade} disabled={readyMade.isPending}>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={addReadyMade}
+              disabled={readyMade.isPending || mailMissing}
+              title={mailMissing ? 'Notification emails aren’t set up on this server yet' : undefined}
+            >
               <ListPlus className="me-1.5 size-4" />
               {readyMade.isPending ? 'Adding…' : 'Add ready-made rules'}
             </Button>
@@ -136,6 +157,8 @@ export function NotificationListPage() {
           </div>
         }
       />
+
+      <MailNotice mail={options?.mail} />
 
       <Tabs
         className="mb-4"
