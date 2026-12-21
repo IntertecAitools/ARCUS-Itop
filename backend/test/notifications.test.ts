@@ -73,6 +73,52 @@ describe("recipients", () => {
   it("reads iTop's own mention recipient", () => {
     assert.deepEqual(parseRecipients("SELECT Person WHERE id = :mentioned->id").roles, ["mentioned"]);
   });
+
+  it("finds the agent's and the caller's managers through each person's Manager field", () => {
+    const oql = buildRecipients([{ kind: "agent_manager" }, { kind: "caller_manager" }], []);
+    assert.equal(
+      oql,
+      "SELECT Person WHERE " +
+        "id IN (SELECT Person AS m JOIN Person AS s ON s.manager_id = m.id WHERE s.id = :this->agent_id) OR " +
+        "id IN (SELECT Person AS m JOIN Person AS s ON s.manager_id = m.id WHERE s.id = :this->caller_id)",
+    );
+    assert.deepEqual(parseRecipients(oql), { roles: ["agent_manager", "caller_manager"], personIds: [], custom: [] });
+  });
+
+  it("finds the team's team leads by their role in the team", () => {
+    const oql = buildRecipients([{ kind: "team_leads" }], []);
+    assert.equal(
+      oql,
+      "SELECT Person WHERE id IN (SELECT Person AS p JOIN lnkPersonToTeam AS l ON l.person_id = p.id " +
+        "JOIN ContactType AS r ON l.role_id = r.id WHERE l.team_id = :this->team_id AND r.name = 'Team leader')",
+    );
+    assert.deepEqual(parseRecipients(oql).roles, ["team_leads"]);
+  });
+
+  it("round-trips an escalation list: the team, the agent's manager, the team leads and a named person", () => {
+    const input = [
+      { kind: "team" as const },
+      { kind: "agent_manager" as const },
+      { kind: "team_leads" as const },
+      { kind: "people" as const, ids: [7] },
+    ];
+    const oql = buildRecipients(input, []);
+    assert.deepEqual(parseRecipients(oql), {
+      roles: ["team", "agent_manager", "team_leads"],
+      personIds: [7],
+      custom: [],
+    });
+    // Read back as iTop may store it: other spacing, other case.
+    const restyled = oql.replace(/ /g, "  ").replace("JOIN ContactType", "join ContactType");
+    assert.deepEqual(parseRecipients(restyled).roles, ["team", "agent_manager", "team_leads"]);
+    // Saved again unchanged, the query is the same.
+    assert.equal(buildRecipients(input, []), oql);
+  });
+
+  it("keeps a manager query of another shape as a list set up elsewhere", () => {
+    const parsed = parseRecipients("SELECT Person WHERE id = :this->agent_id->manager_id");
+    assert.deepEqual(parsed, { roles: [], personIds: [], custom: ["id = :this->agent_id->manager_id"] });
+  });
 });
 
 describe("texts", () => {
@@ -228,5 +274,96 @@ describe("NotificationsService", () => {
       () => service.create({ ...rule, email: { ...rule.email, status: "test" } }),
       /test address/,
     );
+  });
+
+  it("says plainly that mail isn't set up when there is no sender address", async () => {
+    const service = new NotificationsService(fakeItop().client, sampleSchema(), BASE, undefined);
+    await assert.rejects(() => service.create(rule), /aren't set up on this server yet/);
+  });
+
+  it("tells the screens whether a sender and the mail relay are set up", () => {
+    const itop = fakeItop();
+    assert.deepEqual(new NotificationsService(itop.client, sampleSchema(), BASE, undefined).options().mail, {
+      sender: false,
+      relay: false,
+    });
+    const ready = new NotificationsService(itop.client, sampleSchema(), BASE, sender, undefined, true);
+    assert.deepEqual(ready.options("UserRequest").mail, { sender: true, relay: true });
+  });
+
+  it("silences the bell part when the rule is off or under test, and keeps it remembered", async () => {
+    const itop = fakeItop();
+    const service = new NotificationsService(itop.client, sampleSchema(), BASE, sender);
+    const created = await service.create({ ...rule, inApp: { on: true, message: "{{ref}} resolved" } });
+    const bell = () => [...itop.objects.values()].find((o) => o.class === "ActionNewsroom")!;
+    assert.equal(bell().fields["status"], "enabled");
+
+    const off = await service.setStatus(created.id, "off");
+    assert.equal(bell().fields["status"], "disabled");
+    // Switched off, the rule still has its bell part: switching it on again restores it.
+    assert.equal(off.inApp.on, true);
+
+    const on = await service.setStatus(created.id, "on");
+    assert.equal(bell().fields["status"], "enabled");
+    assert.equal(on.inApp.on, true);
+  });
+
+  it("offers the manager and team-lead recipients only where the record has the person or team they follow", () => {
+    const service = new NotificationsService(fakeItop().client, sampleSchema(), BASE, sender);
+    const roles = (recordType: string) => service.options(recordType).roles ?? [];
+    // A request has a caller, an agent and a team: every role.
+    assert.deepEqual(roles("UserRequest"), [
+      "caller",
+      "agent",
+      "agent_not_author",
+      "team",
+      "agent_manager",
+      "caller_manager",
+      "team_leads",
+    ]);
+    // A work order has an agent and a team, but no caller.
+    assert.deepEqual(roles("WorkOrder"), ["agent", "agent_not_author", "team", "agent_manager", "team_leads"]);
+    // A person has none of them.
+    assert.deepEqual(roles("Person"), []);
+  });
+
+  it("saves an escalation rule to the agent's manager and the team leads, email and bell alike", async () => {
+    const itop = fakeItop();
+    const service = new NotificationsService(itop.client, sampleSchema(), BASE, sender);
+    const created = await service.create({
+      ...rule,
+      name: "TTR breached",
+      event: { kind: "sla_threshold", recordType: "Incident", sla: { timer: "ttr", percent: "100" } },
+      email: { ...rule.email, to: [{ kind: "team" }, { kind: "agent_manager" }], cc: [{ kind: "team_leads" }] },
+      inApp: { on: true, message: "" },
+    });
+    const email = [...itop.objects.values()].find((o) => o.class === "ActionEmail")!;
+    assert.match(String(email.fields["to"]), /WHERE s\.id = :this->agent_id\)$/);
+    assert.match(String(email.fields["cc"]), /r\.name = 'Team leader'\)$/);
+    const bell = [...itop.objects.values()].find((o) => o.class === "ActionNewsroom")!;
+    assert.equal(bell.fields["recipients"], email.fields["to"]);
+    assert.deepEqual(created.email.to, [{ kind: "team" }, { kind: "agent_manager" }]);
+    assert.deepEqual(created.email.cc, [{ kind: "team_leads" }]);
+  });
+
+  it("refuses a manager or team-lead recipient the record type cannot have", async () => {
+    const service = new NotificationsService(fakeItop().client, sampleSchema(), BASE, sender);
+    const onWorkOrder = (kind: "caller_manager" | "team_leads") =>
+      service.create({
+        ...rule,
+        event: { kind: "created", recordType: "WorkOrder" },
+        email: { ...rule.email, to: [{ kind }] },
+      });
+    await assert.rejects(() => onWorkOrder("caller_manager"), /has no caller, so it cannot be emailed/);
+    const saved = await onWorkOrder("team_leads");
+    assert.deepEqual(saved.email.to, [{ kind: "team_leads" }]);
+  });
+
+  it("creates the bell part silenced when the rule is saved off", async () => {
+    const itop = fakeItop();
+    const service = new NotificationsService(itop.client, sampleSchema(), BASE, sender);
+    await service.create({ ...rule, email: { ...rule.email, status: "off" }, inApp: { on: true, message: "" } });
+    const bell = [...itop.objects.values()].find((o) => o.class === "ActionNewsroom")!;
+    assert.equal(bell.fields["status"], "disabled");
   });
 });

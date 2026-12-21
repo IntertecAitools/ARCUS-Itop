@@ -581,6 +581,7 @@ export function buildServices(config: Config, options: BuildServicesOptions = {}
     config.appBaseUrl,
     config.notificationSender,
     config.itop.timezone,
+    Boolean(mailRelay),
   );
   // A FAQ or known error made on any screen starts as a draft.
   objects.addCreateListener((className, object) => knowledge.onCreate(className, object));
@@ -761,7 +762,7 @@ export function buildServices(config: Config, options: BuildServicesOptions = {}
     portal,
     knowledge,
     approvals: new ApprovalsService(client, config.itop.timezone),
-    approvalRules: new ApprovalRulesService(client, config.notificationSender !== undefined),
+    approvalRules: new ApprovalRulesService(client, notifications.mailStatus().sender),
     dashboard: new DashboardService(objects, navigation, currentContact, schema, ticketExtras),
     defaultOrganization,
     currentContact,

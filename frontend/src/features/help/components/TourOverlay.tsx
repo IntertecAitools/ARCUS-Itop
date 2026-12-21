@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { overlayHost } from '@/lib/overlay-host';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui';
 import { useTourStore, visibleSteps } from '../model/tours';
@@ -110,6 +111,6 @@ export function TourOverlay() {
         </div>
       </div>
     </div>,
-    document.body,
+    overlayHost(),
   );
 }

@@ -10,7 +10,20 @@ export type EditableEvent =
   | 'sla_threshold';
 export type EventKind = EditableEvent | 'mentioned' | 'portal_update' | 'other';
 
-export type Role = 'caller' | 'agent' | 'agent_not_author' | 'team' | 'mentioned';
+/**
+ * Who a rule emails, by their part in the record. The managers are the
+ * Manager on that person's contact record; the team leads are the members
+ * marked Team leader on the team.
+ */
+export type Role =
+  | 'caller'
+  | 'agent'
+  | 'agent_not_author'
+  | 'team'
+  | 'agent_manager'
+  | 'caller_manager'
+  | 'team_leads'
+  | 'mentioned';
 export type EmailStatus = 'on' | 'test' | 'off';
 
 export type Recipient =
@@ -94,8 +107,17 @@ export interface Choice {
   label: string;
 }
 
+/** Whether notification emails can go out (from the BFF). */
+export interface MailStatus {
+  /** A sender address is set: without it, rules can't be saved. */
+  sender: boolean;
+  /** iTop hands its emails to the platform's mail relay. */
+  relay: boolean;
+}
+
 export interface RuleOptions {
   recordTypes: RecordType[];
+  mail?: MailStatus;
   states?: Choice[];
   fields?: Choice[];
   slaTimers?: Choice[];

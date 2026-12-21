@@ -1,6 +1,7 @@
 import { AppError, badRequest, notFound } from "../../core/errors.js";
 import type { ItopClient } from "../../itop/client.js";
 import { normalizeObjects, type FlatObject } from "../../itop/normalize.js";
+import { TEAM_LEADER_ROLE, TEAM_ROLE_CLASS } from "../../shared/team-roles.js";
 import { oqlString, str } from "../../shared/ticket-mapping.js";
 import {
   buildApprovers,
@@ -9,7 +10,6 @@ import {
   decisionToItop,
   parseApprovers,
   parseStandIns,
-  TEAM_LEAD_ROLE,
 } from "./approval-rules.oql.js";
 import type {
   ApprovalRuleDto,
@@ -167,7 +167,7 @@ export class ApprovalRulesService {
         .then((r) => normalizeObjects(r.objects))
         .catch(() => [] as FlatObject[]),
       this.rows("Team", "SELECT Team WHERE status = 'active'", "id,name,org_name"),
-      this.rows("ContactType", `SELECT ContactType WHERE name = '${oqlString(TEAM_LEAD_ROLE)}'`, "id"),
+      this.rows(TEAM_ROLE_CLASS, `SELECT ${TEAM_ROLE_CLASS} WHERE name = '${oqlString(TEAM_LEADER_ROLE)}'`, "id"),
     ]);
     const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name);
     return {

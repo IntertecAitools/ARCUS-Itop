@@ -5,6 +5,7 @@ import type { CmdbSchema } from "../../schema/load.js";
 import type { ClassInfo } from "../../schema/types.js";
 import { str } from "../../shared/ticket-mapping.js";
 import { DEFAULT_ITOP_TIMEZONE, itopValueToIso } from "../../shared/itop-time.js";
+import { TEAM_LEADER_ROLE, TEAM_ROLE_CLASS } from "../../shared/team-roles.js";
 import { criterionKind, type Criterion } from "../objects/criteria.js";
 import { newestRows } from "../objects/objects.service.js";
 import { conditionsToFilter, filterToConditions } from "./conditions.js";
@@ -55,15 +56,39 @@ function eventKindOf(triggerClass: string): EventKind {
 export const SLA_TIMERS = ["tto", "ttr"] as const;
 export const SLA_PERCENTS = ["75", "100"] as const;
 
-/** `agent_not_author`: the assigned agent, unless the change is their own. */
-export type Role = "caller" | "agent" | "agent_not_author" | "team" | "mentioned";
-export const ROLES: Role[] = ["caller", "agent", "agent_not_author", "team", "mentioned"];
+/**
+ * `agent_not_author`: the assigned agent, unless the change is their own.
+ * `agent_manager` / `caller_manager`: the Manager on that person's contact
+ * record. `team_leads`: the team's members whose role in it is "Team leader".
+ */
+export type Role =
+  | "caller"
+  | "agent"
+  | "agent_not_author"
+  | "team"
+  | "agent_manager"
+  | "caller_manager"
+  | "team_leads"
+  | "mentioned";
+export const ROLES: Role[] = [
+  "caller",
+  "agent",
+  "agent_not_author",
+  "team",
+  "agent_manager",
+  "caller_manager",
+  "team_leads",
+  "mentioned",
+];
 /** The attribute a role reads; none for the person mentioned. */
 const ROLE_FIELD: Partial<Record<Role, string>> = {
   caller: "caller_id",
   agent: "agent_id",
   agent_not_author: "agent_id",
   team: "team_id",
+  agent_manager: "agent_id",
+  caller_manager: "caller_id",
+  team_leads: "team_id",
 };
 
 export type Recipient =
@@ -80,6 +105,15 @@ export type RecipientInput =
 export type EmailStatus = "on" | "test" | "off";
 const STATUS_TO_ITOP: Record<EmailStatus, string> = { on: "enabled", test: "test", off: "disabled" };
 const STATUS_FROM_ITOP: Record<string, EmailStatus> = { enabled: "on", test: "test", disabled: "off" };
+
+/**
+ * The bell part's status for a rule's status. Off silences it. Test does too:
+ * iTop's test mode for the bell needs a test contact, and the rule's test
+ * address is an email address, so the bell waits until the rule is switched on.
+ */
+function inAppStatus(status: EmailStatus): string {
+  return status === "on" ? "enabled" : "disabled";
+}
 
 export interface RuleEvent {
   kind: EventKind;
@@ -160,6 +194,15 @@ const ROLE_CONDITION: Record<Role, string> = {
   team:
     "id IN (SELECT Person AS p JOIN lnkPersonToTeam AS l ON l.person_id = p.id " +
     "WHERE l.team_id = :this->team_id)",
+  // The manager is whoever the record's person names in manager_id, found
+  // with a sub-query as the team is: no manager, no one (the rest still go).
+  agent_manager:
+    "id IN (SELECT Person AS m JOIN Person AS s ON s.manager_id = m.id WHERE s.id = :this->agent_id)",
+  caller_manager:
+    "id IN (SELECT Person AS m JOIN Person AS s ON s.manager_id = m.id WHERE s.id = :this->caller_id)",
+  team_leads:
+    "id IN (SELECT Person AS p JOIN lnkPersonToTeam AS l ON l.person_id = p.id " +
+    `JOIN ${TEAM_ROLE_CLASS} AS r ON l.role_id = r.id WHERE l.team_id = :this->team_id AND r.name = '${TEAM_LEADER_ROLE}')`,
   mentioned: "id = :mentioned->id",
 };
 
@@ -419,7 +462,19 @@ export class NotificationsService {
     private readonly sender: { address: string; label: string } | undefined,
     /** iTop's configured time zone, which the send log's dates are written in. */
     private readonly timeZone: string = DEFAULT_ITOP_TIMEZONE,
+    /** iTop hands its emails to the platform's mail relay (MAIL_RELAY_PASSWORD with outbound mail). */
+    private readonly relayOn: boolean = false,
   ) {}
+
+  /**
+   * Whether notification emails can go out, for the screens to say so before
+   * an administrator meets an error: a sender address is required to save a
+   * rule at all; the relay is how emails leave in a standard installation
+   * (without it they depend on iTop's own mail settings).
+   */
+  mailStatus(): { sender: boolean; relay: boolean } {
+    return { sender: Boolean(this.sender), relay: this.relayOn };
+  }
 
   private async get(cls: string, oql: string, fields: string): Promise<FlatObject[]> {
     const result = await this.client.call("core/get", { class: cls, key: oql, output_fields: fields });
@@ -575,11 +630,10 @@ export class NotificationsService {
       },
       inApp: (() => {
         const found = this.inAppOf(snap, link.triggerId);
+        // The bell part exists while the rule has it switched on; its status
+        // follows the rule's (off and test silence it), so it is not the switch.
         return found
-          ? {
-              on: str(found.action.fields["status"]) === "enabled",
-              message: subjectFromItop(str(found.action.fields["message"])),
-            }
+          ? { on: true, message: subjectFromItop(str(found.action.fields["message"])) }
           : { on: false, message: "" };
       })(),
     };
@@ -607,7 +661,7 @@ export class NotificationsService {
     const { recordType } = input.event;
     const fields = {
       name: `${input.name.trim()} (in the app)`.slice(0, 255),
-      status: "enabled",
+      status: inAppStatus(input.email.status),
       title: subjectToItop(input.email.subject, recordType, this.appBaseUrl),
       message: subjectToItop(input.inApp.message || input.email.subject, recordType, this.appBaseUrl),
       recipients: buildRecipients(input.email.to, keptTo),
@@ -655,12 +709,14 @@ export class NotificationsService {
         ticket: c.inherits.includes("Ticket") || c.name === "Ticket",
       }))
       .sort((a, b) => Number(b.ticket) - Number(a.ticket) || a.label.localeCompare(b.label));
-    if (!recordType) return { recordTypes };
+    const mail = this.mailStatus();
+    if (!recordType) return { recordTypes, mail };
 
     const info = this.requireClass(recordType);
     const lifecycle = info.lifecycle;
     return {
       recordTypes,
+      mail,
       states: lifecycle
         ? Object.keys(lifecycle.states).map((code) => ({
             code,
@@ -773,7 +829,10 @@ export class NotificationsService {
 
   private requireSender(): { address: string; label: string } {
     if (!this.sender) {
-      throw badRequest("Set NOTIFICATION_FROM (or MAIL_FROM) on the server: the address notification emails come from.");
+      throw badRequest(
+        "Notification emails aren't set up on this server yet, so rules can't be saved: it has no sender address. " +
+          "Whoever runs the server sets NOTIFICATION_FROM (or MAIL_FROM) when mail is set up.",
+      );
     }
     return this.sender;
   }
@@ -926,13 +985,26 @@ export class NotificationsService {
     }
     const snap = await this.snapshot();
     const link = snap.links.find((l) => l.id === id)!;
+    const comment = `Notification ${status === "on" ? "switched on" : status === "off" ? "switched off" : "set to test mode"} in the platform`;
     await this.client.call("core/update", {
       class: "ActionEmail",
       key: link.actionId,
       fields: { status: STATUS_TO_ITOP[status] },
       output_fields: "id",
-      comment: `Notification ${status === "on" ? "switched on" : status === "off" ? "switched off" : "set to test mode"} in the platform`,
+      comment,
     });
+    // The bell part follows: a rule switched off (or under test) must not
+    // keep notifying the real recipients in the app.
+    const inApp = this.inAppOf(snap, link.triggerId);
+    if (inApp) {
+      await this.client.call("core/update", {
+        class: "ActionNewsroom",
+        key: inApp.link.actionId,
+        fields: { status: inAppStatus(status) },
+        output_fields: "id",
+        comment,
+      });
+    }
     return this.getRule(id);
   }
 

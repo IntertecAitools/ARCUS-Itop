@@ -13,11 +13,13 @@ import {
   getImpact,
   getRecord,
   getRelated,
+  getTeamMembers,
   importRecords,
   listRecords,
   removeLink,
   runBulk,
   searchOptions,
+  setTeamLeader,
   updateRecord,
 } from './records.api';
 import type { BulkRequest, Criterion, ExportFormat, ImportRequest, RecordFilters } from '../types';
@@ -176,6 +178,25 @@ export function useLinkMutations(className: string, id: string, attcode: string)
       onSuccess,
     }),
   };
+}
+
+/** A team's members and their roles; refreshed with the team's other links. */
+export function useTeamMembers(teamId: string) {
+  return useQuery({
+    queryKey: ['records', 'Team', 'member-roles', teamId],
+    queryFn: () => getTeamMembers(teamId),
+    enabled: Boolean(teamId),
+  });
+}
+
+export function useSetTeamLeader(teamId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ personId, teamLeader }: { personId: string; teamLeader: boolean }) =>
+      setTeamLeader(teamId, personId, teamLeader),
+    // Stay pending until the new roles are shown, so a box never flicks back.
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['records', 'Team'] }),
+  });
 }
 
 export function useOptionSearch(

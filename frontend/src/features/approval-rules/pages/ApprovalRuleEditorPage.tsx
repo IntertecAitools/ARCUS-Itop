@@ -128,7 +128,7 @@ function LevelEditor({
               <TeamPicker label={`Level ${n}: teams whose team leads approve`} teams={teams} value={value.leadTeams} onChange={(leadTeams) => set({ leadTeams })} />
               <p className={`${HINT} ms-6`}>
                 Team leads are members whose role in the team is “Team leader”.
-                {teamLeadRole ? '' : ' Nobody has that role yet: give it on the team’s members first, or this finds nobody.'}
+                {teamLeadRole ? '' : ' Nobody has that role yet: tick Team leader on the Members tab of the team’s record first, or this finds nobody.'}
               </p>
             </>
           ) : null}

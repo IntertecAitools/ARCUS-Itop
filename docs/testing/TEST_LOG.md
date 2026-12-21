@@ -4,6 +4,40 @@ Every test run, newest last. Entries are appended automatically by `.claude/hook
 
 ## Sessions
 
+### 2026-12-21 (later) — Approval rules screen (PR #118) with `main` merged in (PRs #117 and #119)
+
+Branch `claude/approval-rules-e83a7b`, `main` at d1686bef merged in. The only conflict was this log; every entry from both sides is kept.
+
+| What ran on the merged code | Result |
+|---|---|
+| Full backend suite (4 at a time) | 1492 passed, 1 skipped, 0 failed (1493 total) |
+| Full frontend suite (3 workers) | 447 passed, 0 failed, in 80 files, including the Arabic help-articles test that timed out in the full run of 18 Dec |
+| Backend typecheck; frontend typecheck and build | passed; built |
+
+Changed so the three pull requests agree: the approval rules use the shared "Team leader" name (`shared/team-roles.ts`) instead of a copy; the screen's "email is not set up" note uses `NotificationsService.mailStatus()` instead of its own check (same result); the editor's team-lead hint names the new Team leader tick box on the team's Members tab.
+
+Runs that do not count: a first full run was stopped to include the `mailStatus()` change, and its frontend half never started (`--maxWorkers=3` without `--minWorkers` stops this Vitest version with an error).
+
+Not covered: the live check (`e2e-approval-rules.mjs`) and the browser check were not repeated after the merge; the queries sent to iTop are unchanged. The automatic hook did not record these runs in this worktree.
+
+### 2026-12-21 — Notification rules can email managers and team leads; Team leader switch
+
+Branch `claude/manager-recipient-4ac303`, from `fix/dialog-and-notifications` (PR #117) at 45e69e78.
+
+| What ran | Result | Notes |
+| --- | --- | --- |
+| Backend unit tests (4 at a time) + typecheck + build | ✅ 1,472 passed, 1 skipped, 0 failed (1,473 total), clean, built | New tests: the three recipients saved and read back, offered only where the record type has the field, marking and unmarking a Team leader, administrators only, the Organisation admin save keeps roles, a customer administrator's first Team leader |
+| Frontend unit tests + build (includes the typecheck) | ✅ 435/435 in 77 files, built | New tests: recipient labels and picker, the Members tab for administrators and others, an error when the role isn't saved |
+| Live, local iTop 3.4 (18 Dec): the rule from end to end, BFF on port 4200 | ✅ 12/12 | iTop emailed the agent's manager, the caller's manager and the team lead, and nobody else (caught by Mailpit); the bell reached the manager who has a staff account |
+| Live, local iTop 3.4 (21 Dec): the Organisation admin save | ✅ 4/4 | A save that sends only the people does clear the role in iTop; the fixed save keeps it, both when a person is added and when one is removed |
+| Members tab in Chromium with mock data, 1280 px and 390 px (one-off Playwright script) | ✅ ticking saves and stays ticked, no page errors, no sideways scroll | The tick boxes did not line up from row to row: fixed, then the records tests (79/79) and the build were run again. The full frontend suite ran before that layout fix |
+
+Bugs found and fixed on this branch: saving a team in Organisation admin → Teams would have cleared every member's role, team leaders included (iTop replaces the whole member list, so the save now sends each member's role back). With several customers on one platform, a customer administrator could not have marked the very first team leader, because roles are shared data; creating that one role is now allowed, and nothing else.
+
+First runs that failed, before the fixes: the live bell check (iTop's bell skips people without a staff account; the check now uses one), three new Members tab tests (looked for a button, tabs have their own role) and one new tenant test (its fake iTop answered only one form of the query).
+
+Not covered: signing in through the BFF during the live checks (sign-in was switched off for my local process only, as the local administrator needs an authenticator code); no Playwright journey; mail on production, which isn't set up there yet. The automatic entries for these runs were written to the main checkout's log, not this branch's.
+
 ### 2026-12-18 (later still) — Approval rules admin screen
 
 | Check | Result |
@@ -21,6 +55,19 @@ The automatic hook did not record these runs in this worktree; they are listed h
 Bugs found and fixed before the PR: the backend test expected the requester's manager before a part kept from iTop, but the screen keeps the order the parts were chosen in (the test was wrong). In the browser, ticking "Ask a stand-in" on a level that had none offered nobody, where a new level offers the approver's manager; fixed in `lib/levels.ts` with a test.
 
 Not covered: an automatic answer after a time limit really runs out and a stand-in being asked (both need iTop's cron to wait out working hours); email and the bell (no mail on the PC, as in production). Test data left on the local iTop, all named e2e: accounts `e2e.rules.requester`, `e2e.rules.lead`, `e2e.rules.manager`, `e2e.rules.admin`; the team "E2E approval rules team"; the request type "E2E approval rules screen" (no rule); requests R-002308 and R-002310; the requester's manager.
+
+### 2026-12-18 — Change password dialog and notification rule fixes
+
+Branch `fix/dialog-and-notifications`, from `main` at c34977b5 (what production runs).
+
+| What ran | Result | Notes |
+| --- | --- | --- |
+| New Vitest tests: dialog outside the top bar, sent-result colours, editor (On by default, Test needs an address, no bell for end-user-only recipients, mail notice), list (mail notice) | ✅ 19/19 in the touched features | The first editor run hung: the test mock returned a new options object each render (effects re-ran forever); fixed by caching it |
+| New backend tests in `notifications.test.ts`: readable "mail isn't set up", mail status in options, bell silenced when a rule is off and restored when on, bell created silenced for an Off rule | ✅ 19/19 in the file | |
+| Backend unit tests + typecheck | ✅ 1,455 passed, 0 failed (1,456 total), clean | |
+| Frontend unit tests + typecheck + build | ✅ 428/428, clean, built | |
+
+Not covered: no live check against a local iTop (Docker was not used for this change), and no Playwright journey for the dialog; the component test covers where it renders, not its pixels.
 
 ### 2026-12-18 (later) — Release build of af4d26c0 (PR #115) stopped by the image security scan
 

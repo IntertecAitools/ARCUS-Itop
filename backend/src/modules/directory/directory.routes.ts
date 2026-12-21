@@ -10,6 +10,7 @@ import {
   directoryListQuerySchema,
   idParamSchema,
   memberParamSchema,
+  memberRoleSchema,
   updateOrganizationSchema,
   updatePersonSchema,
   updateTeamSchema,
@@ -117,6 +118,13 @@ export function registerDirectoryRoutes(app: FastifyInstance, services: Services
     const { id } = parse(idParamSchema, request.params, "path parameters");
     const { personId } = parse(addMemberSchema, request.body, "request body");
     return directory.addTeamMember(id, personId);
+  });
+
+  /** Marks a member as a team leader, or unmarks them. */
+  app.patch("/api/teams/:id/members/:personId", async (request) => {
+    const { id, personId } = parse(memberParamSchema, request.params, "path parameters");
+    const { teamLeader } = parse(memberRoleSchema, request.body, "request body");
+    return directory.setTeamLeader(id, personId, teamLeader);
   });
 
   app.delete("/api/teams/:id/members/:personId", async (request) => {

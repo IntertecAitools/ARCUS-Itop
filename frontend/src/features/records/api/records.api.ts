@@ -15,6 +15,7 @@ import type {
   RecordFilters,
   RecordList,
   RelationGraph,
+  TeamMember,
 } from '../types';
 
 const PAGE_SIZE = 25;
@@ -123,6 +124,14 @@ export const addLink = (className: string, id: string, attcode: string, targetId
 /** Remove one row, by the id the related listing returned for it. */
 export const removeLink = (className: string, id: string, attcode: string, itemId: number) =>
   apiClient.delete<null>(`/objects/${className}/${id}/links/${attcode}/${itemId}`);
+
+/** A team's members with their role in it. */
+export const getTeamMembers = (teamId: string) =>
+  apiClient.get<{ members?: TeamMember[] }>(`/teams/${teamId}`).then((team) => team.members ?? []);
+
+/** Make a member a team leader, or stop them being one (administrators). */
+export const setTeamLeader = (teamId: string, personId: string, teamLeader: boolean) =>
+  apiClient.patch<{ members?: TeamMember[] }>(`/teams/${teamId}/members/${personId}`, { teamLeader });
 
 /**
  * Searchable options for linking: a picker attribute's options when given

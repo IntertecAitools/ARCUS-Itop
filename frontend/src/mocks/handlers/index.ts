@@ -22,8 +22,9 @@ import { requestFormHandlers } from './request-forms';
 import { reportScheduleHandlers } from './report-schedules';
 import { businessHoursHandlers, slaHandlers } from './sla';
 import { serviceLevelHandlers } from './service-levels';
+import { teamHandlers } from './teams';
 import { tenantAdminHandlers } from './tenant-admin';
 import { statusHandlers } from './status';
 
 /** Every mock handler in the app. Append a module's handlers as it lands. */
-export const handlers = [...approvalHandlers, ...authHandlers, ...autoCloseHandlers, ...changeHandlers, ...dashboardHandlers, ...dataImportHandlers, ...dispatchHandlers, ...inboxHandlers, ...incidentHandlers, ...knowledgeHandlers, ...contentLanguageHandlers, ...eventConsoleHandlers, ...licensingHandlers, ...licenceDeskHandlers, ...mailIntakeHandlers, ...notificationHandlers, ...portalHandlers, ...problemHandlers, ...recordHandlers, ...requestFormHandlers, ...reportScheduleHandlers, ...slaHandlers, ...businessHoursHandlers, ...serviceLevelHandlers, ...ticketHandlingHandlers, ...tenantAdminHandlers, ...featureHandlers, ...statusHandlers];
+export const handlers = [...approvalHandlers, ...authHandlers, ...autoCloseHandlers, ...changeHandlers, ...dashboardHandlers, ...dataImportHandlers, ...dispatchHandlers, ...inboxHandlers, ...incidentHandlers, ...knowledgeHandlers, ...contentLanguageHandlers, ...eventConsoleHandlers, ...licensingHandlers, ...licenceDeskHandlers, ...mailIntakeHandlers, ...notificationHandlers, ...portalHandlers, ...problemHandlers, ...recordHandlers, ...requestFormHandlers, ...reportScheduleHandlers, ...slaHandlers, ...businessHoursHandlers, ...serviceLevelHandlers, ...ticketHandlingHandlers, ...teamHandlers, ...tenantAdminHandlers, ...featureHandlers, ...statusHandlers];

@@ -1,4 +1,5 @@
 import { badRequest } from "../../core/errors.js";
+import { TEAM_LEADER_ROLE } from "../../shared/team-roles.js";
 import { splitTopLevelOr } from "../admin/notifications.service.js";
 import type { ApproverInput, Decision, StandInInput } from "./approval-rules.types.js";
 
@@ -14,9 +15,6 @@ import type { ApproverInput, Decision, StandInInput } from "./approval-rules.typ
  * the rule here never loses it.
  */
 
-/** The team role that makes a member a team lead (a ContactType, by name). Shared with notifications. */
-export const TEAM_LEAD_ROLE = "Team leader";
-
 const PREFIX = "SELECT Person WHERE ";
 
 /** The manager of the person the request is for. */
@@ -28,7 +26,7 @@ const teamMembers = (ids: string) =>
 
 const teamLeads = (ids: string) =>
   `id IN (SELECT Person AS p JOIN lnkPersonToTeam AS l ON l.person_id = p.id WHERE l.team_id IN (${ids}) ` +
-  `AND l.role_name = '${TEAM_LEAD_ROLE}' AND p.status = 'active')`;
+  `AND l.role_name = '${TEAM_LEADER_ROLE}' AND p.status = 'active')`;
 
 /** The manager of the approver who has not answered. */
 const APPROVER_MANAGER = "id = :approver->manager_id";

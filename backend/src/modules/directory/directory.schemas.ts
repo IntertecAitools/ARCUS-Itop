@@ -112,3 +112,6 @@ export const updateTeamSchema = z
   .refine((v) => Object.keys(v).length > 0, { message: "Supply at least one field to update." });
 
 export const addMemberSchema = z.object({ personId: idString });
+
+/** A member's role in the team: today, only whether they are a team leader. */
+export const memberRoleSchema = z.object({ teamLeader: z.boolean() }).strict();
