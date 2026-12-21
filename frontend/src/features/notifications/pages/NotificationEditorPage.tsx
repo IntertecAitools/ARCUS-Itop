@@ -9,7 +9,7 @@ import { errorMessage } from '@/lib/api-client';
 import { cn } from '@/lib/utils';
 import { useDeleteRule, useRule, useRuleOptions, useSaveRule } from '../api/notifications.api';
 import { MailNotice } from '../components/MailNotice';
-import { describeEvent, EVENT_LABEL, insertToken, ROLE_LABEL } from '../lib/describe';
+import { describeEvent, DIRECTORY_ROLES, EVENT_LABEL, insertToken, ROLE_LABEL } from '../lib/describe';
 import type { EditableEvent, EmailStatus, Recipient, RecipientInput, Role, Rule, RuleInput } from '../types';
 
 const LABEL = 'mb-1.5 block text-[13px] font-medium text-ink';
@@ -429,6 +429,13 @@ function RuleEditor({ id, rule }: { id: string; rule: Rule | undefined }) {
       >
         <RecipientPicker label="To" value={to} onChange={setTo} roles={roles} />
         <RecipientPicker label="Cc" value={cc} onChange={setCc} roles={roles} />
+        {roles.some((r) => DIRECTORY_ROLES.includes(r)) ? (
+          <p className={cn(HINT, 'mt-0')}>
+            A manager is whoever is set as Manager on that person’s contact record. Team leads are the team’s members
+            marked as Team leader on the Members tab of the team’s record. A person with no manager, or a team with no
+            team leads, is simply skipped.
+          </p>
+        ) : null}
 
         <div className="flex flex-wrap items-end justify-between gap-2">
           <p className={cn(HINT, 'mt-0')}>Fields are filled in from the record when the email is sent.</p>

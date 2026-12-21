@@ -17,8 +17,14 @@ export const ROLE_LABEL: Record<Role, string> = {
   agent: 'The assigned agent',
   agent_not_author: 'The assigned agent, except for their own changes',
   team: 'The assigned team',
+  agent_manager: 'The agent’s manager',
+  caller_manager: 'The caller’s manager',
+  team_leads: 'The team’s team leads',
   mentioned: 'The person mentioned',
 };
+
+/** The recipients found through the directory: the editor says where they come from. */
+export const DIRECTORY_ROLES: readonly Role[] = ['agent_manager', 'caller_manager', 'team_leads'];
 
 const TIMER_LABEL: Record<string, string> = { tto: 'time to own', ttr: 'time to resolve' };
 

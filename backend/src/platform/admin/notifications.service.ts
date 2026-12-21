@@ -5,6 +5,7 @@ import type { CmdbSchema } from "../../schema/load.js";
 import type { ClassInfo } from "../../schema/types.js";
 import { str } from "../../shared/ticket-mapping.js";
 import { DEFAULT_ITOP_TIMEZONE, itopValueToIso } from "../../shared/itop-time.js";
+import { TEAM_LEADER_ROLE, TEAM_ROLE_CLASS } from "../../shared/team-roles.js";
 import { criterionKind, type Criterion } from "../objects/criteria.js";
 import { newestRows } from "../objects/objects.service.js";
 import { conditionsToFilter, filterToConditions } from "./conditions.js";
@@ -55,15 +56,39 @@ function eventKindOf(triggerClass: string): EventKind {
 export const SLA_TIMERS = ["tto", "ttr"] as const;
 export const SLA_PERCENTS = ["75", "100"] as const;
 
-/** `agent_not_author`: the assigned agent, unless the change is their own. */
-export type Role = "caller" | "agent" | "agent_not_author" | "team" | "mentioned";
-export const ROLES: Role[] = ["caller", "agent", "agent_not_author", "team", "mentioned"];
+/**
+ * `agent_not_author`: the assigned agent, unless the change is their own.
+ * `agent_manager` / `caller_manager`: the Manager on that person's contact
+ * record. `team_leads`: the team's members whose role in it is "Team leader".
+ */
+export type Role =
+  | "caller"
+  | "agent"
+  | "agent_not_author"
+  | "team"
+  | "agent_manager"
+  | "caller_manager"
+  | "team_leads"
+  | "mentioned";
+export const ROLES: Role[] = [
+  "caller",
+  "agent",
+  "agent_not_author",
+  "team",
+  "agent_manager",
+  "caller_manager",
+  "team_leads",
+  "mentioned",
+];
 /** The attribute a role reads; none for the person mentioned. */
 const ROLE_FIELD: Partial<Record<Role, string>> = {
   caller: "caller_id",
   agent: "agent_id",
   agent_not_author: "agent_id",
   team: "team_id",
+  agent_manager: "agent_id",
+  caller_manager: "caller_id",
+  team_leads: "team_id",
 };
 
 export type Recipient =
@@ -169,6 +194,15 @@ const ROLE_CONDITION: Record<Role, string> = {
   team:
     "id IN (SELECT Person AS p JOIN lnkPersonToTeam AS l ON l.person_id = p.id " +
     "WHERE l.team_id = :this->team_id)",
+  // The manager is whoever the record's person names in manager_id, found
+  // with a sub-query as the team is: no manager, no one (the rest still go).
+  agent_manager:
+    "id IN (SELECT Person AS m JOIN Person AS s ON s.manager_id = m.id WHERE s.id = :this->agent_id)",
+  caller_manager:
+    "id IN (SELECT Person AS m JOIN Person AS s ON s.manager_id = m.id WHERE s.id = :this->caller_id)",
+  team_leads:
+    "id IN (SELECT Person AS p JOIN lnkPersonToTeam AS l ON l.person_id = p.id " +
+    `JOIN ${TEAM_ROLE_CLASS} AS r ON l.role_id = r.id WHERE l.team_id = :this->team_id AND r.name = '${TEAM_LEADER_ROLE}')`,
   mentioned: "id = :mentioned->id",
 };
 

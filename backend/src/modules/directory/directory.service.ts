@@ -1,7 +1,9 @@
-import { badRequest, notFound } from "../../core/errors.js";
+import { AppError, badRequest, notFound } from "../../core/errors.js";
+import { currentCaller, runUnscoped } from "../../core/request-context.js";
 import type { ObjectDto, ObjectsService } from "../../platform/objects/objects.service.js";
 import { likeContains } from "../../itop/oql.js";
 import { str } from "../../shared/ticket-mapping.js";
+import { TEAM_LEADER_ROLE, TEAM_ROLE_CLASS } from "../../shared/team-roles.js";
 import type {
   CreateOrganizationInput,
   CreatePersonInput,
@@ -24,6 +26,12 @@ const PERSON_FIELDS =
 const TEAM_FIELDS = "id,name,email,phone,function,status,org_id,org_name";
 
 const optional = (value: unknown) => str(value) || undefined;
+
+/** Whether a member's role in a team is the one that makes them a team lead. */
+function isTeamLeader(roleName: unknown): boolean {
+  // iTop compares names without regard to case: so does this.
+  return str(roleName).trim().toLowerCase() === TEAM_LEADER_ROLE.toLowerCase();
+}
 
 /** Builds a {id,name} only when iTop actually holds a link (0 = none). */
 function link(fields: Record<string, unknown>, idKey: string, nameKey: string) {
@@ -324,6 +332,7 @@ export class DirectoryService {
       id: str(l.fields["person_id"]),
       name: str(l.fields["person_id_friendlyname"]).trim(),
       role: optional(l.fields["role_name"]),
+      teamLeader: isTeamLeader(l.fields["role_name"]),
     }));
 
     return { ...this.toTeam(item), members, memberCount: members.length };
@@ -403,6 +412,62 @@ export class DirectoryService {
       comment: "Team member removed via ARCUS",
     });
     return this.getTeam(teamId);
+  }
+
+  /**
+   * Marks a member as one of the team's team leads, or unmarks them.
+   *
+   * The role is the member link's `role_id`: the ContactType named "Team
+   * leader", made the first time anyone is marked. Unmarking clears the role
+   * only when it is that one, so a role set some other way is left alone.
+   * Notification rules email "the team's team leads" by this role, so only an
+   * administrator decides who they are.
+   */
+  async setTeamLeader(teamId: string, personId: string, teamLeader: boolean): Promise<TeamDto> {
+    const caller = currentCaller();
+    if (caller && !caller.isAdmin) throw new AppError("forbidden", "Only administrators can choose team leaders.");
+    const existing = await this.objects.list("lnkPersonToTeam", {
+      page: 1,
+      limit: 1,
+      oql: `SELECT lnkPersonToTeam WHERE team_id = ${teamId} AND person_id = ${personId}`,
+      fields: "id,role_id,role_name",
+    });
+    const link = existing.items[0];
+    if (!link) throw notFound(`Person ${personId} is not in team ${teamId}.`);
+
+    const isLeader = isTeamLeader(link.fields["role_name"]);
+    if (teamLeader !== isLeader) {
+      const roleId = teamLeader ? await this.teamLeaderRoleId() : 0;
+      await this.objects.update("lnkPersonToTeam", Number(link.id), { role_id: roleId }, {
+        fields: "id",
+        comment: teamLeader ? "Made team leader via ARCUS" : "No longer team leader via ARCUS",
+      });
+    }
+    return this.getTeam(teamId);
+  }
+
+  /** The "Team leader" role's id, creating the role the first time it is needed. */
+  private async teamLeaderRoleId(): Promise<number> {
+    const found = await this.objects.list(TEAM_ROLE_CLASS, {
+      page: 1,
+      limit: 1,
+      oql: `SELECT ${TEAM_ROLE_CLASS} WHERE name = '${TEAM_LEADER_ROLE}'`,
+      fields: "id",
+    });
+    const id = found.items[0]?.id;
+    if (id !== undefined) return Number(id);
+    // Roles belong to no organisation, so with several customers on one
+    // platform the tenant guard refuses to write them. This one is the
+    // platform's own, with a fixed name: a customer's administrator marking
+    // the first team leader may cause it to exist, and nothing else.
+    const { object } = await runUnscoped(() =>
+      this.objects.create(
+        TEAM_ROLE_CLASS,
+        { name: TEAM_LEADER_ROLE },
+        { fields: "id", comment: "Team leader role created via ARCUS" },
+      ),
+    );
+    return Number(object.id);
   }
 
   /* --------------------------------------------------------------------- *

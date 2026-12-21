@@ -11,6 +11,7 @@ import { TicketHandlingPanel } from '@/features/ticket-handling';
 import { useApplyStimulus, useClassInfo, useRecord, useUpdateRecord } from '../api/useRecords';
 import { fieldLabel, layoutFor, RecordForm } from '../components/RecordForm';
 import { RelatedTab } from '../components/RelatedTab';
+import { TeamMembersTab } from '../components/TeamMembersTab';
 import { CaseLogTab } from '../components/CaseLogTab';
 import { HistoryTab } from '../components/HistoryTab';
 import { ImpactTab } from '../components/ImpactTab';
@@ -436,6 +437,8 @@ export function RecordDetailPage() {
         <HistoryTab className={className} id={id} />
       ) : extraTabs.find((t) => t.code === tab)?.kind === 'log' ? (
         <CaseLogTab info={info} record={record} attcode={tab} />
+      ) : info.name === 'Team' && tab === 'persons_list' ? (
+        <TeamMembersTab info={info} id={id} attcode={tab} />
       ) : (
         <RelatedTab info={info} id={id} attcode={tab} />
       )}

@@ -46,8 +46,12 @@ export interface TeamDto {
   function?: string;
   status: RecordStatus;
   organization: { id: string; name: string };
-  /** Members. Detail view only. */
-  members?: Array<{ id: string; name: string; role?: string }>;
+  /**
+   * Members. Detail view only. `role` is the member's role in the team, if
+   * any; `teamLeader` is true when that role is "Team leader" (they receive
+   * notifications sent to the team's team leads).
+   */
+  members?: Array<{ id: string; name: string; role?: string; teamLeader: boolean }>;
   memberCount?: number;
 }
 

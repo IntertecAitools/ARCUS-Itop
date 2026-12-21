@@ -212,6 +212,62 @@ describe("tenant administration (routes)", async () => {
     assert.equal(created.statusCode, 201, created.body);
   });
 
+  it("keeps the members' roles, team leaders included, when the member list is saved", async () => {
+    const env = await setup();
+    // The team's links, written as iTop writes a link set sent over REST: the
+    // values sent go over each link it keeps, so a role left out is cleared.
+    let links = [
+      { person_id: 101, role_id: 7 }, // Ann, the team leader
+      { person_id: 102, role_id: 0 }, // Bob, no role
+      { person_id: 103, role_id: 9 }, // Cat, some other role
+    ];
+    env.fake.on("core/get", (p) => {
+      if (p["class"] === "lnkPersonToTeam") {
+        return getResponse(links.map((l, i) => ({ class: "lnkPersonToTeam", id: i + 1, fields: { team_id: 50, person_name: `P${l.person_id}`, ...l } })));
+      }
+      if (p["class"] === "Person") {
+        // The service asks for them all; the tenant guard then checks each one.
+        const ids = /\bid (?:=|IN) \(?([\d,]+)/.exec(String(p["key"]))?.[1]?.split(",") ?? [];
+        return getResponse(ids.map((id) => ({ class: "Person", id: Number(id), fields: { id } })));
+      }
+      return getResponse([{ class: "Team", id: 50, fields: { name: "Acme desk", email: "", status: "active", org_id: 10, org_name: "Acme HQ" } }]);
+    });
+    env.fake.on("core/update", (p) => {
+      const sent = (p["fields"] as { persons_list?: { person_id: number; role_id?: number }[] }).persons_list;
+      if (sent) links = sent.map((l) => ({ person_id: l.person_id, role_id: l.role_id ?? 0 }));
+      return getResponse([{ class: String(p["class"]), id: 50, fields: {} }]);
+    });
+
+    // Dan joins and Bob leaves, as the Teams tab saves it: the whole list.
+    const saved = await env.send("PATCH", "/api/admin/tenants/acme/teams/50", env.ann, { memberIds: [101, 103, 104] });
+    assert.equal(saved.statusCode, 200, saved.body);
+    assert.deepEqual(links, [
+      { person_id: 101, role_id: 7 },
+      { person_id: 103, role_id: 9 },
+      { person_id: 104, role_id: 0 },
+    ]);
+  });
+
+  it("lets a customer administrator mark the first team leader, though roles are shared data", async () => {
+    const env = await setup();
+    const url = "/api/teams/50/members/101";
+    const writes = () =>
+      env.fake.calls.filter((c) => c.verb !== "core/get").map((c) => [c.verb, c.params["class"], c.params["fields"]]);
+
+    assert.equal((await env.send("PATCH", url, env.agent, { teamLeader: true })).statusCode, 403);
+    assert.deepEqual(writes(), []);
+
+    const marked = await env.send("PATCH", url, env.ann, { teamLeader: true });
+    assert.equal(marked.statusCode, 200, marked.body);
+    assert.deepEqual(writes(), [
+      ["core/create", "ContactType", { name: "Team leader" }],
+      ["core/update", "lnkPersonToTeam", { role_id: 999 }],
+    ]);
+    // Any other role stays the platform operator's to add.
+    const other = await env.send("POST", "/api/objects/ContactType", env.ann, { fields: { name: "Boss" } });
+    assert.equal(other.statusCode, 403, other.body);
+  });
+
   it("limits what a customer administrator may grant", async () => {
     const profiles = (await send("GET", "/api/admin/profiles", ann)).json().profiles as { name: string; grantable: boolean }[];
     assert.equal(profiles.find((p) => p.name === "Administrator")?.grantable, false);

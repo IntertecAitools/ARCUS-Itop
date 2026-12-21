@@ -213,7 +213,8 @@ Backend: `backend/src/platform/admin/notifications.*`, `platform/inbox/`, `platf
 
 | Feature | What it does | Who uses it | Status | Where |
 |---|---|---|---|---|
-| Notification rules | "When X happens to a Y, email Z": on create, update, delete, entering or leaving a state, an SLA threshold, a mention or a portal update; enable and disable | Administrators | ✅ Built | `/notifications`, `/notifications/:id`; `/api/admin/notifications/rules` |
+| Notification rules | "When X happens to a Y, email Z": on create, update, delete, entering or leaving a state, an SLA threshold, a mention or a portal update; enable and disable. Recipients: the caller, the agent, the team, the agent's or the caller's manager (Manager on their contact record), the team's team leads, or named people | Administrators | ✅ Built | `/notifications`, `/notifications/:id`; `/api/admin/notifications/rules` |
+| Team leaders | Mark which members lead a team, on the Members tab of the team's record; notification rules can email them | Administrators | ✅ Built | `/records/Team/:id`; `PATCH /api/teams/:id/members/:personId` |
 | "Only when…" conditions | Conditions on field values for a rule | Administrators | ✅ Built | Rule editor (PR #6) |
 | Sent log | What was sent, to whom | Administrators | ✅ Built (API) | `GET /api/admin/notifications/sent` |
 | The bell | In-app notifications with unread count, mark read, mark all read, each opening its record | Staff, end users | ✅ Built | Topbar and portal header; `/api/me/notifications` |

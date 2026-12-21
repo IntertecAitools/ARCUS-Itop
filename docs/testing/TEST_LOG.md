@@ -4,6 +4,24 @@ Every test run, newest last. Entries are appended automatically by `.claude/hook
 
 ## Sessions
 
+### 2026-12-21 — Notification rules can email managers and team leads; Team leader switch
+
+Branch `claude/manager-recipient-4ac303`, from `fix/dialog-and-notifications` (PR #117) at 45e69e78.
+
+| What ran | Result | Notes |
+| --- | --- | --- |
+| Backend unit tests (4 at a time) + typecheck + build | ✅ 1,472 passed, 1 skipped, 0 failed (1,473 total), clean, built | New tests: the three recipients saved and read back, offered only where the record type has the field, marking and unmarking a Team leader, administrators only, the Organisation admin save keeps roles, a customer administrator's first Team leader |
+| Frontend unit tests + build (includes the typecheck) | ✅ 435/435 in 77 files, built | New tests: recipient labels and picker, the Members tab for administrators and others, an error when the role isn't saved |
+| Live, local iTop 3.4 (18 Dec): the rule from end to end, BFF on port 4200 | ✅ 12/12 | iTop emailed the agent's manager, the caller's manager and the team lead, and nobody else (caught by Mailpit); the bell reached the manager who has a staff account |
+| Live, local iTop 3.4 (21 Dec): the Organisation admin save | ✅ 4/4 | A save that sends only the people does clear the role in iTop; the fixed save keeps it, both when a person is added and when one is removed |
+| Members tab in Chromium with mock data, 1280 px and 390 px (one-off Playwright script) | ✅ ticking saves and stays ticked, no page errors, no sideways scroll | The tick boxes did not line up from row to row: fixed, then the records tests (79/79) and the build were run again. The full frontend suite ran before that layout fix |
+
+Bugs found and fixed on this branch: saving a team in Organisation admin → Teams would have cleared every member's role, team leaders included (iTop replaces the whole member list, so the save now sends each member's role back). With several customers on one platform, a customer administrator could not have marked the very first team leader, because roles are shared data; creating that one role is now allowed, and nothing else.
+
+First runs that failed, before the fixes: the live bell check (iTop's bell skips people without a staff account; the check now uses one), three new Members tab tests (looked for a button, tabs have their own role) and one new tenant test (its fake iTop answered only one form of the query).
+
+Not covered: signing in through the BFF during the live checks (sign-in was switched off for my local process only, as the local administrator needs an authenticator code); no Playwright journey; mail on production, which isn't set up there yet. The automatic entries for these runs were written to the main checkout's log, not this branch's.
+
 ### 2026-12-18 — Change password dialog and notification rule fixes
 
 Branch `fix/dialog-and-notifications`, from `main` at c34977b5 (what production runs).

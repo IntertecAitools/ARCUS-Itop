@@ -35,6 +35,12 @@ describe('describeRecipients', () => {
     ).toBe('The caller, Jane Doe, A list set up by an administrator');
     expect(describeRecipients([])).toBe('—');
   });
+
+  it('names the managers and the team leads in plain words', () => {
+    expect(
+      describeRecipients([{ kind: 'team' }, { kind: 'agent_manager' }, { kind: 'caller_manager' }, { kind: 'team_leads' }]),
+    ).toBe('The assigned team, The agent’s manager, The caller’s manager, The team’s team leads');
+  });
 });
 
 describe('insertToken', () => {
