@@ -3,6 +3,7 @@ import { after, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { buildApp } from "../src/app.js";
+import { runAs, type Caller } from "../src/core/request-context.js";
 import { DirectoryService } from "../src/modules/directory/index.js";
 import { ObjectsService } from "../src/platform/objects/objects.service.js";
 import { CmdbSchema } from "../src/schema/load.js";
@@ -122,6 +123,27 @@ describe("team leaders", () => {
     assert.deepEqual(writes(), []);
     // iTop matches names whatever their case, so this one counts.
     assert.equal(team.members?.[0]?.teamLeader, true);
+  });
+
+  it("lets only an administrator choose team leaders", async () => {
+    const { directory, writes } = fakeDirectory([{ id: 3, name: "Team leader" }]);
+    const caller = (isAdmin: boolean): Caller => ({
+      userId: 5,
+      login: "sam",
+      contactId: 1,
+      name: "Sam",
+      email: "",
+      kind: "staff",
+      profiles: [isAdmin ? "Administrator" : "Support Agent"],
+      isAdmin,
+      allowedOrgIds: [],
+      orgId: 1,
+      credentials: { user: "sam", password: "pw" },
+    });
+    await assert.rejects(() => runAs(caller(false), () => directory.setTeamLeader("10", "1", true)), /Only administrators/);
+    assert.deepEqual(writes(), []);
+    await runAs(caller(true), () => directory.setTeamLeader("10", "1", true));
+    assert.deepEqual(writes(), ['core/update lnkPersonToTeam {"role_id":3}']);
   });
 
   it("refuses someone who is not in the team", async () => {

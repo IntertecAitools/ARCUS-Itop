@@ -202,11 +202,65 @@ export const normalChangeInfo: ClassInfo = {
   },
 };
 
+/** A team, cut down to its name and its Members tab. */
+export const teamInfo: ClassInfo = {
+  name: 'Team',
+  isCi: false,
+  abstract: false,
+  parent: 'Contact',
+  inherits: ['cmdbAbstractObject', 'Contact'],
+  lifecycle: null,
+  presentation: {
+    columns: [{ id: 'col:0', fieldsets: [{ id: 'fieldset:baseinfo', label: 'General information', fields: ['name'] }] }],
+    list: ['name'],
+    related: ['persons_list'],
+  },
+  labels: { class: 'Team', fields: { name: 'Name', persons_list: 'Members' }, values: {} },
+  writable: ['name'],
+  readonly: [],
+  related: ['persons_list'],
+  pickers: [],
+  searchable: ['name'],
+  criteria: { name: criterion('string') },
+  fields: {
+    name: { type: 'String', ui: 'scalar', owner: 'Contact', required: true, hasDefault: false },
+    persons_list: {
+      type: 'LinkedSetIndirect',
+      ui: 'related',
+      owner: 'Team',
+      required: false,
+      hasDefault: false,
+      linked: 'lnkPersonToTeam',
+      remoteKey: 'person_id',
+    },
+  },
+};
+
+/** The link behind a team's members: only the person it points at is read. */
+export const teamMemberInfo: ClassInfo = {
+  ...teamInfo,
+  name: 'lnkPersonToTeam',
+  parent: 'cmdbAbstractObject',
+  inherits: ['cmdbAbstractObject'],
+  presentation: { columns: [], list: ['person_id'], related: [] },
+  labels: { class: 'Link Person / Team', fields: { person_id: 'Person' }, values: {} },
+  writable: ['person_id'],
+  related: [],
+  pickers: ['person_id'],
+  searchable: [],
+  criteria: {},
+  fields: {
+    person_id: { type: 'ExternalKey', ui: 'picker', owner: 'lnkPersonToTeam', required: true, hasDefault: false, target: 'Person' },
+  },
+};
+
 export const classInfos: Record<string, ClassInfo> = {
   Organization: organizationInfo,
   UserRequest: userRequestInfo,
   Incident: incidentInfo,
   NormalChange: normalChangeInfo,
+  Team: teamInfo,
+  lnkPersonToTeam: teamMemberInfo,
 };
 
 const organization = (id: number, name: string, code: string, status: string, parent?: { id: number; name: string }): RecordDto => ({
@@ -237,6 +291,7 @@ export const records: Record<string, RecordDto[]> = {
     { class: 'Person', id: 2, label: 'Ravi Kumar', fields: { id: '2', friendlyname: 'Ravi Kumar' } },
     { class: 'Person', id: 9, label: 'Pia Portal', fields: { id: '9', friendlyname: 'Pia Portal' } },
   ],
+  Team: [{ class: 'Team', id: 7, label: 'Network', fields: { id: '7', friendlyname: 'Network', name: 'Network' } }],
   NormalChange: [12, 13].map((id) => ({
     class: 'NormalChange',
     id,

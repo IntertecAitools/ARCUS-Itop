@@ -1,4 +1,5 @@
-import { badRequest, notFound } from "../../core/errors.js";
+import { AppError, badRequest, notFound } from "../../core/errors.js";
+import { currentCaller, runUnscoped } from "../../core/request-context.js";
 import type { ObjectDto, ObjectsService } from "../../platform/objects/objects.service.js";
 import { likeContains } from "../../itop/oql.js";
 import { str } from "../../shared/ticket-mapping.js";
@@ -419,9 +420,12 @@ export class DirectoryService {
    * The role is the member link's `role_id`: the ContactType named "Team
    * leader", made the first time anyone is marked. Unmarking clears the role
    * only when it is that one, so a role set some other way is left alone.
-   * Notification rules email "the team's team leads" by this role.
+   * Notification rules email "the team's team leads" by this role, so only an
+   * administrator decides who they are.
    */
   async setTeamLeader(teamId: string, personId: string, teamLeader: boolean): Promise<TeamDto> {
+    const caller = currentCaller();
+    if (caller && !caller.isAdmin) throw new AppError("forbidden", "Only administrators can choose team leaders.");
     const existing = await this.objects.list("lnkPersonToTeam", {
       page: 1,
       limit: 1,
@@ -452,10 +456,16 @@ export class DirectoryService {
     });
     const id = found.items[0]?.id;
     if (id !== undefined) return Number(id);
-    const { object } = await this.objects.create(
-      TEAM_ROLE_CLASS,
-      { name: TEAM_LEADER_ROLE },
-      { fields: "id", comment: "Team leader role created via ARCUS" },
+    // Roles belong to no organisation, so with several customers on one
+    // platform the tenant guard refuses to write them. This one is the
+    // platform's own, with a fixed name: a customer's administrator marking
+    // the first team leader may cause it to exist, and nothing else.
+    const { object } = await runUnscoped(() =>
+      this.objects.create(
+        TEAM_ROLE_CLASS,
+        { name: TEAM_LEADER_ROLE },
+        { fields: "id", comment: "Team leader role created via ARCUS" },
+      ),
     );
     return Number(object.id);
   }

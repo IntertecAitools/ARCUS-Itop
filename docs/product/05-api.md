@@ -432,6 +432,7 @@ Source: `modules/directory/directory.routes.ts`. Feature `service_desk`.
 | POST | `/api/teams` | staff | `name`, `organizationId`, `email?`, `phone?`, `function?`, `status?` | 201 team |
 | PATCH | `/api/teams/:id` | staff | any of the above | Team |
 | POST | `/api/teams/:id/members` | staff | `personId` | Team |
+| PATCH | `/api/teams/:id/members/:personId` | administrator | `teamLeader` (true or false) | Team; the "Team leader" role is created the first time it is needed |
 | DELETE | `/api/teams/:id/members/:personId` | staff | — | Team |
 
 ### 2.14 Request forms

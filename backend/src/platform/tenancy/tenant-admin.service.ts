@@ -263,8 +263,15 @@ export class TenantAdminService {
           throw badRequest("Team members must be people of your organisations.");
         }
       }
-      // A link set written over REST replaces the whole set: "these are the members now".
-      fields["persons_list"] = ids.map((person_id) => ({ person_id }));
+      // A link set written over REST replaces the whole set: "these are the
+      // members now". iTop then writes the values sent over the links it keeps,
+      // so each member goes back with the role they have ("Team leader"):
+      // left out, adding one person would clear everyone's.
+      const roles = await this.memberRoles(teamId);
+      fields["persons_list"] = ids.map((person_id) => {
+        const role_id = roles.get(person_id);
+        return role_id ? { person_id, role_id } : { person_id };
+      });
     }
     if (Object.keys(fields).length === 0) throw badRequest("No changes were supplied.");
     await this.client.call("core/update", {
@@ -275,6 +282,21 @@ export class TenantAdminService {
       comment: `Team updated by ${currentCaller()?.login ?? "the platform"}`,
     });
     return (await this.teamsOf(tenant, teamId))[0]!;
+  }
+
+  /** The role each member has in the team (a ContactType id), for those who have one. */
+  private async memberRoles(teamId: number): Promise<Map<number, number>> {
+    const links = await this.client.call("core/get", {
+      class: "lnkPersonToTeam",
+      key: `SELECT lnkPersonToTeam WHERE team_id = ${teamId}`,
+      output_fields: "person_id,role_id",
+    });
+    const roles = new Map<number, number>();
+    for (const l of normalizeObjects(links.objects)) {
+      const role = Number(l.fields["role_id"]);
+      if (role > 0) roles.set(Number(l.fields["person_id"]), role);
+    }
+    return roles;
   }
 
   /** People of the tenant, for the team member picker. */

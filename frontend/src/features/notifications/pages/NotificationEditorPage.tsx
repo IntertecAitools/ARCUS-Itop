@@ -432,8 +432,8 @@ function RuleEditor({ id, rule }: { id: string; rule: Rule | undefined }) {
         {roles.some((r) => DIRECTORY_ROLES.includes(r)) ? (
           <p className={cn(HINT, 'mt-0')}>
             A manager is whoever is set as Manager on that person’s contact record. Team leads are the team’s members
-            marked as Team leader on the team’s Members list. Someone with no manager, or a team with no team leads, is
-            simply skipped.
+            marked as Team leader on the Members tab of the team’s record. A person with no manager, or a team with no
+            team leads, is simply skipped.
           </p>
         ) : null}
 

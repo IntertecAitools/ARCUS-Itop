@@ -140,6 +140,17 @@ export interface RecordDto {
   fields: Record<string, unknown>;
 }
 
+/** A member of a team, as the BFF's directory module describes them. */
+export interface TeamMember {
+  /** The person's id. */
+  id: string;
+  name: string;
+  /** Their role in the team, when they have one. */
+  role?: string;
+  /** True when that role is "Team leader". */
+  teamLeader: boolean;
+}
+
 export interface RecordList {
   items: RecordDto[];
   page: number;

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { Plus, X } from 'lucide-react';
 
@@ -20,15 +20,20 @@ import type { ClassInfo, RecordDto } from '../types';
  *    Adding points one at this record; removing clears its key.
  *
  * What may be edited follows the datamodel's edit_mode, as in the console.
+ *
+ * `rowExtra` adds to a row what one screen knows about that record (a team
+ * member's role), between its name and the remove button.
  */
 export function RelatedTab({
   info,
   id,
   attcode,
+  rowExtra,
 }: {
   info: ClassInfo;
   id: string;
   attcode: string;
+  rowExtra?: (farId: number, label: string) => ReactNode;
 }) {
   const spec = info.fields[attcode];
   const indirect = spec?.type === 'LinkedSetIndirect' && Boolean(spec.remoteKey);
@@ -124,17 +129,20 @@ export function RelatedTab({
                     <span className="text-ink">{farLabel || `#${row.id}`}</span>
                   )}
                   <span className="font-mono text-[11px] text-ink-muted">{targetClass ?? row.class}</span>
-                  {removable ? (
-                    <button
-                      type="button"
-                      aria-label={`Remove ${farLabel}`}
-                      disabled={remove.isPending}
-                      onClick={() => remove.mutate(row.id)}
-                      className="ms-auto rounded-control p-1 text-ink-muted transition-colors hover:bg-surface-hover hover:text-critical-ink"
-                    >
-                      <X className="size-4" />
-                    </button>
-                  ) : null}
+                  <div className="ms-auto flex items-center gap-3">
+                    {rowExtra?.(far, farLabel)}
+                    {removable ? (
+                      <button
+                        type="button"
+                        aria-label={`Remove ${farLabel}`}
+                        disabled={remove.isPending}
+                        onClick={() => remove.mutate(row.id)}
+                        className="rounded-control p-1 text-ink-muted transition-colors hover:bg-surface-hover hover:text-critical-ink"
+                      >
+                        <X className="size-4" />
+                      </button>
+                    ) : null}
+                  </div>
                 </li>
               );
             })}
