@@ -209,7 +209,7 @@ const ROLE_CONDITION: Record<Role, string> = {
 const PREFIX = "SELECT Person WHERE ";
 
 /** Splits on OR at bracket depth 0, so a sub-query's own ORs stay inside it. */
-function splitTopLevelOr(where: string): string[] {
+export function splitTopLevelOr(where: string): string[] {
   const parts: string[] = [];
   let depth = 0;
   let quote: string | null = null;
