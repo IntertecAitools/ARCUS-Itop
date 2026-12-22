@@ -4,6 +4,19 @@ Every test run, newest last. Entries are appended automatically by `.claude/hook
 
 ## Sessions
 
+### 2026-12-22 — Two library vulnerabilities that stopped the release (mysql2, parse5)
+
+Branch `fix/library-cves`, from `main` at b26842e6. The release build of b26842e6 (PRs #117, #118, #119) failed its source scan: CVE-2026-139877 (`mysql2`, backend) and CVE-2026-133245 (`parse5`, documentation site), both published after the PR's own checks had passed.
+
+| What ran | Result | Notes |
+| --- | --- | --- |
+| Backend unit tests, typecheck, build with `mysql2` 3.27.0 | ✅ 1,492 passed, 0 failed, 1 skipped; clean | |
+| `mysql2` 3.27.0 against a real local MySQL 8.0.46 (temporary table: quotes, backslashes, Arabic, emoji, binary, JSON, prepared statement, `IN` list, an injection attempt) | ✅ 8/8 | `NO_BACKSLASH_ESCAPES`, the mode the flaw needs, is off there; no file of ours sets it. Production's database was not queried |
+| Documentation site build with `parse5` 8.1.1 (English and Arabic) | ✅ builds, 18 pages | `parse5` 8 is ESM only and is loaded with `require`, so building needs Node 22.12 or later (`engines` raised; CI uses 24) |
+| `npm audit` after the change | `mysql2` and `parse5` gone | One high left in the backend: `zod` 3.25.76 (CVE-2023-54404, memory use on huge arrays), published 1 October; the release scan does not report it. Fixed only in zod 4 |
+
+Not covered: the release's own scanner (Trivy) was not run locally, as Docker was not running; the PR's checks run it. The frontend is unchanged and was not rerun here.
+
 ### 2026-12-21 (later) — Approval rules screen (PR #118) with `main` merged in (PRs #117 and #119)
 
 Branch `claude/approval-rules-e83a7b`, `main` at d1686bef merged in. The only conflict was this log; every entry from both sides is kept.
