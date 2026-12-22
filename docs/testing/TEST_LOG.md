@@ -17,6 +17,35 @@ Bugs found: none in the feature. The first run of the two folder tests failed on
 
 Not covered: a real Microsoft 365 mailbox (the folder and its rule do not exist yet) and the Azure installation itself, which is not created yet. The frontend is unchanged and was not rerun.
 
+### 2026-12-22 (night) — The only customer's administrators manage notification and approval rules
+
+Branch `feature/single-customer-admin-rules`, from `main` at 9c855c3b.
+
+| What ran | Result | Notes |
+| --- | --- | --- |
+| Full backend suite, typecheck, build | ✅ 1,506 passed, 0 failed, 1 skipped (1,507 total); clean | 11 new tests in `tenancy-only-customer.test.ts`; the existing isolation tests pass unchanged |
+
+The new tests cover: one customer (rules added with "Add ready-made rules", listed, switched off, deleted; an approval rule added, set on a request type, deleted); a second customer, active or disabled (403, also for an administrator already signed in); other staff (403); and what stays closed (webhook actions, unknown classes, changing the sent emails or the working hours).
+
+Found by the end-to-end test and fixed before the commit: a rule's link names iTop's general `Action` class, so saving a rule was refused. Links are now allowed to emails and bell messages only.
+
+Not covered: a real iTop. Docker was kept off so that no local copy reads the support mailbox; check on the live site as an Intertec administrator after the release.
+
+### 2026-12-22 (evening) — Release 9c855c3b live, with email switched on
+
+`main` at 9c855c3b (PRs #117 to #121), pipeline run 07c1ab37, approved by the user.
+
+| What ran | Result | Notes |
+| --- | --- | --- |
+| Build with the source scan | ✅ passed | The scan that stopped b26842e6 |
+| Staging deploy and smoke tests | ✅ 7/7 on the server, 3/3 from outside | MySQL 8.4.13; the first sign-in that stopped b8cfa951 works |
+| `mysql-pool.test.ts` 25 times in a row | ✅ 25/25 | |
+| Production deploy and smoke test | ✅ 3/3; all containers up, no restart of the BFF | Production runs MySQL 8.4.6: `prod-env/MYSQL_IMAGE` still names it |
+| From the live BFF, reading only: sign-in to Microsoft Graph and the support inbox | ✅ 200; 5 emails, 0 unread | Mail settings as planned; no mail errors in the log |
+| From the live iTop to the mail relay (port 2525) | ✅ answers | |
+
+Not covered yet: a real email in, a ticket update out and an SLA email on production; senders outside the company.
+
 ### 2026-12-22 (later) — The database sign-in that stopped release b8cfa951 on staging
 
 Branch `fix/db-first-sign-in`, from `main` at b8cfa951. The release passed its source scan and then failed on staging: "Server requested authentication using caching_sha2_password, which needs the server's RSA public key". `mysql2` 3.26 and later (3.27.0 came with PR #120) refuse a first sign-in without TLS unless `allowPublicKeyRetrieval` is set. Staging rolled back by itself; production was not touched.

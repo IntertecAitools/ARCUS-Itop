@@ -117,7 +117,9 @@ export class TenantResolver {
     if (site?.status === "disabled") {
       return { refused: new AppError("forbidden", "This site is not available.") };
     }
-    const siteScope = site ? scopeOf(site) : undefined;
+    // For a signed-in user: a disabled customer counts, its records are still here.
+    const bind = (tenant: Tenant): TenantScope => ({ ...scopeOf(tenant), ...(tenants.length === 1 ? { onlyCustomer: true } : {}) });
+    const siteScope = site ? (user ? bind(site) : scopeOf(site)) : undefined;
     if (!user) return { ...(siteScope ? { tenant: siteScope } : {}) };
 
     if (this.platformLogins.has(user.login.toLowerCase())) {
@@ -143,6 +145,6 @@ export class TenantResolver {
     if (!own) return refuse("Your account is not linked to any customer of this platform. Ask your administrator.");
     if (own.status === "disabled") return refuse("Your organisation's access to this platform is suspended.");
     if (site && site.id !== own.id) return refuse("This account belongs to another site. Sign in at your organisation's address.");
-    return { tenant: scopeOf(own) };
+    return { tenant: bind(own) };
   }
 }
