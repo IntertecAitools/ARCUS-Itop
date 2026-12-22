@@ -1,9 +1,8 @@
 import assert from "node:assert/strict";
 import { after, describe, it } from "node:test";
 
-import { createPool } from "mysql2/promise";
-
 import { MySqlEventQueue } from "../src/platform/events/index.js";
+import { createDbPool } from "../src/shared/mysql-pool.js";
 
 /**
  * The durable event queue against a real MySQL 8 (ARC-17). Opt-in: set
@@ -13,7 +12,7 @@ import { MySqlEventQueue } from "../src/platform/events/index.js";
 const URL_ = process.env["EVENTS_TEST_MYSQL_URL"];
 
 describe("MySqlEventQueue (needs EVENTS_TEST_MYSQL_URL)", { skip: !URL_ }, () => {
-  const pool = createPool({ uri: URL_ ?? "mysql://x@127.0.0.1/x", connectionLimit: 4 });
+  const pool = createDbPool({ uri: URL_ ?? "mysql://x@127.0.0.1/x", connectionLimit: 4 });
   after(async () => {
     await pool.query("DROP TABLE IF EXISTS bff_event_queue, bff_event_correlation").catch(() => undefined);
     await pool.end();

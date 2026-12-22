@@ -107,9 +107,9 @@ describe("RateLimiter", () => {
 const URL_ = process.env["RATE_TEST_MYSQL_URL"];
 describe("MySqlRateStore (needs RATE_TEST_MYSQL_URL)", { skip: !URL_ }, () => {
   it("two instances share one limit", async () => {
-    const { createPool } = await import("mysql2/promise");
-    const a = createPool({ uri: URL_!, connectionLimit: 2 });
-    const b = createPool({ uri: URL_!, connectionLimit: 2 });
+    const { createDbPool } = await import("../src/shared/mysql-pool.js");
+    const a = createDbPool({ uri: URL_!, connectionLimit: 2 });
+    const b = createDbPool({ uri: URL_!, connectionLimit: 2 });
     try {
       await a.query("DROP TABLE IF EXISTS bff_rate_hits");
       const sa = new MySqlRateStore(a as unknown as RateSqlPool);

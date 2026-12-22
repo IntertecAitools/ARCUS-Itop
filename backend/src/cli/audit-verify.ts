@@ -9,9 +9,8 @@
  * exits 0 when the chain is whole; otherwise names the first entry that no
  * longer matches and exits 1.
  */
-import { createPool } from "mysql2/promise";
-
 import { MySqlAuditTrail } from "../platform/audit-trail/audit-trail.js";
+import { createDbPool } from "../shared/mysql-pool.js";
 
 const env = (name: string, fallback?: string) => {
   const value = process.env[name] ?? fallback;
@@ -19,7 +18,7 @@ const env = (name: string, fallback?: string) => {
   return value;
 };
 
-const pool = createPool({
+const pool = createDbPool({
   host: env("SESSION_DB_HOST", "127.0.0.1"),
   port: Number(env("SESSION_DB_PORT", "3306")),
   user: env("SESSION_DB_USER"),

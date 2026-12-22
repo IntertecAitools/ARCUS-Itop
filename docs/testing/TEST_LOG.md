@@ -4,6 +4,22 @@ Every test run, newest last. Entries are appended automatically by `.claude/hook
 
 ## Sessions
 
+### 2026-12-22 (later) — The database sign-in that stopped release b8cfa951 on staging
+
+Branch `fix/db-first-sign-in`, from `main` at b8cfa951. The release passed its source scan and then failed on staging: "Server requested authentication using caching_sha2_password, which needs the server's RSA public key". `mysql2` 3.26 and later (3.27.0 came with PR #120) refuse a first sign-in without TLS unless `allowPublicKeyRetrieval` is set. Staging rolled back by itself; production was not touched.
+
+| What ran | Result | Notes |
+| --- | --- | --- |
+| The failure on a new, temporary MySQL 8.0.46, `mysql2` 3.27.0 | Reproduced | Refused at the first sign-in and again after `FLUSH PRIVILEGES`; accepted while the server remembers the user. With the option: accepted every time |
+| Backend suite with coverage, typecheck, build | ✅ 1,495 passed, 0 failed, 1 skipped; clean | 3 new tests in `mysql-pool.test.ts`: a stand-in server that never remembers the user, so CI needs no MySQL |
+| Event queue and rate limiter tests on another new, temporary MySQL 8.0.46 | ✅ 10/10 | Their first connection is a first sign-in |
+
+Why PR #120 missed it: its check ran against a local MySQL that already remembered the login, and no check signs in to a new database through the app.
+
+Fixed: every connection to the BFF's database goes through `backend/src/shared/mysql-pool.ts`, which sets the option; the two scripts set it themselves. A test fails if the source opens a MySQL connection anywhere else.
+
+Not covered: MySQL 8.4, which staging and production run, was not tested here (Docker was not running); the staging deploy tests it. The frontend is unchanged and was not rerun.
+
 ### 2026-12-22 — Two library vulnerabilities that stopped the release (mysql2, parse5)
 
 Branch `fix/library-cves`, from `main` at b26842e6. The release build of b26842e6 (PRs #117, #118, #119) failed its source scan: CVE-2026-139877 (`mysql2`, backend) and CVE-2026-133245 (`parse5`, documentation site), both published after the PR's own checks had passed.

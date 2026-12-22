@@ -222,7 +222,8 @@ await step('knowledge feedback', async () => {
 });
 
 // --- Time logged (dated history) and drafts --------------------------------------------
-const pool = mysql.createPool({ host: process.env.SESSION_DB_HOST || "db", port: Number(process.env.SESSION_DB_PORT || 3306), user: process.env.SESSION_DB_USER, password: process.env.SESSION_DB_PASSWORD, database: process.env.SESSION_DB_NAME, connectionLimit: 2 });
+// allowPublicKeyRetrieval: see src/shared/mysql-pool.ts.
+const pool = mysql.createPool({ allowPublicKeyRetrieval: true, host: process.env.SESSION_DB_HOST || "db", port: Number(process.env.SESSION_DB_PORT || 3306), user: process.env.SESSION_DB_USER, password: process.env.SESSION_DB_PASSWORD, database: process.env.SESSION_DB_NAME, connectionLimit: 2 });
 await step('time logged', async () => {
   const [[{ n: existing }]] = await pool.query('SELECT COUNT(*) AS n FROM bff_worklogs WHERE tenant = ?', [TENANT]);
   if (existing > 0) return `${existing} already`;

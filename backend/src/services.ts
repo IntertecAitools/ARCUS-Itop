@@ -90,7 +90,8 @@ import { RelationsService } from "./shared/relations.service.js";
 import { HistoryService } from "./platform/history/history.service.js";
 import { TransferService } from "./platform/transfer/transfer.service.js";
 import { AuthService } from "./platform/auth/auth.service.js";
-import { createPool, type Pool } from "mysql2/promise";
+import type { Pool } from "mysql2/promise";
+import { createDbPool } from "./shared/mysql-pool.js";
 import { MySqlRateStore, type RateSqlPool, useSharedRateStore } from "./core/rate-limiter.js";
 import {
   DEFAULT_TENANT_LIMITS,
@@ -429,7 +430,7 @@ function buildStores(config: Config, logger: Logger | undefined): Stores {
       signInAudit: new MemorySignInAudit(logger),
     };
   }
-  const pool = createPool({
+  const pool = createDbPool({
     host: store.host,
     port: store.port,
     user: store.user,

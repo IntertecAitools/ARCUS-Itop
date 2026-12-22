@@ -510,6 +510,7 @@ async function cleanup() {
   const env = readEnv();
   if (env.SESSION_STORE === "mysql" && documents.length) {
     const db = await createConnection({
+      allowPublicKeyRetrieval: true, // see src/shared/mysql-pool.ts
       host: env.SESSION_DB_HOST || "127.0.0.1",
       port: Number(env.SESSION_DB_PORT || 3306),
       user: env.SESSION_DB_USER,

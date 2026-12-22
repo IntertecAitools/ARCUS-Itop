@@ -25,7 +25,6 @@
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import { userInfo } from "node:os";
-import { createPool } from "mysql2/promise";
 import { loadLicenceIssuerConfig } from "../config/env.js";
 import {
   ADDON_FLAGS,
@@ -42,6 +41,7 @@ import { FileRegisterStore, MySqlRegisterStore, type RegisterStore } from "../pl
 import { devSigner, ensureDevKey, kmsSigner, readDevPublicKey } from "../platform/licensing/issuer/signers.js";
 import { verifyArcusLicence } from "../platform/licensing/licence.verify.js";
 import { checkBinding, LICENCE_TYPES, termStatus, verifyDocument, type LicenceType, type Signer } from "../platform/licensing/sdk/index.js";
+import { createDbPool } from "../shared/mysql-pool.js";
 
 const config = loadLicenceIssuerConfig();
 const [command, ...rest] = process.argv.slice(2);
@@ -121,7 +121,7 @@ let closeRegister: () => Promise<void> = async () => {};
 function register(): RegisterStore {
   if (config.register.kind === "file") return new FileRegisterStore(config.register.path);
   const s = config.register.store;
-  const pool = createPool({ host: s.host, port: s.port, user: s.user, password: s.password, database: s.database, connectionLimit: 2 });
+  const pool = createDbPool({ host: s.host, port: s.port, user: s.user, password: s.password, database: s.database, connectionLimit: 2 });
   closeRegister = () => pool.end();
   return new MySqlRegisterStore(pool);
 }
