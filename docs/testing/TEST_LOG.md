@@ -4,6 +4,24 @@ Every test run, newest last. Entries are appended automatically by `.claude/hook
 
 ## Sessions
 
+### 2026-12-22 (late night) — The Azure test installation, first install
+
+`https://intertec-servicedesk-test.uaenorth.cloudapp.azure.com`: one VM in UAE North (resource group `intertec-test`), release c34977b5, for other teams to learn on. Sending mail is on; reading mail is off until `MAIL_GRAPH_FOLDER` is released.
+
+| What ran | Result | Notes |
+| --- | --- | --- |
+| Install, then `post-deploy-smoke.sh` | ✅ 7/7 | |
+| From outside: HTTPS certificate, home and sign-in pages, HTTP to HTTPS, API without a sign-in | ✅ | 401 without a sign-in |
+| `admin` sign-in, right and wrong password | ✅ | Right: asks to set up two-step sign-in; wrong: 401 |
+| Temporary administrator: two-step setup, incidents, dashboards, knowledge, catalogue, FAQs, users; a ticket created and opened | ✅ all 200/201 | Account and ticket deleted afterwards |
+| Backup by hand | ✅ | Nightly at 02:00, kept on the VM only |
+| Password reset email through Microsoft Graph | Accepted, no error logged | Arrival not confirmed yet |
+| VM powered off and started | ✅ | The site came back by itself |
+
+Problems found, none in the product: the first temporary account was refused (403) because the test left out the "REST Services User" profile. `baseline.js apply` printed nothing more and never exited, which blocked Azure's Run command queue until it timed out: run it with a time limit. Two test runs 9 seconds after the restart failed because the database was still starting; the same test passed once it was up.
+
+Not covered: signed-in pages in a browser (checked through the API), a requester account, email to ticket, AI drafting (no key) and licensing (off).
+
 ### 2026-12-22 (evening) — Reading one folder of the shared mailbox (`MAIL_GRAPH_FOLDER`)
 
 Branch `claude/mail-graph-folder`, from `main` at 9c855c3b. For the Azure test installation, which shares production's mailbox: it reads only its own folder, production keeps reading the Inbox.
