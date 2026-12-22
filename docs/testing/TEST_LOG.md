@@ -4,6 +4,19 @@ Every test run, newest last. Entries are appended automatically by `.claude/hook
 
 ## Sessions
 
+### 2026-12-22 (evening) — Reading one folder of the shared mailbox (`MAIL_GRAPH_FOLDER`)
+
+Branch `claude/mail-graph-folder`, from `main` at 9c855c3b. For the Azure test installation, which shares production's mailbox: it reads only its own folder, production keeps reading the Inbox.
+
+| What ran | Result | Notes |
+| --- | --- | --- |
+| Full backend suite | ✅ 1,498 passed, 0 failed, 1 skipped | 3 new tests: folder at the top of the mailbox, folder inside the Inbox, missing folder |
+| Typecheck, build | ✅ clean | |
+
+Bugs found: none in the feature. The first run of the two folder tests failed on a mistake in their own mock (path decoded in the wrong order), fixed before the commit. The first build was cut off by an 80-second limit while the suite used the whole CPU; run alone it passed.
+
+Not covered: a real Microsoft 365 mailbox (the folder and its rule do not exist yet) and the Azure installation itself, which is not created yet. The frontend is unchanged and was not rerun.
+
 ### 2026-12-22 (later) — The database sign-in that stopped release b8cfa951 on staging
 
 Branch `fix/db-first-sign-in`, from `main` at b8cfa951. The release passed its source scan and then failed on staging: "Server requested authentication using caching_sha2_password, which needs the server's RSA public key". `mysql2` 3.26 and later (3.27.0 came with PR #120) refuse a first sign-in without TLS unless `allowPublicKeyRetrieval` is set. Staging rolled back by itself; production was not touched.

@@ -204,8 +204,9 @@ type GraphSourceConfig = NonNullable<MailIntakeConfig["graph"]>;
 
 /**
  * Microsoft 365 over Microsoft Graph, app-only (Mail.ReadWrite). Unread mail
- * in the mailbox's Inbox is new, oldest first; each message's MIME is read
- * and parsed like IMAP's, and processed messages are marked read.
+ * in the mailbox's Inbox (or the configured folder) is new, oldest first;
+ * each message's MIME is read and parsed like IMAP's, and processed messages
+ * are marked read.
  */
 export class GraphSource implements MailSource {
   readonly kind = "graph";
@@ -222,13 +223,34 @@ export class GraphSource implements MailSource {
     return userPath(this.config.mailbox);
   }
 
+  /**
+   * The folder to read: the Inbox, or the configured one, looked for at the
+   * top of the mailbox and then inside the Inbox. A missing folder is an
+   * error: falling back to the Inbox would take another installation's mail.
+   */
+  private async folder(): Promise<string> {
+    const name = this.config.folder;
+    if (!name) return "inbox";
+    const filter = encodeURIComponent(`displayName eq '${name.replace(/'/g, "''")}'`);
+    for (const parent of ["mailFolders", "mailFolders/inbox/childFolders"]) {
+      const found = await this.client.json<{ value?: Array<{ id: string }> }>(
+        "GET",
+        `${this.mailbox}/${parent}?$filter=${filter}&$select=id`,
+      );
+      const id = found?.value?.[0]?.id;
+      if (id) return encodeURIComponent(id);
+    }
+    throw new Error(`the mailbox has no folder "${name}" (MAIL_GRAPH_FOLDER)`);
+  }
+
   async fetch(limit: number): Promise<InboundMail[]> {
+    const folder = await this.folder();
     // Graph wants every $orderby property in $filter too, first and in order.
     const filter = encodeURIComponent("receivedDateTime ge 1900-01-01T00:00:00Z and isRead eq false");
     const orderby = encodeURIComponent("receivedDateTime asc");
     const listed = await this.client.json<{ value?: Array<{ id: string; internetMessageId?: string }> }>(
       "GET",
-      `${this.mailbox}/mailFolders/inbox/messages?$filter=${filter}&$orderby=${orderby}&$top=${limit}&$select=id,internetMessageId`,
+      `${this.mailbox}/mailFolders/${folder}/messages?$filter=${filter}&$orderby=${orderby}&$top=${limit}&$select=id,internetMessageId`,
     );
     const out: InboundMail[] = [];
     for (const item of (listed?.value ?? []).slice(0, limit)) {
