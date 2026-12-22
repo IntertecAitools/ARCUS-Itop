@@ -34,7 +34,9 @@ import type {
  *
  * Administrators only (the routes are under /api/admin/), with their own
  * iTop rights. With tenancy on, ApprovalRule is platform configuration
- * (unknown to the published schema), so only the platform operator reaches it.
+ * (unknown to the published schema): the platform operator's, and the
+ * customer's own administrators' while there is only one customer
+ * (ONLY_CUSTOMER_RULES in platform/tenancy/scope-rules.ts).
  */
 
 const COMMENT = "Approval rule edited in the platform";

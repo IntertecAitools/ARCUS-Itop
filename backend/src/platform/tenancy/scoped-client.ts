@@ -55,12 +55,19 @@ const LINK_SETS: Record<string, { linked: string; linkKey: string }> = {
  */
 export class TenantScopedClient {
   readonly rules: ScopeRules;
+  private readonly onlyCustomerRules: ScopeRules;
 
   constructor(
     private readonly inner: ItopClient,
     private readonly schema: CmdbSchema,
   ) {
     this.rules = new ScopeRules(schema);
+    this.onlyCustomerRules = new ScopeRules(schema, true);
+  }
+
+  /** The rules for this request: wider for an administrator of the platform's only customer. */
+  private rulesNow(): ScopeRules {
+    return currentTenant()?.onlyCustomer && currentCaller()?.isAdmin ? this.onlyCustomerRules : this.rules;
   }
 
   /** As ItopClient.call, scoped. */
@@ -234,7 +241,7 @@ export class TenantScopedClient {
 
   /** The call's key -- id, criteria or OQL -- as a query limited to the tenant. */
   private scopedKey(params: Params, orgs: number[], write: boolean): string {
-    return scopeOql(keyToOql(className(params), params["key"]), this.rules, orgs, write);
+    return scopeOql(keyToOql(className(params), params["key"]), this.rulesNow(), orgs, write);
   }
 
   /**
@@ -244,8 +251,10 @@ export class TenantScopedClient {
    * replaced by the id it found, so iTop cannot match it elsewhere.
    */
   private async checkWrite(cls: string, fields: Params, orgs: number[], create: boolean): Promise<Params> {
-    const rule = this.rules.ruleFor(cls);
-    if (rule.kind === "platform") throw new ScopeRefusal(cls, "is managed by the platform operator");
+    const rule = this.rulesNow().ruleFor(cls);
+    if (rule.kind === "platform" || (rule.kind === "open" && !rule.write)) {
+      throw new ScopeRefusal(cls, "is managed by the platform operator");
+    }
     if (rule.kind === "shared") throw new ScopeRefusal(cls, "is shared by every customer and managed by the platform operator");
     if (rule.kind === "polymorphic") throw new ScopeRefusal(cls, "is written by iTop itself");
 
@@ -336,16 +345,19 @@ export class TenantScopedClient {
     value: unknown,
     orgs: number[],
   ): Promise<unknown> {
-    const targetRule = this.rules.ruleFor(target);
-    if (targetRule.kind === "shared") return value;
+    const rules = this.rulesNow();
+    const targetRule = rules.ruleFor(target);
+    if (targetRule.kind === "shared" || targetRule.kind === "open") return value;
     if (isEmpty(value)) {
       if (optional) return value;
       throw new ScopeRefusal(cls, `needs ${attr} set to one of your records`);
     }
-    const oql = keyToOql(target, value);
-    const scoped = scopeOql(oql, this.rules, orgs);
-    const found = await this.inner.call("core/get", { class: target, key: scoped, output_fields: "id", limit: 2 }, { asService: true });
-    const rows = normalizeObjects(found.objects);
+    const rows: { id: number }[] = [];
+    for (const kind of rules.keyClasses(target)) {
+      const key = scopeOql(keyToOql(kind, value), rules, orgs);
+      const found = await this.inner.call("core/get", { class: kind, key, output_fields: "id", limit: 2 }, { asService: true });
+      rows.push(...normalizeObjects(found.objects));
+    }
     if (rows.length !== 1) {
       throw new AppError("bad_request", `${attr}: no such record among your organisations.`, { details: { field: attr } });
     }
