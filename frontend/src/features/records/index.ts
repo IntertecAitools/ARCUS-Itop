@@ -7,6 +7,9 @@ export { RecordImportPage, MappingCard } from './pages/RecordImportPage';
 // Shared with the data import wizard, which maps columns the same way.
 export { mappedColumns, suggestMapping } from './lib/import-mapping';
 export type { ImportMapping, MappingOptions } from './lib/import-mapping';
+export { ImportFilePicker } from './components/ImportFilePicker';
+export { fileToBase64 } from './lib/import-file';
+export type { ReadFileRequest, UploadedTable } from './types';
 export type { ClassInfo, ClassSummary, FieldSpec, RecordDto } from './types';
 // Shared with notification rules ("only when…" conditions).
 export { ConditionRows, isComplete } from './components/AdvancedSearch';

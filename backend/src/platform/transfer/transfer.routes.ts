@@ -3,14 +3,34 @@ import type { ReadableStream as NodeReadableStream } from "node:stream/web";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 
+import { badRequest } from "../../core/errors.js";
 import { identifierParam, parse } from "../../core/validate.js";
 import type { Services } from "../../services.js";
 import { extractFilters, resolveViewOql } from "../objects/objects.routes.js";
 import { parseCriteriaParam } from "../objects/criteria.js";
+import { MAX_UPLOAD_BYTES, readTable, type UploadedTable } from "./table/index.js";
 import { EXPORT_FORMATS, MAX_IMPORT_BYTES } from "./transfer.service.js";
 
 /** Query keys the export interprets itself; anything else is a filter, as on the list. */
 const EXPORT_RESERVED = new Set(["format", "q", "view", "oql", "fields", "page", "limit", "sort", "order", "criteria"]);
+
+/** An uploaded file, base64-encoded (4/3 of its size) in JSON. */
+export const UPLOAD_BODY_LIMIT = Math.ceil((MAX_UPLOAD_BYTES * 4) / 3) + 1024 * 1024;
+
+const uploadSchema = z.object({
+  fileName: z.string().min(1).max(255),
+  content: z.string().max(Math.ceil((MAX_UPLOAD_BYTES * 4) / 3) + 16, `The file is larger than ${MAX_UPLOAD_BYTES / 1024 / 1024} MB.`),
+  /** The sheet to read, when the file has several; unset, the first that looks like a list. */
+  sheet: z.string().max(255).optional(),
+});
+
+/** Reads an uploaded file into headings and rows; nothing is kept. Shared by every import screen. */
+export async function readUpload(body: unknown): Promise<UploadedTable> {
+  const { fileName, content, sheet } = parse(uploadSchema, body, "request body");
+  const bytes = Buffer.from(content, "base64");
+  if (bytes.length === 0 && content.length > 0) throw badRequest("The file is not base64.");
+  return readTable(fileName, bytes, sheet);
+}
 
 export function registerTransferRoutes(app: FastifyInstance, services: Services): void {
   /**
@@ -47,6 +67,12 @@ export function registerTransferRoutes(app: FastifyInstance, services: Services)
       .header("Content-Disposition", `attachment; filename="${file.filename}"`)
       .header("X-Content-Type-Options", "nosniff")
       .send(Readable.fromWeb(file.body as unknown as NodeReadableStream));
+  });
+
+  /** Reads a file of any common kind for the import below, which takes CSV text. */
+  app.post("/api/objects/:class/import/read", { bodyLimit: UPLOAD_BODY_LIMIT }, async (request) => {
+    parse(z.object({ class: identifierParam }), request.params, "path parameters");
+    return readUpload(request.body);
   });
 
   /**

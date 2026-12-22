@@ -6,6 +6,7 @@ import type { ItopClient } from "../../itop/client.js";
 import { normalizeObjects, type FlatObject } from "../../itop/normalize.js";
 import { quoteString } from "../../itop/oql.js";
 import { writeCsv } from "../../platform/transfer/csv.js";
+import { convertColumns } from "../../platform/transfer/import-values.js";
 import type { CmdbSchema } from "../../schema/load.js";
 import type { ClassInfo } from "../../schema/types.js";
 import { validateWrite } from "../../shared/write-validation.js";
@@ -329,10 +330,17 @@ export class DataImportService {
     this.checkRows(request);
     const { historical, columns, keys, legacyIndex } = this.columnsOf(info, request);
 
-    const references = await this.resolveReferences(columns, request.rows);
+    const rows = convertColumns(
+      info,
+      request.rows,
+      columns.filter((c) => c.target.lookup === undefined).map((c) => ({ index: c.index, code: c.target.code })),
+      this.timeZone,
+    );
+    const firstLine = (request.headingLine ?? 1) + 1;
+    const references = await this.resolveReferences(columns, rows);
 
     // Each row's values, typed as iTop takes them, and what is wrong with it.
-    const prepared = request.rows.map((cells, i) => {
+    const prepared = rows.map((cells, i) => {
       const errors: string[] = [];
       const fields: Record<string, unknown> = {};
       const shown: Record<string, string> = {};
@@ -372,7 +380,7 @@ export class DataImportService {
         const problem = legacy ? legacyRefProblem(legacy) : undefined;
         if (problem) errors.push(problem);
         if (legacy && !problem) errors.push(...completeHistorical(info, fields, legacy));
-        return { line: i + 2, errors, fields, shown, id, keyValues: [legacy], key: `${LEGACY_REF}=${legacy}`, legacy };
+        return { line: i + firstLine, errors, fields, shown, id, keyValues: [legacy], key: `${LEGACY_REF}=${legacy}`, legacy };
       }
       const keyValues = keys.map((k) => (k.code === "id" ? id : fields[k.code]));
       // A key cell that holds something but failed has its error already.
@@ -380,7 +388,7 @@ export class DataImportService {
         if (shown[k.code] === undefined) errors.push(`The key column "${k.target}" is empty.`);
       }
       const key = keys.map((k) => `${k.target}=${shown[k.code] ?? ""}`).join(", ");
-      return { line: i + 2, errors, fields, shown, id, keyValues, key, legacy: "" };
+      return { line: i + firstLine, errors, fields, shown, id, keyValues, key, legacy: "" };
     });
 
     // Existing records, by the rows' keys.
@@ -391,19 +399,19 @@ export class DataImportService {
       ? await this.findImported(info, prepared.filter((p) => p.errors.length === 0).map((p) => p.legacy))
       : new Map<string, number[]>();
 
-    const firstLine = new Map<string, number>();
+    const seenOn = new Map<string, number>();
     const work: WorkRow[] = prepared.map((p) => {
       const row: WorkRow = { line: p.line, action: "error", key: p.key, changes: [], errors: p.errors, fields: p.fields };
       if (p.errors.length > 0) return row;
 
       if (historical) {
         const signature = keyPart(p.legacy);
-        const earlier = firstLine.get(signature);
+        const earlier = seenOn.get(signature);
         if (earlier !== undefined) {
           row.errors = [`Same ${LEGACY_REF} as line ${earlier}; each ticket can be in the file once.`];
           return row;
         }
-        firstLine.set(signature, p.line);
+        seenOn.set(signature, p.line);
         const already = imported.get(signature) ?? [];
         if (already.length > 0) {
           // Imported by an earlier run: skipped, never duplicated.
@@ -415,12 +423,12 @@ export class DataImportService {
 
       if (keys.length > 0) {
         const signature = p.keyValues.map(keyPart).join("\u0001");
-        const earlier = firstLine.get(signature);
+        const earlier = seenOn.get(signature);
         if (earlier !== undefined) {
           row.errors = [`Same key as line ${earlier}; each record can be in the file once.`];
           return row;
         }
-        firstLine.set(signature, p.line);
+        seenOn.set(signature, p.line);
         const matches = existing.get(signature) ?? [];
         if (matches.length > 1) {
           row.errors = [`${matches.length} records match this key (ids ${matches.map((m) => m.id).join(", ")}); pick a key that is unique.`];

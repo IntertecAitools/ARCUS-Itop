@@ -229,9 +229,9 @@ Backend: `backend/src/modules/data-import/`, `platform/transfer/`, `platform/obj
 
 | Feature | What it does | Who uses it | Status | Where |
 |---|---|---|---|---|
-| Data import wizard | Load people, organisations, teams, locations, servers, PCs, network devices, applications, databases, middleware, web servers and software from CSV or Excel (.xlsx); map columns; choose matching keys; preview per row; run; download the report | Administrators | ✅ Built | `/data-import`; `/api/admin/data-import` |
+| Data import wizard | Load people, organisations, teams, locations, servers, PCs, network devices, applications, databases, middleware, web servers and software from Excel, CSV, LibreOffice, JSON, XML, or a table in a Word or PDF document; dates, numbers and choices are converted; map columns; choose matching keys; preview per row; run; download the report | Administrators | ✅ Built | `/data-import`; `/api/admin/data-import` |
 | CSV separator detection | Guesses the separator and warns when the chosen one looks wrong | Administrators | ✅ Built | Import screens (PR #52) |
-| Import into any class | iTop's bulk loader for any class, with a dry run first | Administrators | ✅ Built | `/records/:className/import`; `POST /api/objects/:class/import` |
+| Import into any class | iTop's bulk loader for any class, from the same kinds of file, with a dry run first | Administrators | ✅ Built | `/records/:className/import`; `POST /api/objects/:class/import` |
 | Sync sources | iTop Data Synchro sources for feeds that must stay in step with another system: define, run with a file (or simulate), read the logs | Administrators | ✅ Built (ENT) | `/data-import/sync-sources`, `/data-import/sync-sources/:id` |
 | Scheduled imports | Load a feed on a timetable without a person | — | ❌ Not built — sync sources run when someone uploads a file | — |
 | Export | Any list or saved query, every page of it, to CSV, Excel or PDF, with a column picker | Everyone with access | ✅ Built | Export menu; `GET /api/objects/:class/export`, `GET /api/queries/:id/export` |

@@ -6,7 +6,7 @@ import { PageHeader } from '@/components/layout';
 import { EmptyState } from '@/components/feedback';
 import { Badge, Button, buttonClasses, Card, CardBody, CardHeader, Input, Select, Skeleton } from '@/components/ui';
 import { Pagination, usePagedRows } from '@/components/data-display';
-import { humaniseAttcode, useClassInfo } from '@/features/records';
+import { humaniseAttcode, ImportFilePicker, useClassInfo } from '@/features/records';
 import {
   useDeleteSyncSource,
   useImportClasses,
@@ -17,7 +17,7 @@ import {
   useSyncSource,
   useSyncSources,
 } from '../api/useDataImport';
-import { duration, fileToBase64, suggestSyncColumns, syncTargets } from '../lib/wizard';
+import { duration, suggestSyncColumns, syncTargets } from '../lib/wizard';
 import type {
   DeletePolicy,
   SyncLogSummary,
@@ -558,23 +558,16 @@ function RunCard({ source, onRan }: { source: SyncSourceDetail; onRan: (result: 
         subtitle="Load the feed's file and synchronize. Map one column to primary_key: the feed's own id for each row, which is kept to recognise it next time."
       />
       <CardBody className="space-y-3">
-        <input
-          type="file"
-          accept=".csv,.xlsx"
-          aria-label="Feed file"
-          onChange={async (e) => {
-            const file = e.target.files?.[0];
-            if (!file) return;
+        <ImportFilePicker
+          label="Feed file"
+          read={read.mutateAsync}
+          onStart={() => {
+            setTable(null);
             setResult(null);
-            read.mutate(
-              { fileName: file.name, content: await fileToBase64(file) },
-              {
-                onSuccess: (t) => {
-                  setTable(t);
-                  setColumns(suggestSyncColumns(t.headings, targets));
-                },
-              },
-            );
+          }}
+          onTable={(t) => {
+            setTable(t);
+            setColumns(suggestSyncColumns(t.headings, targets));
           }}
         />
         {table ? (

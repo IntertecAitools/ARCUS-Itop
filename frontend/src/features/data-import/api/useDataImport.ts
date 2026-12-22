@@ -25,8 +25,7 @@ export function useImportClasses() {
   return useQuery({ queryKey: queryKeys.dataImport.classes(), queryFn: getImportClasses, staleTime: 30 * 60_000 });
 }
 
-export const useReadFile = () =>
-  useMutation({ mutationFn: ({ fileName, content }: { fileName: string; content: string }) => readFile(fileName, content) });
+export const useReadFile = () => useMutation({ mutationFn: readFile });
 
 export const usePreviewImport = () =>
   useMutation({

@@ -1,7 +1,8 @@
 import type { FastifyInstance } from "fastify";
 
-import { badRequest } from "../../core/errors.js";
 import { parse } from "../../core/validate.js";
+import { MAX_UPLOAD_BYTES } from "../../platform/transfer/table/index.js";
+import { readUpload, UPLOAD_BODY_LIMIT } from "../../platform/transfer/transfer.routes.js";
 import type { Services } from "../../services.js";
 import {
   classParamSchema,
@@ -12,13 +13,9 @@ import {
   reportParamSchema,
   syncRunSchema,
   syncSourceSchema,
-  uploadSchema,
 } from "./data-import.schemas.js";
 import type { SyncSourceInput } from "./data-import.types.js";
-import { MAX_UPLOAD_BYTES, readTable } from "./table.js";
 
-/** Files travel as base64 in JSON (4/3 of their size), rows as JSON arrays. */
-const BODY_LIMIT = Math.ceil((MAX_UPLOAD_BYTES * 4) / 3) + 1024 * 1024;
 /**
  * A read file's rows sent back as JSON: every cell quoted, plus brackets
  * and commas, can be a few times the file (up to MAX_IMPORT_ROWS rows).
@@ -37,13 +34,8 @@ export function registerDataImportRoutes(app: FastifyInstance, services: Service
 
   app.get(`${base}/classes`, async () => ({ classes: dataImport.classes() }));
 
-  /** Reads an uploaded CSV or .xlsx into headings and rows; nothing is kept. */
-  app.post(`${base}/read`, { bodyLimit: BODY_LIMIT }, async (request) => {
-    const { fileName, content } = parse(uploadSchema, request.body, "request body");
-    const bytes = Buffer.from(content, "base64");
-    if (bytes.length === 0 && content.length > 0) throw badRequest("The file is not base64.");
-    return readTable(fileName, bytes);
-  });
+  /** Reads an uploaded file of any common kind into headings and rows; nothing is kept. */
+  app.post(`${base}/read`, { bodyLimit: UPLOAD_BODY_LIMIT }, async (request) => readUpload(request.body));
 
   /** The dry run: what the import would do to each row. Writes nothing. */
   app.post(`${base}/:class/preview`, { bodyLimit: ROWS_BODY_LIMIT }, async (request) => {
@@ -121,7 +113,7 @@ export function registerDataImportRoutes(app: FastifyInstance, services: Service
   });
 
   /** Loads a file into the source and synchronizes; `simulate` rolls it back. */
-  app.post(`${base}/sync-sources/:id/run`, { bodyLimit: BODY_LIMIT }, async (request) => {
+  app.post(`${base}/sync-sources/:id/run`, { bodyLimit: UPLOAD_BODY_LIMIT }, async (request) => {
     const { id } = parse(idParamSchema, request.params, "path parameters");
     return syncSources.run(id, parse(syncRunSchema, request.body, "request body"));
   });

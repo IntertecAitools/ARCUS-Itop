@@ -1,7 +1,9 @@
 import { AppError, badRequest } from "../../core/errors.js";
 import type { ItopClient } from "../../itop/client.js";
 import type { CmdbSchema } from "../../schema/load.js";
+import type { ClassInfo } from "../../schema/types.js";
 import { defuseFormulas, parseCsv, remapCsv, writeCsv } from "./csv.js";
+import { convertColumns } from "./import-values.js";
 
 /** The export formats offered, as iTop's export-v2.php names them. */
 export const EXPORT_FORMATS = ["csv", "xlsx", "pdf"] as const;
@@ -76,6 +78,8 @@ export class TransferService {
   constructor(
     private readonly client: ItopClient,
     private readonly schema: CmdbSchema,
+    /** iTop's own time zone: an exact instant in a file is written in it. */
+    private readonly timeZone = "UTC",
   ) {}
 
   async export(className: string, oql: string, format: ExportFormat, fields?: string): Promise<ExportFile> {
@@ -146,9 +150,12 @@ export class TransferService {
         { rows, max: maxRows },
       );
     }
-    const csvdata = options.mapping
-      ? this.applyMapping(info.name, options.csv, separator, qualifier, options.mapping)
-      : options.csv;
+    const csvdata = this.convertValues(
+      info,
+      options.mapping ? this.applyMapping(info.name, options.csv, separator, qualifier, options.mapping) : options.csv,
+      separator,
+      qualifier,
+    );
 
     const params: Record<string, string> = {
       class: info.name,
@@ -167,6 +174,13 @@ export class TransferService {
 
     const response = await this.client.postScript("webservices/import.php", params, { timeoutMs: TRANSFER_TIMEOUT_MS });
     return parseImportReport(await response.text(), options.simulate);
+  }
+
+  /** Dates, numbers and choices as iTop takes them (import-values.ts); a file that needs none of it is sent as it is. */
+  private convertValues(info: ClassInfo, csv: string, separator: string, qualifier: string): string {
+    const [header = [], ...body] = parseCsv(csv, separator, qualifier);
+    const converted = convertColumns(info, body, header.map((code, index) => ({ index, code: code.trim() })), this.timeZone);
+    return converted.some((row, i) => row !== body[i]) ? writeCsv([header, ...converted], separator, qualifier) : csv;
   }
 
   /** Rewrites the file with the mapped headings, leaving out skipped columns. */

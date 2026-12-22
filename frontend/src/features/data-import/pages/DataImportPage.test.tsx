@@ -16,7 +16,7 @@ describe('DataImportPage', () => {
     const file = new File(['Name,Code,Parent\nAcme,AC,\nexisting Globex,GX,Acme\n,ZZ,\n'], 'orgs.csv', { type: 'text/csv' });
     await user.upload(screen.getByLabelText('File to import'), file);
 
-    expect(await screen.findByText(/orgs\.csv · 3 rows · 3 columns/)).toBeInTheDocument();
+    expect(await screen.findByText(/orgs\.csv · Rows: 3 · Columns: 3/)).toBeInTheDocument();
     // Mapped from the headings; a reference by name; the class's key ticked.
     expect(await screen.findByLabelText('Field for column Parent')).toHaveValue('parent_id->name');
     expect(screen.getByRole('checkbox', { name: 'name' })).toBeChecked();
