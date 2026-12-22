@@ -460,7 +460,7 @@ Source: `platform/approvals/approvals.routes.ts`. Feature `approvals_forms` (sta
 | GET | `/api/approvals/requests/:id` | staff who can read the request | — | `{ approval \| null }` |
 | GET | `/api/portal/requests/:id/approval` | signed-in, own or own-organisation request | — | `{ approval \| null }` |
 | POST | `/api/admin/approvals/notifications` | admin; needs `APP_BASE_URL` | — | `{ triggerId, approverEmailId, approverBellId, requesterRules }` (sets up iTop's approval mails; idempotent) |
-| GET | `/api/admin/approvals/rules` | admin (platform operator under tenancy) | — | `{ rules }`: each `{ id, name, description, workingHours, requestTypes, levels }` |
+| GET | `/api/admin/approvals/rules` | admin (platform operator once there are several customers) | — | `{ rules }`: each `{ id, name, description, workingHours, requestTypes, levels }` |
 | GET | `/api/admin/approvals/rules/:id` | admin | — | One rule; 404 if none |
 | GET | `/api/admin/approvals/rule-options` | admin | — | `{ requestTypes, workingHours, teams, teamLeadRole, mailConfigured }` for the editor |
 | POST | `/api/admin/approvals/rules` | admin | `name, description?, workingHoursId, requestTypeIds (≤ 1000), levels (1–2: approvers, decision, timeLimitHours, onTimeout, standIn?)` | 201 with the rule; 400 for a duplicate name or unknown people, teams, request types or working hours; 409 when iTop has no approval extension |
@@ -521,7 +521,7 @@ All paths under `/api/admin/` need an administrator.
 | DELETE | `/api/admin/users/:id/mfa` | admin | — | 204; the user enrols again at next sign-in; audited |
 | GET | `/api/admin/sign-in-audit` | admin | `limit` (1–500), `before?`, `login?` | `{ entries }`, newest first |
 
-**Notification rules** — `platform/admin/notifications.routes.ts` (iTop triggers and email actions).
+**Notification rules** — `platform/admin/notifications.routes.ts` (iTop triggers and email actions). With tenancy, a customer's administrators have these while the platform has only one customer; with several, only a platform operator does.
 
 | Method | Path | Access | Main inputs | Response |
 |---|---|---|---|---|

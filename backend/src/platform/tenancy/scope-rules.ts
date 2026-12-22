@@ -18,13 +18,16 @@ import type { CmdbSchema } from "../../schema/load.js";
  *   profiles). Every tenant reads it; only the platform operator changes it.
  * - `platform`: configuration of the whole platform (notification triggers
  *   and actions, the email log). Closed to tenants.
+ * - `open`: platform configuration while there is only one customer, for its
+ *   administrators (ONLY_CUSTOMER_RULES). `write: false` is read only.
  */
 export type ScopeRule =
   | { kind: "org"; attr: string; write?: OrgWrite }
   | { kind: "keys"; keys: KeyRef[] }
   | { kind: "polymorphic"; classAttr: string; idAttr: string }
   | { kind: "shared" }
-  | { kind: "platform" };
+  | { kind: "platform" }
+  | { kind: "open"; write: boolean };
 
 export interface KeyRef {
   attr: string;
@@ -65,21 +68,50 @@ const PREFIX_RULES: Array<[RegExp, ScopeRule | string]> = [
   [/^User(Local|LDAP|External|Internal)$/, "User"],
 ];
 
+/**
+ * What the administrators of the platform's only customer may use besides
+ * their own records: the Notifications and Approval rules screens. iTop keeps
+ * one list of these rules for everyone, so with a second customer they are
+ * the platform operator's again. Named one by one: other platform classes
+ * (webhook actions, classes the platform does not know) stay closed.
+ */
+const ONLY_CUSTOMER_RULES: Array<[RegExp, ScopeRule]> = [
+  [/^(Trigger(On\w+)?|ActionEmail(ApprovalRequest)?|ActionNewsroom|lnkTriggerAction|ApprovalRule)$/, { kind: "open", write: true }],
+  // The log of sent emails, and the working hours an approval rule counts in.
+  [/^(EventNotificationEmail|CoverageWindow)$/, { kind: "open", write: false }],
+];
+
+/**
+ * A trigger's link names the parent class of every kind of action. The only
+ * customer's administrators may link these, not a webhook set up by the operator.
+ */
+const ONLY_CUSTOMER_KEYS: Record<string, string[]> = { Action: ["ActionEmail", "ActionNewsroom"] };
+
 const MAX_DEPTH = 4;
 
 /** Scope rules for every class, derived once from the schema. */
 export class ScopeRules {
   private readonly cache = new Map<string, ScopeRule>();
 
-  constructor(private readonly schema: CmdbSchema) {}
+  constructor(
+    private readonly schema: CmdbSchema,
+    /** Rules for the administrators of the platform's only customer. */
+    private readonly onlyCustomer = false,
+  ) {}
 
   ruleFor(className: string): ScopeRule {
     let rule = this.cache.get(className);
     if (!rule) {
-      rule = this.derive(className, 0);
+      const open = this.onlyCustomer ? ONLY_CUSTOMER_RULES.find(([pattern]) => pattern.test(className))?.[1] : undefined;
+      rule = open ?? this.derive(className, 0);
       this.cache.set(className, rule);
     }
     return rule;
+  }
+
+  /** The classes a key to `target` may point at: the target, or the kinds of it this caller may use. */
+  keyClasses(target: string): string[] {
+    return (this.onlyCustomer && ONLY_CUSTOMER_KEYS[target]) || [target];
   }
 
   private derive(className: string, depth: number): ScopeRule {
@@ -126,6 +158,7 @@ export class ScopeRules {
     const rule = this.ruleFor(className);
     switch (rule.kind) {
       case "shared":
+      case "open":
         return null;
       case "platform":
         throw new ScopeRefusal(className, "is managed by the platform operator");
@@ -160,10 +193,14 @@ export class ScopeRules {
   /**
    * What a write (update, delete, transition) needs on top of the read
    * filter: a record whose optional keys are all empty is shared, readable
-   * by every tenant and so changeable by none.
+   * by every tenant and so changeable by none. `null`: no condition needed.
    */
-  writeFilter(className: string, orgIds: number[]): string {
+  writeFilter(className: string, orgIds: number[]): string | null {
     const rule = this.ruleFor(className);
+    if (rule.kind === "open") {
+      if (!rule.write) throw new ScopeRefusal(className, "is managed by the platform operator");
+      return null;
+    }
     if (rule.kind === "shared") throw new ScopeRefusal(className, "is shared by every customer and managed by the platform operator");
     if (rule.kind === "polymorphic") throw new ScopeRefusal(className, "is written by iTop itself");
     const read = this.readFilter(className, orgIds) ?? "1";

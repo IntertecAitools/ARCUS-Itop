@@ -326,6 +326,13 @@ limited to those organisations; iTop itself knows nothing of tenants.
   changed only by the platform operator. Platform configuration
   (notification triggers and actions, the email log) and any class the
   rules do not know are refused.
+- **Only one customer.** iTop keeps one list of notification and approval
+  rules for everyone. While the platform has exactly one tenant (a disabled
+  one counts), that tenant's administrators may manage those rules and read
+  the sent emails (`ONLY_CUSTOMER_RULES` in `scope-rules.ts`); other staff may
+  not. A second tenant closes this by itself, on every instance within 30
+  seconds. **Before adding one, review the rules**: those already there stay,
+  and apply to the new customer's records too.
 - **Accounts.** An account can only be given organisations of its own
   tenant (the one owning its person's organisation); an empty list becomes
   the tenant's organisations, so iTop's silos hold the account too.
@@ -759,7 +766,8 @@ extension supports only those).
 
 **Administration → Approval rules** (`/approval-rules`, administrators only;
 feature `approvals_forms`; under tenancy only the platform operator, since
-`ApprovalRule` has no organisation). An administrator picks, per rule:
+`ApprovalRule` has no organisation, and the customer's own administrators
+while there is only one customer). An administrator picks, per rule:
 
 - the **request types** (service subcategories) that need it; a request type
   has one rule, so ticking one here moves it off any other rule;

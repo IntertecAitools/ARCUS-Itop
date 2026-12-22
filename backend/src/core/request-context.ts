@@ -67,6 +67,12 @@ export interface TenantScope {
   id: string;
   name: string;
   orgIds: number[];
+  /**
+   * The platform's only customer (TenantResolver, for a signed-in user). Its
+   * administrators may manage the platform's notification and approval rules,
+   * which would otherwise reach other customers' records.
+   */
+  onlyCustomer?: true;
 }
 
 interface RequestContext {
