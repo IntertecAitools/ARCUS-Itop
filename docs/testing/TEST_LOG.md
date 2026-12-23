@@ -4,6 +4,57 @@ Every test run, newest last. Entries are appended automatically by `.claude/hook
 
 ## Sessions
 
+### 2026-12-23 (evening) — "My requests" on the Welcome dashboard
+
+Branch `fix/my-requests-box`, from `main` at 81db1370. On the live site the box failed each of the five times it was opened: iTop answered "Ambiguous filter code - found 'status'".
+
+| What ran | Result | Notes |
+| --- | --- | --- |
+| Full backend suite, typecheck, build | ✅ 1,536 passed, 0 failed, 1 skipped (1,537 total); clean | New: `dashboards-viewer.test.ts`, 5 tests |
+| The new tests against the old code | 4 of 5 fail, as they should | The fifth checks that no query asks for a parameter we do not fill in |
+| All 290 queries in `cmdb-schema/`, looked through for the same fault | Only this box | |
+| On the local iTop 3.4 (Docker), reading only: the old query, then the fixed box, as a customer user | ✅ old: the same error as on the live site; fixed: 2 requests, as counted by hand; another customer sees none, no contact sees none | A platform user sees the person's requests in every organisation. All 10 boxes of the Welcome page load |
+
+Two causes, both fixed:
+
+- The box's query names `status` without its table. Limited to a customer, it runs inside another query on the same class, and iTop cannot tell which `status` is meant. `extract-dashboards.py` now writes the table's name in.
+- The box never said who was looking: `:current_contact_id` went to iTop as it was. It is now the signed-in person's contact; someone with no contact sees an empty box.
+
+Not covered: the frontend is unchanged and was not rerun; the box was not opened in a browser.
+
+### 2026-12-23 (afternoon) — Releases cfef1c54 and 81db1370 live
+
+`main` at cfef1c54 (PR #123, run 4d5d0ba2), then 81db1370 (PRs #124 and #125, run e94a88fd), both approved by the user. Run 01892b45 (5b6cd4fe) had failed its source scan and was replaced by e94a88fd.
+
+| What ran | Result | Notes |
+| --- | --- | --- |
+| Source scan of 81db1370 | ✅ passed, all four parts | The scan that stopped 5b6cd4fe |
+| Smoke tests from outside, both releases, staging and production | ✅ 3/3 each, first attempt | |
+| Production server, reading only | ✅ all six containers up, no restart of the BFF, no errors or warnings in its log | Checked about a minute after the deploy |
+| Library versions in the live BFF | ✅ `domutils` 4.1.2, `xlsx` 0.20.3, `unpdf` 3.1.0 | |
+| The live site from outside: the page, sign-in options, status | ✅ 200, operational | |
+| The new import reader's address, not signed in | ✅ 401 "Sign in to continue." | A made-up address beside it answers 404, so the new one is there |
+| By the user, signed in on the live site: an Intertec administrator's notification and approval rules, and a small import | ✅ "Both work" | Reported by the user; the kind of file and of record were not noted. The first import from the new screens into a real iTop |
+
+Not covered: a real email in or out after the deploy (the log shows no mail errors), and the less common import formats on the live site.
+
+### 2026-12-23 — Library vulnerabilities that stopped the release (domutils)
+
+Branch `fix/domutils-cves`, from `main` at 5b6cd4fe. The release build of 5b6cd4fe (PR #124) failed its source scan: CVE-2026-145164 (memory) and CVE-2026-145165 (slow algorithm) in `domutils`, in the backend and the documentation site. The scan of the same lock files had passed on the PR the evening before. PR #124 did not add the library.
+
+| What ran | Result | Notes |
+| --- | --- | --- |
+| Full backend suite, typecheck, build with `domutils` 4.1.2 | ✅ 1,531 passed, 0 failed, 1 skipped (1,532 total); clean | |
+| Seven sample emails read with the old and the new version (Arabic, tables, lists, a quoted reply, unclosed tags, Outlook markup, 3,000 nested blocks) | ✅ identical text and HTML | |
+| Documentation site build (English and Arabic) | ✅ builds, 20 pages | `renderkid` loads `domutils` with `require`; version 4 is ESM only, which Node 22.12 and later allow (`engines` already asks for it) |
+| `npm audit` after the change | `domutils` gone from the backend | The backend still lists `fast-uri`, `fastify`, `semver` and `zod`, as before; the release scan does not stop on them |
+
+Where it was reachable: in the backend only through `mailparser`, whose HTML parser loads the library but does not call it to read an email; in the documentation site only while building our own pages.
+
+Fixed with an override in both `package.json` files, as for `parse5`: the latest releases of the two packages that bring it in (`html-to-text` 10.0.1, `renderkid` 3.0.0) still ask for older HTML parsers.
+
+Not covered: the release's own scanner (Trivy) was not run locally; the PR's checks run it. The frontend does not use the library and was not rerun.
+
 ### 2026-12-23 — A library vulnerability that stopped PR #122's scans (domutils)
 
 CVE-2026-145164 and CVE-2026-145165 (`domutils` before 4.1.0) were published after the PR's earlier checks had passed. Not caused by the PR; `main` has them too. The packages that use it have no fixed release, so `domutils` ^4.1.0 is set as an override in `backend` and `docs-portal`. PR #125 made the same fix on `main` first; its package files are the ones kept.
@@ -11,6 +62,7 @@ CVE-2026-145164 and CVE-2026-145165 (`domutils` before 4.1.0) were published aft
 | What ran | Result | Notes |
 | --- | --- | --- |
 | Full backend suite, typecheck, build | ✅ 1534 passed, 0 failed, 1 skipped; clean | On the branch with `main` at 5b6cd4fe (PR #124) merged in |
+| Full backend suite in three parts, typecheck, with `main` at 2ccbfe5e (PR #126) merged in | ✅ 1,539 passed, 0 failed, 1 skipped; clean | A first run was cut off by a 110-second limit on a busy machine and marked `business-hours` as failed, with no error; it passed in the full run |
 | An HTML email turned into text (heading, table, list, link, Arabic) | ✅ | `mailparser` is what brings `domutils` in; only its feed function is used, which email does not call |
 | Documentation site build, English and Arabic | ✅ | |
 | Functions the older libraries call that version 4 removed | One: `isTag` | See below |
@@ -49,23 +101,6 @@ Branch `claude/mail-graph-folder`, from `main` at 9c855c3b. For the Azure test i
 Bugs found: none in the feature. The first run of the two folder tests failed on a mistake in their own mock (path decoded in the wrong order), fixed before the commit. The first build was cut off by an 80-second limit while the suite used the whole CPU; run alone it passed.
 
 Not covered: a real Microsoft 365 mailbox (the folder and its rule do not exist yet) and the Azure installation itself, which is not created yet. The frontend is unchanged and was not rerun.
-
-### 2026-12-23 — Library vulnerabilities that stopped the release (domutils)
-
-Branch `fix/domutils-cves`, from `main` at 5b6cd4fe. The release build of 5b6cd4fe (PR #124) failed its source scan: CVE-2026-145164 (memory) and CVE-2026-145165 (slow algorithm) in `domutils`, in the backend and the documentation site. The scan of the same lock files had passed on the PR the evening before. PR #124 did not add the library.
-
-| What ran | Result | Notes |
-| --- | --- | --- |
-| Full backend suite, typecheck, build with `domutils` 4.1.2 | ✅ 1,531 passed, 0 failed, 1 skipped (1,532 total); clean | |
-| Seven sample emails read with the old and the new version (Arabic, tables, lists, a quoted reply, unclosed tags, Outlook markup, 3,000 nested blocks) | ✅ identical text and HTML | |
-| Documentation site build (English and Arabic) | ✅ builds, 20 pages | `renderkid` loads `domutils` with `require`; version 4 is ESM only, which Node 22.12 and later allow (`engines` already asks for it) |
-| `npm audit` after the change | `domutils` gone from the backend | The backend still lists `fast-uri`, `fastify`, `semver` and `zod`, as before; the release scan does not stop on them |
-
-Where it was reachable: in the backend only through `mailparser`, whose HTML parser loads the library but does not call it to read an email; in the documentation site only while building our own pages.
-
-Fixed with an override in both `package.json` files, as for `parse5`: the latest releases of the two packages that bring it in (`html-to-text` 10.0.1, `renderkid` 3.0.0) still ask for older HTML parsers.
-
-Not covered: the release's own scanner (Trivy) was not run locally; the PR's checks run it. The frontend does not use the library and was not rerun.
 
 ### 2026-12-22 (late night) — Imports take any common kind of file
 

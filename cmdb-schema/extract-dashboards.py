@@ -72,6 +72,30 @@ def oql_class(oql):
     return m.group(1) if m else ''
 
 
+# Words of the query language itself, which are never attribute codes.
+OQL_WORDS = {'SELECT', 'AS', 'WHERE', 'AND', 'OR', 'NOT', 'IN', 'LIKE', 'INTERVAL',
+             'YEAR', 'MONTH', 'DAY', 'HOUR', 'MINUTE', 'SECOND', 'NULL', 'TRUE', 'FALSE'}
+
+
+def qualify(oql):
+    """`SELECT C AS i WHERE i.a = 1 AND b = 2` -> `... AND i.b = 2`.
+
+    The BFF runs a customer's queries inside `SELECT C WHERE id IN (...)`, and
+    iTop then finds a bare `b` on both C and i and refuses it as ambiguous.
+    Queries without an alias, or over several classes, are left as they are."""
+    head = re.match(r'\s*SELECT\s+(\w+)\s+AS\s+(\w+)\s+WHERE\s+', oql or '')
+    if not head or re.search(r'\b(SELECT|JOIN|UNION)\b', oql[head.end():]):
+        return oql
+    alias = head.group(2)
+    token = re.compile(r'''"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|(?<![\w.:])[A-Za-z_]\w*(?!\w|\s*[.(])''')
+
+    def fix(m):
+        word = m.group(0)
+        return word if word[0] in '"\'' or word.upper() in OQL_WORDS else '%s.%s' % (alias, word)
+
+    return oql[:head.end()] + token.sub(fix, oql[head.end():])
+
+
 def main():
     labels = read_dictionary(DICT)
 
@@ -101,7 +125,7 @@ def main():
                 skipped.append({'dashboard': mid, 'reason': 'unknown-dashlet: ' + dtype})
                 continue
 
-            oql = ' '.join((dl.findtext('query') or '').split())
+            oql = qualify(' '.join((dl.findtext('query') or '').split()))
             # A menu dashboard has no `:this`; such a dashlet belongs to an
             # object-attached dashboard and cannot run here.
             if ':this' in oql:

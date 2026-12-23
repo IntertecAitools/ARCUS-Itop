@@ -554,7 +554,7 @@ export function buildServices(config: Config, options: BuildServicesOptions = {}
       ? new MailRelay(config.mailRelay, (mail) => (outbox ? outbox.queue(mail) : mailer.send(mail)), options.logger)
       : undefined;
   const dashboards =
-    options.dashboards ?? Dashboards.fromFile(config.dashboardsPath, objects, schema);
+    options.dashboards ?? Dashboards.fromFile(config.dashboardsPath, objects, schema, currentContact);
   const transfer = new TransferService(client, schema, config.itop.timezone);
   const businessHours = new BusinessHoursService(client);
   const changes = new ChangesService(

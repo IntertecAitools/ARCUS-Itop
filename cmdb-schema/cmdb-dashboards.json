@@ -898,7 +898,7 @@
      "class": "UserRequest",
      "id": "12",
      "kind": "list",
-     "oql": "SELECT UserRequest AS i WHERE i.agent_id = :current_contact_id AND status NOT IN (\"closed\", \"resolved\")",
+     "oql": "SELECT UserRequest AS i WHERE i.agent_id = :current_contact_id AND i.status NOT IN (\"closed\", \"resolved\")",
      "title": "My requests"
     }
    ],
