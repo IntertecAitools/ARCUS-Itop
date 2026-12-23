@@ -15,7 +15,7 @@ Every test run, newest last. Entries are appended automatically by `.claude/hook
 | `admin` sign-in, right and wrong password | ✅ | Right: asks to set up two-step sign-in; wrong: 401 |
 | Temporary administrator: two-step setup, incidents, dashboards, knowledge, catalogue, FAQs, users; a ticket created and opened | ✅ all 200/201 | Account and ticket deleted afterwards |
 | Backup by hand | ✅ | Nightly at 02:00, kept on the VM only |
-| Password reset email through Microsoft Graph | Accepted, no error logged | Arrival not confirmed yet |
+| Password reset email through Microsoft Graph | ✅ | The user confirmed it arrived |
 | VM powered off and started | ✅ | The site came back by itself |
 
 Problems found, none in the product: the first temporary account was refused (403) because the test left out the "REST Services User" profile. `baseline.js apply` printed nothing more and never exited, which blocked Azure's Run command queue until it timed out: run it with a time limit. Two test runs 9 seconds after the restart failed because the database was still starting; the same test passed once it was up.
