@@ -13,13 +13,14 @@ Branch `fix/my-requests-box`, from `main` at 81db1370. On the live site the box 
 | Full backend suite, typecheck, build | ✅ 1,536 passed, 0 failed, 1 skipped (1,537 total); clean | New: `dashboards-viewer.test.ts`, 5 tests |
 | The new tests against the old code | 4 of 5 fail, as they should | The fifth checks that no query asks for a parameter we do not fill in |
 | All 290 queries in `cmdb-schema/`, looked through for the same fault | Only this box | |
+| On the local iTop 3.4 (Docker), reading only: the old query, then the fixed box, as a customer user | ✅ old: the same error as on the live site; fixed: 2 requests, as counted by hand; another customer sees none, no contact sees none | A platform user sees the person's requests in every organisation. All 10 boxes of the Welcome page load |
 
 Two causes, both fixed:
 
 - The box's query names `status` without its table. Limited to a customer, it runs inside another query on the same class, and iTop cannot tell which `status` is meant. `extract-dashboards.py` now writes the table's name in.
 - The box never said who was looking: `:current_contact_id` went to iTop as it was. It is now the signed-in person's contact; someone with no contact sees an empty box.
 
-Not covered: the frontend is unchanged and was not rerun. The fixed query had not yet run on a real iTop when this was written.
+Not covered: the frontend is unchanged and was not rerun; the box was not opened in a browser.
 
 ### 2026-12-23 (afternoon) — Releases cfef1c54 and 81db1370 live
 
