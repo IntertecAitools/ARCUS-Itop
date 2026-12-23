@@ -6,7 +6,7 @@ Every test run, newest last. Entries are appended automatically by `.claude/hook
 
 ### 2026-12-23 — A library vulnerability that stopped PR #122's scans (domutils)
 
-CVE-2026-145164 and CVE-2026-145165 (`domutils` before 4.1.0) were published after the PR's earlier checks had passed. Not caused by the PR; `main` has them too. The packages that use it have no fixed release, so `domutils` ^4.1.0 is set as an override in `backend` and `docs-portal`.
+CVE-2026-145164 and CVE-2026-145165 (`domutils` before 4.1.0) were published after the PR's earlier checks had passed. Not caused by the PR; `main` has them too. The packages that use it have no fixed release, so `domutils` ^4.1.0 is set as an override in `backend` and `docs-portal`. PR #125 made the same fix on `main` first; its package files are the ones kept.
 
 | What ran | Result | Notes |
 | --- | --- | --- |
@@ -49,6 +49,23 @@ Branch `claude/mail-graph-folder`, from `main` at 9c855c3b. For the Azure test i
 Bugs found: none in the feature. The first run of the two folder tests failed on a mistake in their own mock (path decoded in the wrong order), fixed before the commit. The first build was cut off by an 80-second limit while the suite used the whole CPU; run alone it passed.
 
 Not covered: a real Microsoft 365 mailbox (the folder and its rule do not exist yet) and the Azure installation itself, which is not created yet. The frontend is unchanged and was not rerun.
+
+### 2026-12-23 — Library vulnerabilities that stopped the release (domutils)
+
+Branch `fix/domutils-cves`, from `main` at 5b6cd4fe. The release build of 5b6cd4fe (PR #124) failed its source scan: CVE-2026-145164 (memory) and CVE-2026-145165 (slow algorithm) in `domutils`, in the backend and the documentation site. The scan of the same lock files had passed on the PR the evening before. PR #124 did not add the library.
+
+| What ran | Result | Notes |
+| --- | --- | --- |
+| Full backend suite, typecheck, build with `domutils` 4.1.2 | ✅ 1,531 passed, 0 failed, 1 skipped (1,532 total); clean | |
+| Seven sample emails read with the old and the new version (Arabic, tables, lists, a quoted reply, unclosed tags, Outlook markup, 3,000 nested blocks) | ✅ identical text and HTML | |
+| Documentation site build (English and Arabic) | ✅ builds, 20 pages | `renderkid` loads `domutils` with `require`; version 4 is ESM only, which Node 22.12 and later allow (`engines` already asks for it) |
+| `npm audit` after the change | `domutils` gone from the backend | The backend still lists `fast-uri`, `fastify`, `semver` and `zod`, as before; the release scan does not stop on them |
+
+Where it was reachable: in the backend only through `mailparser`, whose HTML parser loads the library but does not call it to read an email; in the documentation site only while building our own pages.
+
+Fixed with an override in both `package.json` files, as for `parse5`: the latest releases of the two packages that bring it in (`html-to-text` 10.0.1, `renderkid` 3.0.0) still ask for older HTML parsers.
+
+Not covered: the release's own scanner (Trivy) was not run locally; the PR's checks run it. The frontend does not use the library and was not rerun.
 
 ### 2026-12-22 (late night) — Imports take any common kind of file
 
