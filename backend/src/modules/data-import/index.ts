@@ -12,5 +12,4 @@ export {
   MySqlImportReportStore,
   type ImportReportStore,
 } from "./report-store.js";
-export { readTable } from "./table.js";
 export type * from "./data-import.types.js";

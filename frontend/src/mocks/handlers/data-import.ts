@@ -22,6 +22,14 @@ const jobs = new Map<string, ImportJob>();
 const sources: SyncSourceDetail[] = [];
 let nextSource = 1;
 
+/** The mock reads CSV only; the BFF converts the other kinds. */
+function readCsv(body: unknown): UploadedTable {
+  const { fileName, content } = body as { fileName: string; content: string };
+  const lines = atob(content).split(/\r?\n/).filter(Boolean);
+  const split = (line: string) => line.split(line.includes(';') ? ';' : ',');
+  return { fileName, kind: 'text', headingLine: 1, headings: split(lines[0] ?? ''), rows: lines.slice(1).map(split) };
+}
+
 function plan(className: string, request: ImportRequest): ImportPlan {
   const columns = request.columns.filter((c): c is string => c !== null);
   const rows = request.rows.map((cells, i) => {
@@ -92,13 +100,8 @@ export const dataImportHandlers = [
     }),
   ),
 
-  http.post(DI('/read'), async ({ request }) => {
-    const { fileName, content } = (await request.json()) as { fileName: string; content: string };
-    const lines = atob(content).split(/\r?\n/).filter(Boolean);
-    const split = (line: string) => line.split(line.includes(';') ? ';' : ',');
-    const table: UploadedTable = { fileName, headings: split(lines[0] ?? ''), rows: lines.slice(1).map(split) };
-    return HttpResponse.json(table);
-  }),
+  http.post(DI('/read'), async ({ request }) => HttpResponse.json(readCsv(await request.json()))),
+  http.post(`${env.bffUrl}/objects/:class/import/read`, async ({ request }) => HttpResponse.json(readCsv(await request.json()))),
 
   http.post(DI('/:class/preview'), async ({ params, request }) =>
     HttpResponse.json(plan(String(params['class']), (await request.json()) as ImportRequest)),

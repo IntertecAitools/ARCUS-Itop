@@ -1,3 +1,4 @@
+import type { ReadFileRequest } from '@/features/records';
 import { apiClient } from '@/lib/api-client';
 import type {
   ImportClass,
@@ -21,9 +22,8 @@ const BASE = '/admin/data-import';
 
 export const getImportClasses = () => apiClient.get<{ classes: ImportClass[] }>(`${BASE}/classes`);
 
-/** The file travels base64-encoded; the BFF reads CSV and .xlsx alike. */
-export const readFile = (fileName: string, content: string) =>
-  apiClient.post<UploadedTable>(`${BASE}/read`, { fileName, content });
+/** The file travels base64-encoded; the BFF reads any common kind. */
+export const readFile = (request: ReadFileRequest) => apiClient.post<UploadedTable>(`${BASE}/read`, request);
 
 export const previewImport = (className: string, request: ImportRequest) =>
   apiClient.post<ImportPlan>(`${BASE}/${className}/preview`, request);

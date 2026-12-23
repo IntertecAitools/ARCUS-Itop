@@ -6,8 +6,10 @@ import { PageHeader } from '@/components/layout';
 import { Button, buttonClasses, Card, CardBody, CardHeader, Skeleton } from '@/components/ui';
 import { Pagination, usePagedRows } from '@/components/data-display';
 import { cn } from '@/lib/utils';
-import { useClassInfo, useImport } from '../api/useRecords';
+import { useClassInfo, useImport, useReadImportFile } from '../api/useRecords';
 import { CONTROL } from '../components/FieldControls';
+import { ImportFilePicker } from '../components/ImportFilePicker';
+import { tableToCsv } from '../lib/import-file';
 import {
   importTargets,
   isIdentityMapping,
@@ -27,10 +29,11 @@ const SEPARATORS = [
 ];
 
 /**
- * CSV import into any class, the way iTop's import wizard does it: load a
- * file, say which columns identify existing records, check it (a dry run
- * that writes nothing), then import. iTop's own bulk loader does the work,
- * so matching, validation and change tracking are iTop's.
+ * Import into any class, the way iTop's import wizard does it: load a file
+ * (of any common kind; the server turns it into CSV), say which columns
+ * identify existing records, check it (a dry run that writes nothing), then
+ * import. iTop's own bulk loader does the work, so matching, validation and
+ * change tracking are iTop's.
  *
  * The header row names attribute codes. A related record can be given by id
  * (`org_id`) or matched by a field of its own (`org_id->name`).
@@ -39,9 +42,9 @@ export function RecordImportPage() {
   const { className = '' } = useParams();
   const { data: info, isLoading } = useClassInfo(className);
   const run = useImport(className);
+  const readFile = useReadImportFile(className);
 
   const [csv, setCsv] = useState('');
-  const [fileName, setFileName] = useState('');
   const [separator, setSeparator] = useState(',');
   const [keys, setKeys] = useState<string[] | null>(null);
   const [report, setReport] = useState<ImportReport | null>(null);
@@ -76,10 +79,9 @@ export function RecordImportPage() {
       { onSuccess: setReport },
     );
 
-  const reset = (text: string, name: string) => {
+  const reset = (text: string, known?: string) => {
     setCsv(text);
-    setFileName(name);
-    const guess = guessSeparator(text);
+    const guess = known ?? guessSeparator(text);
     if (guess !== null) setSeparator(guess);
     setKeys(null);
     setEditedMapping(null);
@@ -124,7 +126,7 @@ export function RecordImportPage() {
       <PageHeader
         breadcrumbs={crumbs}
         title={`Import ${info.labels.class}`}
-        description="Load records from a CSV file. Check it first; nothing is written until you import."
+        description="Load records from a file. Check it first; nothing is written until you import."
         actions={
           <div className="flex gap-2">
             <Button
@@ -147,14 +149,11 @@ export function RecordImportPage() {
         <CardHeader title="File" />
         <CardBody className="space-y-4">
           <div className="flex flex-wrap items-center gap-3">
-            <input
-              type="file"
-              accept=".csv,text/csv,text/plain"
-              aria-label="CSV file"
-              onChange={async (e) => {
-                const file = e.target.files?.[0];
-                if (file) reset(await file.text(), file.name);
-              }}
+            <ImportFilePicker
+              label="File to import"
+              read={readFile.mutateAsync}
+              onStart={() => reset('')}
+              onTable={(table) => reset(tableToCsv(table), ',')}
             />
             <label className="flex items-center gap-2 text-[13px] text-ink">
               Separator
@@ -180,9 +179,8 @@ export function RecordImportPage() {
             className={cn(CONTROL, 'font-mono text-[12px]')}
             placeholder={'Or paste CSV here — first line is the header, e.g.\nname,org_id,status'}
             value={csv}
-            onChange={(e) => reset(e.target.value, '')}
+            onChange={(e) => reset(e.target.value)}
           />
-          {fileName ? <p className="text-[12px] text-ink-muted">{fileName}</p> : null}
           {wrongSeparator && guessed !== null ? (
             <div
               role="alert"

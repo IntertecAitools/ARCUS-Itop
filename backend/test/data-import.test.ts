@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { after, describe, it } from "node:test";
-import { deflateRawSync } from "node:zlib";
 
 import { buildApp } from "../src/app.js";
 import { AppError } from "../src/core/errors.js";
@@ -8,106 +7,11 @@ import {
   DataImportService,
   MemoryImportReportStore,
   parseSynchroOutput,
-  readTable,
   SyncSourcesService,
 } from "../src/modules/data-import/index.js";
 import { comparable, mapLimit } from "../src/modules/data-import/import-plan.js";
-import { excelDate, guessSeparator } from "../src/modules/data-import/table.js";
 import type { ItopResult } from "../src/itop/types.js";
 import { FakeItopClient, getResponse, sampleDashboards, sampleNavigation, sampleSchema, testConfig } from "./helpers.js";
-
-/* ------------------------------------------------------------------------- *
- * Reading files
- * ------------------------------------------------------------------------- */
-
-/** A stored-or-deflated zip, as Excel writes an .xlsx. */
-function zip(entries: Record<string, string>): Buffer {
-  const locals: Buffer[] = [];
-  const centrals: Buffer[] = [];
-  let offset = 0;
-  for (const [name, text] of Object.entries(entries)) {
-    const raw = Buffer.from(text, "utf8");
-    const data = deflateRawSync(raw);
-    const nameBytes = Buffer.from(name, "utf8");
-    const local = Buffer.alloc(30);
-    local.writeUInt32LE(0x04034b50, 0);
-    local.writeUInt16LE(8, 8);
-    local.writeUInt32LE(data.length, 18);
-    local.writeUInt32LE(raw.length, 22);
-    local.writeUInt16LE(nameBytes.length, 26);
-    const central = Buffer.alloc(46);
-    central.writeUInt32LE(0x02014b50, 0);
-    central.writeUInt16LE(8, 10);
-    central.writeUInt32LE(data.length, 20);
-    central.writeUInt32LE(raw.length, 24);
-    central.writeUInt16LE(nameBytes.length, 28);
-    central.writeUInt32LE(offset, 42);
-    locals.push(local, nameBytes, data);
-    centrals.push(central, nameBytes);
-    offset += 30 + nameBytes.length + data.length;
-  }
-  const dir = Buffer.concat(centrals);
-  const end = Buffer.alloc(22);
-  end.writeUInt32LE(0x06054b50, 0);
-  end.writeUInt16LE(Object.keys(entries).length, 8);
-  end.writeUInt16LE(Object.keys(entries).length, 10);
-  end.writeUInt32LE(dir.length, 12);
-  end.writeUInt32LE(offset, 16);
-  return Buffer.concat([...locals, dir, end]);
-}
-
-const WORKBOOK = {
-  "xl/workbook.xml": '<workbook><sheets><sheet name="Servers &amp; PCs" sheetId="1" r:id="rId1"/></sheets></workbook>',
-  "xl/_rels/workbook.xml.rels":
-    '<Relationships><Relationship Id="rId1" Type="worksheet" Target="worksheets/sheet1.xml"/></Relationships>',
-  "xl/sharedStrings.xml": "<sst><si><t>name</t></si><si><t>Purchase date</t></si><si><r><t>web</t></r><r><t>-01</t></r></si></sst>",
-  "xl/styles.xml":
-    '<styleSheet><numFmts><numFmt numFmtId="164" formatCode="dd/mm/yyyy hh:mm"/></numFmts>' +
-    '<cellXfs><xf numFmtId="0"/><xf numFmtId="14"/><xf numFmtId="164"/></cellXfs></styleSheet>',
-  "xl/worksheets/sheet1.xml":
-    "<worksheet><sheetData>" +
-    '<row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="s"><v>1</v></c><c r="C1" t="inlineStr"><is><t>nb_u</t></is></c></row>' +
-    '<row r="2"><c r="A2" t="s"><v>2</v></c><c r="B2" s="1"><v>45658</v></c><c r="C2"><v>2</v></c></row>' +
-    '<row r="4"><c r="A4" t="str"><v>db &lt;01&gt;</v></c><c r="B4" s="2"><v>45658.5</v></c></row>' +
-    "</sheetData></worksheet>",
-};
-
-describe("readTable", () => {
-  it("reads a CSV, guessing the separator and dropping a BOM and blank lines", () => {
-    const table = readTable("people.csv", Buffer.from('﻿name;email\n\n"Doe; Ann";ann@x.test\nBob;bob@x.test\n'));
-    assert.deepEqual(table.headings, ["name", "email"]);
-    assert.deepEqual(table.rows, [
-      ["Doe; Ann", "ann@x.test"],
-      ["Bob", "bob@x.test"],
-    ]);
-  });
-
-  it("guesses tab and falls back to comma", () => {
-    assert.equal(guessSeparator("a\tb\tc"), "\t");
-    assert.equal(guessSeparator("single"), ",");
-    assert.equal(guessSeparator('"a;b",c'), ",");
-  });
-
-  it("reads an .xlsx's first sheet: shared, inline and formula strings, dates, gaps", () => {
-    const table = readTable("servers.xlsx", zip(WORKBOOK));
-    assert.equal(table.sheet, "Servers & PCs");
-    assert.deepEqual(table.headings, ["name", "Purchase date", "nb_u"]);
-    assert.deepEqual(table.rows, [
-      ["web-01", "2025-01-01", "2"],
-      ["db <01>", "2025-01-01 12:00:00", ""],
-    ]);
-  });
-
-  it("refuses an old .xls and an empty file", () => {
-    assert.throws(() => readTable("old.xls", Buffer.from([0xd0, 0xcf, 0x11, 0xe0])), /\.xlsx or CSV/);
-    assert.throws(() => readTable("x.csv", Buffer.alloc(0)), /empty/);
-  });
-
-  it("turns Excel serial dates into iTop's text", () => {
-    assert.equal(excelDate(45658), "2025-01-01");
-    assert.equal(excelDate(45658.25), "2025-01-01 06:00:00");
-  });
-});
 
 describe("helpers", () => {
   it("compares values the way iTop keeps them", () => {
@@ -209,6 +113,20 @@ describe("DataImportService.plan", () => {
     assert.equal(lookups[0], "SELECT Organization WHERE name IN ('Acme', 'ACME', 'Nowhere')");
     assert.match(lookups[1] ?? "", /^SELECT Server WHERE \(name = 'web-01' AND org_id = 3\) OR /);
     assert.match(String(fake.calls[1]?.params["output_fields"]), /org_id_friendlyname/);
+  });
+
+  it("shows values as they will be written, and rows by the file's own lines", async () => {
+    const { service: imports } = service();
+    const plan = await imports.plan("Server", {
+      columns: ["name", "org_id->name", "status", "purchase_date"],
+      keys: [],
+      headingLine: 4,
+      rows: [["a", "Acme", "Production", "25/12/2026"], ["b", "Acme", "production", "31/02/2026"]],
+    });
+    const [converted, impossible] = plan.rows;
+    assert.deepEqual([converted?.action, converted?.line], ["create", 5]);
+    assert.deepEqual(converted?.changes.map((c) => c.to), ["a", "Acme", "production", "2026-12-25"]);
+    assert.match(impossible?.errors[0] ?? "", /31\/02\/2026/);
   });
 
   it("creates every row when no key is chosen, and checks required fields", async () => {
@@ -381,6 +299,19 @@ describe("SyncSourcesService", () => {
     assert.equal(fake.calls.length, 0);
   });
 
+  it("sends a feed's values as iTop takes them", async () => {
+    const fake = syncFake();
+    const sent: Record<string, string>[] = [];
+    const client = Object.assign(fake.asClient(), {
+      postScript: async (_script: string, params: Record<string, string>) => {
+        sent.push(params);
+        return new Response(SYNCHRO_OUTPUT);
+      },
+    });
+    await new SyncSourcesService(client, sampleSchema()).run(4, { columns: ["primary_key", "nb_u"], rows: [["1", "1,200"]], simulate: true });
+    assert.equal(sent[0]?.["csvdata"], "primary_key,nb_u\n1,1200\n");
+  });
+
   it("needs a primary_key column to run, and only the source's columns", async () => {
     const fake = syncFake();
     const sources = new SyncSourcesService(fake.asClient(), sampleSchema());
@@ -426,6 +357,15 @@ describe("data-import routes", () => {
     });
     assert.equal(read.statusCode, 200);
     assert.deepEqual(read.json().rows, [["web-01", "2"]]);
+
+    // The import on a class's own list reads files the same way, and says why it can't.
+    const listRead = (content: string | Buffer) =>
+      server.inject({ method: "POST", url: "/api/objects/Server/import/read", payload: { fileName: "a.json", content: Buffer.from(content).toString("base64") } });
+    const json = await listRead('[{"name":"web-01"}]');
+    assert.deepEqual([json.statusCode, json.json().kind, json.json().rows], [200, "json", [["web-01"]]]);
+    const picture = await listRead(Buffer.from("89504e470d0a1a0a", "hex"));
+    assert.equal(picture.statusCode, 400);
+    assert.match(picture.json().error.message, /picture/);
 
     const preview = await server.inject({
       method: "POST",

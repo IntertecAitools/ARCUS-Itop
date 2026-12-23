@@ -318,9 +318,9 @@ sequenceDiagram
   participant B as The BFF
   participant I as iTop
   Ad->>W: Choose what to load (people, organisations, teams, locations, CIs, software)
-  Ad->>W: Upload a CSV or .xlsx file
+  Ad->>W: Upload a file (Excel, CSV, LibreOffice, JSON, XML, Word or PDF table)
   W->>B: POST /api/admin/data-import/read
-  B-->>W: Headings and rows (separator guessed, nothing kept)
+  B-->>W: Headings and rows (converted, nothing kept)
   Ad->>W: Map columns to fields, choose the matching keys
   W->>B: POST /api/admin/data-import/:class/preview
   B-->>W: Per row: create, update, unchanged or error

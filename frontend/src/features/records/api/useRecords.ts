@@ -16,13 +16,14 @@ import {
   getTeamMembers,
   importRecords,
   listRecords,
+  readImportFile,
   removeLink,
   runBulk,
   searchOptions,
   setTeamLeader,
   updateRecord,
 } from './records.api';
-import type { BulkRequest, Criterion, ExportFormat, ImportRequest, RecordFilters } from '../types';
+import type { BulkRequest, Criterion, ExportFormat, ImportRequest, ReadFileRequest, RecordFilters } from '../types';
 
 /** The class catalogue barely changes; it is the schema, not the data. */
 export function useClasses() {
@@ -266,6 +267,10 @@ export function saveBlob(blob: Blob, filename: string): void {
     // Revoking at once can cancel the download in some browsers.
     setTimeout(() => URL.revokeObjectURL(url), 10_000);
   }
+}
+
+export function useReadImportFile(className: string) {
+  return useMutation({ mutationFn: (request: ReadFileRequest) => readImportFile(className, request) });
 }
 
 export function useImport(className: string) {

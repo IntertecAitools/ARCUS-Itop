@@ -7,6 +7,7 @@ import { PageHeader } from '@/components/layout';
 import { Badge, Button, buttonClasses, Card, CardBody, CardHeader, Select, Skeleton } from '@/components/ui';
 import { Pagination, usePagedRows } from '@/components/data-display';
 import {
+  ImportFilePicker,
   MappingCard,
   mappedColumns,
   saveBlob,
@@ -22,7 +23,7 @@ import {
   useReadFile,
   useRunImport,
 } from '../api/useDataImport';
-import { ACTION_LABEL, defaultKeys, fileToBase64, importInfo, LOOKUPS, OUTCOME_LABEL, templateCsv, TONE } from '../lib/wizard';
+import { ACTION_LABEL, defaultKeys, importInfo, LOOKUPS, OUTCOME_LABEL, templateCsv, TONE } from '../lib/wizard';
 import type { ImportJob, ImportKind, ImportPlan, ImportReport, ImportRequest, PlannedAction, UploadedTable } from '../types';
 
 const KIND_LABEL: Record<ImportKind, string> = {
@@ -91,6 +92,7 @@ export function DataImportPage() {
 
   const request = (): ImportRequest => ({
     fileName: table?.fileName ?? '',
+    headingLine: table?.headingLine ?? 1,
     columns: mapping,
     rows: table?.rows ?? [],
     keys,
@@ -112,12 +114,11 @@ export function DataImportPage() {
     stale();
   };
 
-  const upload = async (file: File) => {
+  const clearFile = () => {
     setTable(null);
     setEditedMapping(null);
     setEditedKeys(null);
     stale();
-    read.mutate({ fileName: file.name, content: await fileToBase64(file) }, { onSuccess: setTable });
   };
 
   const mapColumn = (index: number, target: string | null) => {
@@ -141,7 +142,7 @@ export function DataImportPage() {
       <PageHeader
         breadcrumbs={[{ label: 'Home', to: '/' }, { label: 'Data import' }]}
         title="Data import"
-        description="Load people, organisations, teams, CIs, knowledge articles and historical tickets from a CSV or Excel file. Preview first; nothing is written until you run it."
+        description="Load people, organisations, teams, CIs, knowledge articles and historical tickets from a file. Preview first; nothing is written until you run it."
         actions={
           <Link to="/data-import/sync-sources" className={buttonClasses({ variant: 'secondary', size: 'sm' })}>
             <RefreshCw className="me-1.5 size-4" aria-hidden />
@@ -184,31 +185,11 @@ export function DataImportPage() {
               {t('dataImport.template')}
             </Button>
           ) : null}
-          <label className="flex flex-col gap-1 text-[13px] text-ink">
-            File (CSV or .xlsx)
-            <input
-              type="file"
-              accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-              aria-label="File to import"
-              disabled={!className}
-              onChange={(e) => {
-                const file = e.target.files?.[0];
-                if (file) void upload(file);
-              }}
-            />
-          </label>
-          {read.isPending ? <span className="text-[13px] text-ink-muted">Reading…</span> : null}
+          <ImportFilePicker label="File to import" disabled={!className} read={read.mutateAsync} onStart={clearFile} onTable={setTable} />
           {cls ? <p className="basis-full text-[12px] text-ink-muted">{t(KIND_HINT[cls.kind])}</p> : null}
-          {table ? (
-            <p className="text-[13px] text-ink-secondary">
-              {table.fileName}
-              {table.sheet ? ` · sheet “${table.sheet}”` : ''} · {table.rows.length.toLocaleString(intlLocale())} rows ·{' '}
-              {table.headings.length} columns
-            </p>
-          ) : null}
         </CardBody>
       </Card>
-      <Problem error={classes.error ?? read.error} />
+      <Problem error={classes.error} />
 
       {info && table ? (
         <MappingCard

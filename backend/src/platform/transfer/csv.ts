@@ -5,7 +5,7 @@
  * back with a different header row and some columns dropped.
  */
 
-export function parseCsv(text: string, separator: string, qualifier: string): string[][] {
+export function parseCsv(text: string, separator: string, qualifier: string, keepBlank = false): string[][] {
   const rows: string[][] = [];
   let row: string[] = [];
   let cell = "";
@@ -19,7 +19,7 @@ export function parseCsv(text: string, separator: string, qualifier: string): st
   const endRow = () => {
     endCell();
     // A blank line is no record, as for iTop.
-    if (!(row.length === 1 && row[0] === "")) rows.push(row);
+    if (keepBlank || !(row.length === 1 && row[0] === "")) rows.push(row);
     row = [];
   };
 

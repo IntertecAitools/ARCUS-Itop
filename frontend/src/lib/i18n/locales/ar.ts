@@ -529,6 +529,18 @@ export const ar: Messages = {
       dayOfMonth: 'اختر يومًا من 1 إلى 31.',
     },
   },
+  importFile: {
+    kinds: 'ملف Excel أو CSV أو LibreOffice أو JSON أو XML، أو جدول في مستند Word أو PDF. حتى 10 ميغابايت.',
+    reading: 'جارٍ قراءة الملف…',
+    failed: 'تعذّرت قراءة الملف.',
+    tooBig: 'حجم الملف أكبر من {{mb}} ميغابايت. قسّمه إلى ملفات أصغر.',
+    sheet: 'الورقة «{{name}}»',
+    pickSheet: 'الورقة',
+    rows: 'الصفوف: {{n}}',
+    columns: 'الأعمدة: {{n}}',
+    skipped: 'العناوين في السطر {{line}}؛ وتُركت الأسطر التي قبله.',
+    pdf: 'لا يحتوي ملف PDF على أعمدة حقيقية، لذا راجع الصفوف جيدًا في المعاينة.',
+  },
   dataImport: {
     kinds: {
       records: 'السجلات',

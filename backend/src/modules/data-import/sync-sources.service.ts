@@ -4,6 +4,7 @@ import type { ItopClient } from "../../itop/client.js";
 import { normalizeObjects, type FlatObject } from "../../itop/normalize.js";
 import { quoteString } from "../../itop/oql.js";
 import { writeCsv } from "../../platform/transfer/csv.js";
+import { convertColumns } from "../../platform/transfer/import-values.js";
 import { TRANSFER_TIMEOUT_MS } from "../../platform/transfer/transfer.service.js";
 import type { CmdbSchema } from "../../schema/load.js";
 import type {
@@ -86,6 +87,8 @@ export class SyncSourcesService {
   constructor(
     private readonly client: ItopClient,
     private readonly schema: CmdbSchema,
+    /** iTop's own time zone: an exact instant in a file is written in it. */
+    private readonly timeZone = "UTC",
   ) {}
 
   async list(): Promise<SyncSource[]> {
@@ -201,8 +204,12 @@ export class SyncSourcesService {
     if (!keep.some((k) => k.column === "primary_key")) {
       throw badRequest("Map one column to primary_key: the feed's own id for each row, which iTop keeps to recognise it next time.");
     }
+    const target = this.schema.get(source.targetClass);
+    const rows = target
+      ? convertColumns(target, request.rows, keep.map((k) => ({ index: k.index, code: k.column })), this.timeZone)
+      : request.rows;
     const csv = writeCsv(
-      [keep.map((k) => k.column), ...request.rows.map((cells) => keep.map((k) => (cells[k.index] ?? "").trim()))],
+      [keep.map((k) => k.column), ...rows.map((cells) => keep.map((k) => (cells[k.index] ?? "").trim()))],
       ",",
       '"',
     );

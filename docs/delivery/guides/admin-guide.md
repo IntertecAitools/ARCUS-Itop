@@ -139,12 +139,12 @@ Emails to your support mailbox become tickets under the sender's name; replies t
 
 ## 10. Data import and sync sources
 
-**Data import** loads people, organisations, teams, locations, configuration items and software from a CSV or Excel file (up to 2,000 rows and 10 MB per file).
+**Data import** loads people, organisations, teams, locations, configuration items and software from a file (up to 2,000 rows and 10 MB). Excel (old and new), CSV, LibreOffice, JSON and XML files work, and so does a table in a Word or PDF document. Pictures, scanned documents and files with a password do not: the screen says why.
 
-1. Choose what to import and upload the file.
+1. Choose what to import and upload the file. If it has several sheets, pick the one to load. Title lines above the headings are skipped.
 2. **Map** each column to a field. For references, match on a field of the other record: for example *Organization → by name*, *Manager → by email*.
 3. Choose the **keys** a row is matched on (people by email, most others by name within their organisation): a row that matches an existing record updates it; otherwise it is created.
-4. **Preview** (dry run): each row shows *create*, *update*, *unchanged* or *error*, with the reason. Nothing is written.
+4. **Preview** (dry run): each row shows *create*, *update*, *unchanged* or *error*, with the reason. Nothing is written. Dates, numbers and choices are shown as they will be saved; a date such as 03/04/2026 is read day first (3 April). Check every row of a PDF.
 5. Fix errors in the file and preview again, then **Run**. The **report** of each run is kept and can be downloaded.
 
 Import parents before children: organisations, then locations and teams, then people, then configuration items, then software on them. Tickets are not imported with the wizard; Arcus can script a ticket migration if your project needs one. Ready-made templates are in the migration toolkit your Arcus project team provides.

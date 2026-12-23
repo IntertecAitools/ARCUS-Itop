@@ -254,6 +254,28 @@ export interface ImportReport {
   }>;
 }
 
+/** A file to read into rows; `content` is base64. */
+export interface ReadFileRequest {
+  fileName: string;
+  content: string;
+  /** The sheet to read, when the file has several. */
+  sheet?: string;
+}
+
+/** An uploaded file of any common kind, read into rows of text (backend/src/platform/transfer/table/types.ts). */
+export interface UploadedTable {
+  fileName: string;
+  kind: 'spreadsheet' | 'text' | 'web' | 'json' | 'xml' | 'word' | 'pdf';
+  /** The sheet (or Word table, or JSON list) read, when the file names one. */
+  sheet?: string;
+  /** Every sheet with something in it, when there are several to choose from. */
+  sheets?: string[];
+  /** The line the headings are on; above 1, the lines before it were skipped. */
+  headingLine: number;
+  headings: string[];
+  rows: string[][];
+}
+
 export interface ImportRequest {
   csv: string;
   simulate: boolean;

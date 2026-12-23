@@ -33,10 +33,12 @@ const SLOW = 30_000;
 
 const importMutate = vi.fn();
 const exportMutate = vi.fn();
+const readFile = vi.fn();
 
 vi.mock('../api/useRecords', () => ({
   useClassInfo: () => ({ data: info, isLoading: false, isError: false }),
   useImport: () => ({ mutate: importMutate, reset: vi.fn(), isPending: false, isError: false }),
+  useReadImportFile: () => ({ mutateAsync: readFile }),
   useExport: () => ({ mutate: exportMutate, isPending: false, isError: false }),
   useRecords: () => ({ data: { items: [], total: 0, page: 1, pages: 1 }, isLoading: false, isError: false }),
   useBulk: () => ({ mutate: vi.fn(), reset: vi.fn(), isPending: false }),
@@ -140,6 +142,28 @@ describe('import mapping', () => {
     expect(screen.queryByRole('heading', { name: 'Map columns' })).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Check file' }));
     expect(importMutate.mock.calls[0]?.[0]).not.toHaveProperty('mapping');
+  }, SLOW);
+});
+
+describe('import file', () => {
+  it('loads what the server read from a file of another kind', async () => {
+    const user = userEvent.setup({ delay: null });
+    readFile.mockResolvedValue({
+      fileName: 'tickets.xls',
+      kind: 'spreadsheet',
+      headingLine: 3,
+      headings: ['title', 'org_id->name'],
+      rows: [['Printer, jam', 'My Company']],
+    });
+    at('/records/:className/import', <RecordImportPage />, '/records/UserRequest/import');
+    await user.upload(screen.getByLabelText('File to import'), new File(['x'], 'tickets.xls'));
+    expect(await screen.findByText(/tickets\.xls · Rows: 1 · Columns: 2/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /check file/i }));
+    expect(importMutate.mock.calls[0]?.[0]).toMatchObject({
+      csv: 'title,org_id->name\n"Printer, jam",My Company\n',
+      separator: ',',
+      simulate: true,
+    });
   }, SLOW);
 });
 

@@ -1848,11 +1848,42 @@ Incident). `GET /classes` gives each class's `kind` (`records`, `knowledge`,
 
 | Route | Does |
 | ----- | ---- |
-| `POST /read` | `{ fileName, content: base64 }` → headings and rows. CSV (separator guessed, BOM dropped) or `.xlsx` (first sheet; dates as `YYYY-MM-DD[ HH:MM:SS]`). Read in the BFF, no library. Nothing is kept. |
+| `POST /read` | `{ fileName, content: base64, sheet? }` → headings and rows, from [any common kind of file](#files-an-import-reads). Nothing is kept. |
 | `POST /:class/preview` | The dry run: `{ columns, rows, keys }` → per row `create` / `update` (with each field's old → new value) / `unchanged` / `error` (why). Writes nothing. |
 | `POST /:class/run` | Plans again against iTop as it is now, then writes with REST `core/create` / `core/update` (changed fields only) in batches of 500, four at a time. One failing row never stops the others. Within the request: for small files and scripts. |
 | `POST /:class/start`, `GET /jobs/:id` | The same run in the background (what the screen uses): `202` with a job, then its progress (`planning` / `writing`, rows processed, batches done) and, when `done`, its `reportId`. At most two run at once; jobs live in the BFF process's memory for an hour after they finish. |
 | `GET /reports`, `/reports/:id`, `/reports/:id/download` | The last 50 runs per tenant, kept in `bff_import_reports` (memory without MySQL); the download is CSV. |
+
+#### Files an import reads
+
+One reader (`platform/transfer/table`) serves the import wizard, the sync
+sources and the Import page of every list
+(`POST /api/objects/:class/import/read`, same body and answer). It goes by
+what the file holds, not by its name, and answers `{ fileName, kind, sheet?,
+sheets?, headingLine, headings, rows }`.
+
+| Kind | Read |
+| ---- | ---- |
+| Spreadsheets | `.xlsx`, `.xlsm`, `.xlsb`, `.xls` (Excel 95 and later), Excel's XML, `.ods`, `.fods`, `.numbers`, `.dbf`, `.slk`. The sheet with the most data unless `sheet` names another |
+| Text | CSV, TSV, any of `, ; tab \|` as separator (or a `sep=` line); UTF-8, UTF-16, Windows Arabic or Western |
+| Data | JSON (a list of records, also inside an object), one JSON record per line, XML with a repeated element |
+| Documents | A table in a web page, a Word document (`.docx`) or a PDF with real text |
+
+- Title lines above the headings are skipped; `headingLine` says where the
+  headings are, and the preview names rows by the file's own lines
+  (blank lines between rows are not counted).
+- Refused, each with its own message: pictures and scanned PDFs, files with a
+  password, the old Word format (`.doc`), damaged files, more than 10 MB.
+- A file is parsed in a worker thread with none of the server settings, at most 25 s and
+  384 MB, one file at a time, so a hostile or huge file can't stop the BFF.
+- `import-values.ts` then turns dates, numbers and choices into iTop's form
+  for the field they go to: `25/12/2026` → `2026-12-25` (day first when both
+  readings are possible), `1,200` → `1200`, `In stock` → `stock`. A value it
+  doesn't understand is left as it is, and the preview says what is wrong.
+- The spreadsheet library (SheetJS) is vendored in `backend/vendor`: npm only
+  has 0.18.5, which has known vulnerabilities; the maintainer publishes fixed
+  versions on its own site. To upgrade, download the new `.tgz` from
+  `cdn.sheetjs.com`, change `package.json` and run `npm install`.
 
 A column target is an attribute code, `org_id` by id, or a reference matched
 on a field of its target (`org_id->name`, `manager_id->friendlyname`,
@@ -2459,7 +2490,8 @@ identity down.
 | `DELETE` | `/api/objects/:class/:id/links/:attcode/:itemId` | n-n deletes the link row, 1-n clears the key (refused when mandatory) |
 | `POST` | `/api/objects/:class/bulk` | `{ action: update\|stimulus\|delete, ids, fields?, stimulus? }`, at most 500 ids; one call per record, per-record outcome |
 | `GET` | `/api/objects/:class/export?format=csv\|xlsx\|pdf` | the list's rows (same `view`, `q`, filters), rendered by iTop's `webservices/export-v2.php`; optional `fields` |
-| `POST` | `/api/objects/:class/import` | `{ csv, simulate, reconciliationKeys?, separator? }` → iTop's `webservices/import.php`, parsed into counts + per-line status; 10 MB max |
+| `POST` | `/api/objects/:class/import/read` | `{ fileName, content: base64, sheet? }` → headings and rows of [any common kind of file](#files-an-import-reads); 10 MB max |
+| `POST` | `/api/objects/:class/import` | `{ csv, simulate, reconciliationKeys?, separator? }` → iTop's `webservices/import.php`, parsed into counts + per-line status; 10 MB max. Dates, numbers and choices are converted first |
 | `POST` | `/api/objects/:class/bulk/delete-plan` | `{ ids }`: the combined deletion plan, nothing deleted |
 | `GET` | `/api/objects/:class/:id/history` | change history from `CMDBChangeOp`, grouped per save, newest first |
 | `GET` | `/api/objects/:class/:id/related` | impact graph (`relation`, `direction`, `depth`, `redundancy`) |

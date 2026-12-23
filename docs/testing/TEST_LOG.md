@@ -10,7 +10,7 @@ CVE-2026-145164 and CVE-2026-145165 (`domutils` before 4.1.0) were published aft
 
 | What ran | Result | Notes |
 | --- | --- | --- |
-| Full backend suite, typecheck, build | @@FULL@@ | |
+| Full backend suite, typecheck, build | ✅ 1534 passed, 0 failed, 1 skipped; clean | On the branch with `main` at 5b6cd4fe (PR #124) merged in |
 | An HTML email turned into text (heading, table, list, link, Arabic) | ✅ | `mailparser` is what brings `domutils` in; only its feed function is used, which email does not call |
 | Documentation site build, English and Arabic | ✅ | |
 | Functions the older libraries call that version 4 removed | One: `isTag` | See below |
@@ -49,6 +49,34 @@ Branch `claude/mail-graph-folder`, from `main` at 9c855c3b. For the Azure test i
 Bugs found: none in the feature. The first run of the two folder tests failed on a mistake in their own mock (path decoded in the wrong order), fixed before the commit. The first build was cut off by an 80-second limit while the suite used the whole CPU; run alone it passed.
 
 Not covered: a real Microsoft 365 mailbox (the folder and its rule do not exist yet) and the Azure installation itself, which is not created yet. The frontend is unchanged and was not rerun.
+
+### 2026-12-22 (late night) — Imports take any common kind of file
+
+Branch `feature/import-any-file`, from `main` at cfef1c54.
+
+| What ran | Result | Notes |
+| --- | --- | --- |
+| 19 everyday sample files through the old reader | 4 read correctly, 10 wrongly, 5 refused | The starting point |
+| Full backend suite, typecheck, build | ✅ 1,531 passed, 0 failed, 1 skipped (1,532 total); clean | New: `table-files.test.ts`, `import-values.test.ts`; more in `transfer` and `data-import` |
+| Full frontend suite, in two halves; typecheck | ✅ 455 passed, 0 failed, in 81 files; clean | New: `ImportFilePicker.test.tsx` |
+| Browser journeys (production build, mock API) | ✅ 45 of 46 passed in the full run; the other passed alone | New: `import.spec.ts`. The one: the dark theme check of the staff screens, where one request (`/admin/profiles`) went past the stand-in server; why was not looked into |
+| The real screens with the real reader behind them, in Chromium: `.xls`, `.ods`, `.xlsb` with a title line and three sheets (Arabic names), JSON, a printed PDF, a picture named `.xlsx` | ✅ passed | One-off check, not kept |
+| Two PDFs printed by Chrome, 60 rows and 5 columns each | ✅ 120 of 120 rows right, cell by cell | |
+| Stress, on the compiled build: 57 files at once, then 50,000 rows as `.xlsx`, `.ods` and CSV | ✅ 3.8 s, 5.6 s and 1.0 s; other requests waited 26 ms at most | An `.xls` of the same rows is over 10 MB and is refused |
+| Production install with only the files the Docker image copies | ✅ installs, both libraries load | |
+| `npm audit` | the same 4 packages as `main` | None for `xlsx` or `unpdf` |
+
+Found and fixed before the commit:
+
+- dBase files were refused unless they had the oldest version mark; found by writing a test for a format the docs were about to promise.
+- A PDF's page number was glued to its last row, and PDFs printed from a browser came out scrambled.
+- The reader's thread had no temporary folder setting, so on Windows the tests left a folder named `undefined`.
+- Choosing the same file again after correcting it did nothing in Chrome.
+- The file section pushed the fields beside it out of line; it has its own row now.
+
+Two runs that did not count: a full frontend run that stopped before its first test (a worker limit below the tool's minimum), and a journeys run where the test browser was not installed for this copy (47 not started); both were run again as above.
+
+Not covered: an import into a real iTop from these screens (Docker was kept off so that no local copy reads the support mailbox), and building the Docker image (the PR's checks build it).
 
 ### 2026-12-22 (night) — The only customer's administrators manage notification and approval rules
 

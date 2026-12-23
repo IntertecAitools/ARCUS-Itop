@@ -65,6 +65,8 @@
     "nodemailer": "^10.1.7",
     "openid-client": "^6.8.1",
     "smtp-server": "^3.21.12",
+    "unpdf": "3.1.0",
+    "xlsx": "file:vendor/xlsx-0.20.3.tgz",
     "zod": "^3.24.1"
   },
   "devDependencies": {

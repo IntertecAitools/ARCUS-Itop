@@ -1,21 +1,23 @@
 import { apiClient } from '@/lib/api-client';
 import type {
+  BulkRequest,
+  BulkResult,
   ClassInfo,
   ClassList,
   Criterion,
-  BulkRequest,
-  BulkResult,
   DeletePlan,
   ExportFormat,
   HistoryResult,
   ImportReport,
   ImportRequest,
   PickerOption,
+  ReadFileRequest,
   RecordDto,
   RecordFilters,
   RecordList,
   RelationGraph,
   TeamMember,
+  UploadedTable,
 } from '../types';
 
 const PAGE_SIZE = 25;
@@ -181,6 +183,10 @@ export const getImpact = (className: string, id: string, direction: 'up' | 'down
   apiClient.get<RelationGraph>(`/objects/${className}/${id}/related`, {
     query: { relation: 'impacts', direction, depth },
   });
+
+/** Reads a file of any common kind into rows, for the import below. */
+export const readImportFile = (className: string, request: ReadFileRequest) =>
+  apiClient.post<UploadedTable>(`/objects/${className}/import/read`, request);
 
 /** iTop's CSV import; `simulate: true` checks every line and writes nothing. */
 export const importRecords = (className: string, request: ImportRequest) =>

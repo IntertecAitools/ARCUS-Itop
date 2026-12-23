@@ -30,14 +30,8 @@ export interface ImportClass {
   allowedFields?: string[];
 }
 
-/** A spreadsheet or CSV read into rows of text. */
-export interface UploadedTable {
-  fileName: string;
-  /** The sheet read, for a workbook. */
-  sheet?: string;
-  headings: string[];
-  rows: string[][];
-}
+/** An uploaded file of any common kind, read into rows of text (backend/src/platform/transfer/table). */
+export type { UploadedTable } from '@/features/records';
 
 /**
  * What to load: the file's rows, where each of its columns goes, and how a
@@ -49,6 +43,8 @@ export interface UploadedTable {
  */
 export interface ImportRequest {
   fileName?: string;
+  /** The line the headings are on (UploadedTable), so rows are named by the file's own lines; 1 when unset. */
+  headingLine?: number;
   /** One entry per file column, in file order; null skips it. */
   columns: (string | null)[];
   rows: string[][];
@@ -66,7 +62,7 @@ export interface FieldChange {
 }
 
 export interface PlannedRow {
-  /** The line in the file: the heading is line 1. */
+  /** The line in the file. */
   line: number;
   action: PlannedAction;
   /** The record a row updates (or leaves unchanged). */

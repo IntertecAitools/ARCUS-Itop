@@ -530,6 +530,18 @@ export const en = {
       dayOfMonth: 'Choose a day from 1 to 31.',
     },
   },
+  importFile: {
+    kinds: 'Excel, CSV, LibreOffice, JSON, XML, or a table in a Word or PDF document. Up to 10 MB.',
+    reading: 'Reading the file…',
+    failed: 'The file could not be read.',
+    tooBig: 'The file is larger than {{mb}} MB. Split it into smaller files.',
+    sheet: 'sheet “{{name}}”',
+    pickSheet: 'Sheet',
+    rows: 'Rows: {{n}}',
+    columns: 'Columns: {{n}}',
+    skipped: 'The headings were found on line {{line}}; the lines above it are left out.',
+    pdf: 'A PDF has no real columns, so check the rows carefully in the preview.',
+  },
   dataImport: {
     kinds: {
       records: 'Records',

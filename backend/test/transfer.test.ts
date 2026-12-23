@@ -193,6 +193,16 @@ describe("TransferService.import with a mapping", () => {
     assert.equal(sent[0]?.["reconciliationkeys"], "name");
   });
 
+  it("sends dates, numbers and choices as iTop takes them", async () => {
+    const { sent, service } = capture();
+    await service.import("Server", {
+      csv: 'Host,Status,Units,Bought\nweb-01,Production,"1,200",25/12/2026\nweb-02,melted,2,soon\n',
+      simulate: true,
+      mapping: ["name", "status", "nb_u", "purchase_date"],
+    });
+    assert.equal(sent[0]?.["csvdata"], "name,status,nb_u,purchase_date\nweb-01,production,1200,2026-12-25\nweb-02,melted,2,soon\n");
+  });
+
   it("sends the file untouched without a mapping", async () => {
     const { sent, service } = capture();
     await service.import("Server", { csv: "name\nweb-01\n", simulate: true });
