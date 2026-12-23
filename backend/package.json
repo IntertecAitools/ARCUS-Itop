@@ -78,5 +78,8 @@
     "tsx": "^4.19.2",
     "typescript": "^5.7.3",
     "xml-crypto": "^6.4.0"
+  },
+  "overrides": {
+    "domutils": "^4.1.2"
   }
 }

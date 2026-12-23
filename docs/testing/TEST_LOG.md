@@ -4,6 +4,23 @@ Every test run, newest last. Entries are appended automatically by `.claude/hook
 
 ## Sessions
 
+### 2026-12-23 — Library vulnerabilities that stopped the release (domutils)
+
+Branch `fix/domutils-cves`, from `main` at 5b6cd4fe. The release build of 5b6cd4fe (PR #124) failed its source scan: CVE-2026-145164 (memory) and CVE-2026-145165 (slow algorithm) in `domutils`, in the backend and the documentation site. The scan of the same lock files had passed on the PR the evening before. PR #124 did not add the library.
+
+| What ran | Result | Notes |
+| --- | --- | --- |
+| Full backend suite, typecheck, build with `domutils` 4.1.2 | ✅ 1,531 passed, 0 failed, 1 skipped (1,532 total); clean | |
+| Seven sample emails read with the old and the new version (Arabic, tables, lists, a quoted reply, unclosed tags, Outlook markup, 3,000 nested blocks) | ✅ identical text and HTML | |
+| Documentation site build (English and Arabic) | ✅ builds, 20 pages | `renderkid` loads `domutils` with `require`; version 4 is ESM only, which Node 22.12 and later allow (`engines` already asks for it) |
+| `npm audit` after the change | `domutils` gone from the backend | The backend still lists `fast-uri`, `fastify`, `semver` and `zod`, as before; the release scan does not stop on them |
+
+Where it was reachable: in the backend only through `mailparser`, whose HTML parser loads the library but does not call it to read an email; in the documentation site only while building our own pages.
+
+Fixed with an override in both `package.json` files, as for `parse5`: the latest releases of the two packages that bring it in (`html-to-text` 10.0.1, `renderkid` 3.0.0) still ask for older HTML parsers.
+
+Not covered: the release's own scanner (Trivy) was not run locally; the PR's checks run it. The frontend does not use the library and was not rerun.
+
 ### 2026-12-22 (late night) — Imports take any common kind of file
 
 Branch `feature/import-any-file`, from `main` at cfef1c54.
