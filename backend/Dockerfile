@@ -12,6 +12,7 @@ ARG NODE_IMAGE=node:24.22.1-alpine3.24
 FROM ${NODE_IMAGE} AS build
 WORKDIR /app
 COPY backend/package.json backend/package-lock.json ./
+COPY backend/vendor ./vendor
 RUN npm ci --no-audit --no-fund
 COPY backend/tsconfig.json backend/tsconfig.build.json ./
 COPY backend/src ./src
@@ -21,6 +22,7 @@ RUN npm run build
 FROM ${NODE_IMAGE} AS deps
 WORKDIR /app
 COPY backend/package.json backend/package-lock.json ./
+COPY backend/vendor ./vendor
 RUN npm ci --omit=dev --no-audit --no-fund && npm cache clean --force
 
 # --- runtime -----------------------------------------------------------------

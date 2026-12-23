@@ -555,7 +555,7 @@ export function buildServices(config: Config, options: BuildServicesOptions = {}
       : undefined;
   const dashboards =
     options.dashboards ?? Dashboards.fromFile(config.dashboardsPath, objects, schema);
-  const transfer = new TransferService(client, schema);
+  const transfer = new TransferService(client, schema, config.itop.timezone);
   const businessHours = new BusinessHoursService(client);
   const changes = new ChangesService(
     client,
@@ -798,7 +798,7 @@ export function buildServices(config: Config, options: BuildServicesOptions = {}
       options.importReports ?? (stores?.pool ? new MySqlImportReportStore(stores.pool) : new MemoryImportReportStore()),
       config.itop.timezone,
     ),
-    syncSources: new SyncSourcesService(client, schema),
+    syncSources: new SyncSourcesService(client, schema, config.itop.timezone),
     ticketHandling: new TicketHandlingService(
       client,
       options.ticketHandling ??

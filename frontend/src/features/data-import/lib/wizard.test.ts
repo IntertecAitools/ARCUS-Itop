@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { suggestMapping } from '@/features/records';
+import { fileToBase64, suggestMapping } from '@/features/records';
 import { organizationInfo, userRequestInfo } from '@/mocks/fixtures/records';
 import type { ImportClass } from '../types';
-import { defaultKeys, duration, fileToBase64, importInfo, LOOKUPS, suggestSyncColumns, syncTargets, templateCsv } from './wizard';
+import { defaultKeys, duration, importInfo, LOOKUPS, suggestSyncColumns, syncTargets, templateCsv } from './wizard';
 
 describe('data import wizard helpers', () => {
   it('matches references by name, and people by full name or email', () => {
@@ -60,11 +60,10 @@ describe('data import wizard helpers', () => {
     ]);
   });
 
-  it('reads durations and files', async () => {
+  it('reads durations', () => {
     expect(duration(0)).toBe('never');
     expect(duration(86_400 * 30)).toBe('30 days');
     expect(duration(7200)).toBe('2 h');
     expect(duration(90)).toBe('2 min');
-    expect(await fileToBase64(new Blob(['name\nweb-01\n']))).toBe(btoa('name\nweb-01\n'));
   });
 });

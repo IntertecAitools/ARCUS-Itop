@@ -9,7 +9,7 @@
 - **Secure by default.** Every route except sign-in, health checks and branding needs a signed-in session (an HttpOnly cookie). End users can reach only the portal and their own items; administration needs an administrator; writes from other websites are refused.
 - **The same rules everywhere.** The API calls iTop as the signed-in person, so iTop's permissions apply, and the product's own rules (dispatch, change governance, licensing, customer separation) apply on every route.
 - **Clear errors.** Every failure returns a stable error code and a readable message, never internal details.
-- **Bulk data in and out.** CSV, Excel and PDF exports; CSV and Excel imports with a preview step; file attachments up to 32 MB.
+- **Bulk data in and out.** CSV, Excel and PDF exports; imports from Excel, CSV and other common files with a preview step; file attachments up to 32 MB.
 
 ## Contents
 
@@ -160,7 +160,7 @@ On `GET /api/objects/:class` and the export route:
 |---|---|---|
 | JSON body | 1 MiB (default) | `app.ts` |
 | CSV import body (`/api/objects/:class/import`) | 10 MiB of CSV + 64 KiB | `platform/transfer/transfer.service.ts` |
-| Import-wizard bodies (`/api/admin/data-import/*`) | ~15 MB (a 10 MiB file, base64) | `modules/data-import/data-import.routes.ts` |
+| Import-wizard bodies (`/api/admin/data-import/*`) and file reads (`/api/objects/:class/import/read`) | ~15 MB (a 10 MiB file, base64) | `modules/data-import/data-import.routes.ts` |
 | Import rows | 5,000 per CSV import (1,000 for tickets); 2,000 per import-wizard run; 10,000 per sync run | transfer and data-import services |
 | Attachment upload | 32 MiB per file | `modules/attachments/attachments.service.ts` |
 | Bulk actions | 500 ids per call | `platform/objects/objects.service.ts` |
@@ -187,7 +187,7 @@ The client address comes from `X-Forwarded-For` only as far as `TRUST_PROXY` all
 - **Uploads:** `multipart/form-data` with one `file` part (`POST /api/objects/:class/:id/attachments`, `POST /api/portal/requests/:id/attachments`). Attachments are allowed on tickets (`Ticket` and subclasses).
 - **Downloads** are always `Content-Disposition: attachment` with `X-Content-Type-Options: nosniff`; HTML, SVG, XML, JavaScript and CSS files are served as `application/octet-stream`, so nothing uploaded can run in the app's origin.
 - **Exports** (`GET /api/objects/:class/export`, `GET /api/queries/:id/export`): `format=csv|xlsx|pdf`, produced by iTop's `webservices/export-v2.php` with the caller's rights and the list's filters. CSV is UTF-8 with BOM and formula-like cells are prefixed with `'`. No row cap beyond the 300 s budget. An administrator may always export a class's records, whatever the edition.
-- **Imports:** `POST /api/objects/:class/import` sends CSV text through iTop's `webservices/import.php`; `simulate: true` (the default) checks every line and writes nothing. The import wizard (`/api/admin/data-import/*`) reads CSV or Excel, previews, then writes through REST and keeps a downloadable report. Recurring feeds use iTop Data Synchro (`synchro/synchro_import.php`). See [12-integrations.md](12-integrations.md#6-import-feeds-and-sync-sources).
+- **Imports:** `POST /api/objects/:class/import` sends CSV text through iTop's `webservices/import.php`; `simulate: true` (the default) checks every line and writes nothing. The import wizard (`/api/admin/data-import/*`) reads Excel, CSV and other common files, previews, then writes through REST and keeps a downloadable report. Recurring feeds use iTop Data Synchro (`synchro/synchro_import.php`). See [12-integrations.md](12-integrations.md#6-import-feeds-and-sync-sources).
 
 ### Licensing responses
 
@@ -270,6 +270,7 @@ Sources: `platform/objects/objects.routes.ts`, `platform/history/history.routes.
 | GET | `/api/objects/:class/:id/attachments/:attachmentId` | staff | — | File download |
 | DELETE | `/api/objects/:class/:id/attachments/:attachmentId` | staff | — | 204 |
 | GET | `/api/objects/:class/export` | staff; administrators bypass the edition gate | `format` (`csv` \| `xlsx` \| `pdf`), `q`, `view`, `fields`, `criteria`, filters | File download `<Class>-YYYY-MM-DD.<ext>` |
+| POST | `/api/objects/:class/import/read` | staff | `fileName`, `content` (base64 file, ≤ 10 MiB), `sheet?` | `{ fileName, kind, sheet?, sheets?, headingLine, headings, rows }` (nothing stored) |
 | POST | `/api/objects/:class/import` | staff | `{ csv, simulate (true), reconciliationKeys?, separator?, qualifier?, comment?, mapping? }` | `{ simulated, summary: { issues, warnings, created, updated, unchanged }, messages, columns, rows }` |
 
 ### 2.4 Saved queries
@@ -601,8 +602,8 @@ All paths under `/api/admin/` need an administrator.
 | Method | Path | Access | Main inputs | Response |
 |---|---|---|---|---|
 | GET | `/api/admin/data-import/classes` | admin | — | `{ classes }`: what the wizard can import |
-| POST | `/api/admin/data-import/read` | admin | `fileName`, `content` (base64 CSV or .xlsx, ≤ 10 MiB) | `{ fileName, sheet?, headings, rows }` (nothing stored) |
-| POST | `/api/admin/data-import/:class/preview` | admin | `columns`, `rows` (≤ 2,000), `keys`, `comment?` | `{ className, columns, keys, summary, rows }` (writes nothing) |
+| POST | `/api/admin/data-import/read` | admin | `fileName`, `content` (base64 file, ≤ 10 MiB), `sheet?` | `{ fileName, kind, sheet?, sheets?, headingLine, headings, rows }` (nothing stored) |
+| POST | `/api/admin/data-import/:class/preview` | admin | `columns`, `rows` (≤ 2,000), `keys`, `headingLine?`, `comment?` | `{ className, columns, keys, summary, rows }` (writes nothing) |
 | POST | `/api/admin/data-import/:class/run` | admin; CI limit for CI classes | as preview | 201 report (kept for the tenant) |
 | GET | `/api/admin/data-import/reports` | admin, own tenant | — | `{ reports }` |
 | GET | `/api/admin/data-import/reports/:id` | admin, own tenant | `id` (UUID) | Report |
