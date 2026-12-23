@@ -4,6 +4,21 @@ Every test run, newest last. Entries are appended automatically by `.claude/hook
 
 ## Sessions
 
+### 2026-12-23 — A library vulnerability that stopped PR #122's scans (domutils)
+
+CVE-2026-145164 and CVE-2026-145165 (`domutils` before 4.1.0) were published after the PR's earlier checks had passed. Not caused by the PR; `main` has them too. The packages that use it have no fixed release, so `domutils` ^4.1.0 is set as an override in `backend` and `docs-portal`.
+
+| What ran | Result | Notes |
+| --- | --- | --- |
+| Full backend suite, typecheck, build | @@FULL@@ | |
+| An HTML email turned into text (heading, table, list, link, Arabic) | ✅ | `mailparser` is what brings `domutils` in; only its feed function is used, which email does not call |
+| Documentation site build, English and Arabic | ✅ | |
+| Functions the older libraries call that version 4 removed | One: `isTag` | See below |
+
+Known limit in the documentation site: `cheerio` and `pretty-error` break with version 4 (`isTag` is gone). `cheerio` is used only by the blog, which is off (`blog: false`); `pretty-error` only colours build errors, and the build then shows the plain error instead. If the blog is ever switched on, revisit the override.
+
+Not covered here: the scans themselves, which run in the PR's checks.
+
 ### 2026-12-22 (late night) — The Azure test installation, first install
 
 `https://intertec-servicedesk-test.uaenorth.cloudapp.azure.com`: one VM in UAE North (resource group `intertec-test`), release c34977b5, for other teams to learn on. Sending mail is on; reading mail is off until `MAIL_GRAPH_FOLDER` is released.
