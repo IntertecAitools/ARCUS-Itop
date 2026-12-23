@@ -4,6 +4,7 @@ import { notFound } from "../../core/errors.js";
 import { quoteString } from "../../itop/oql.js";
 import type { CmdbSchema } from "../../schema/load.js";
 import type { ObjectsService } from "../objects/objects.service.js";
+import type { CurrentContact } from "../../shared/current-contact.js";
 import { addDays, itopDay } from "../../shared/itop-time.js";
 
 /**
@@ -104,6 +105,9 @@ export interface ComputeOptions {
  * (open-only, last 14 days), so this ceiling is generous, not a guess. */
 const GROUP_SCAN_LIMIT = 5000;
 
+/** iTop's name for the signed-in user's own contact, in a dashlet's query. */
+const CURRENT_CONTACT = ":current_contact_id";
+
 /** Most values countByValue() counts one by one before scanning instead. */
 const MAX_COUNTED_VALUES = 25;
 
@@ -112,9 +116,16 @@ export class Dashboards {
     private readonly data: DashboardFile,
     private readonly objects: ObjectsService,
     private readonly schema: CmdbSchema,
+    /** Who "my" dashlets are about. */
+    private readonly currentContact?: Pick<CurrentContact, "tryResolve">,
   ) {}
 
-  static fromFile(path: string, objects: ObjectsService, schema: CmdbSchema): Dashboards {
+  static fromFile(
+    path: string,
+    objects: ObjectsService,
+    schema: CmdbSchema,
+    currentContact?: Pick<CurrentContact, "tryResolve">,
+  ): Dashboards {
     let parsed: DashboardFile;
     try {
       parsed = JSON.parse(readFileSync(path, "utf8")) as DashboardFile;
@@ -123,11 +134,16 @@ export class Dashboards {
         `Could not read the dashboards file at ${path}. Run cmdb-schema/extract-dashboards.py. (${(error as Error).message})`,
       );
     }
-    return new Dashboards(parsed, objects, schema);
+    return new Dashboards(parsed, objects, schema, currentContact);
   }
 
-  static fromData(data: DashboardFile, objects: ObjectsService, schema: CmdbSchema): Dashboards {
-    return new Dashboards(data, objects, schema);
+  static fromData(
+    data: DashboardFile,
+    objects: ObjectsService,
+    schema: CmdbSchema,
+    currentContact?: Pick<CurrentContact, "tryResolve">,
+  ): Dashboards {
+    return new Dashboards(data, objects, schema, currentContact);
   }
 
   get ids(): string[] {
@@ -184,6 +200,18 @@ export class Dashboards {
     return labels?.[value] ?? value;
   }
 
+  /**
+   * Binds `:current_contact_id` to the signed-in person, as the "my" lists do.
+   * Left in, iTop would fill in the account the BFF signs in with. Someone
+   * with no linked contact owns nothing, so nothing matches: no record has the
+   * id -1, while 0 would list every record with no agent.
+   */
+  private async forViewer(oql: string): Promise<string> {
+    if (!oql.includes(CURRENT_CONTACT)) return oql;
+    const contactId = await this.currentContact?.tryResolve();
+    return oql.split(CURRENT_CONTACT).join(contactId ?? "-1");
+  }
+
   /** Computes one dashlet's data. The OQL is read here and never returned. */
   async compute(dashboardId: string, dashletId: string, options: ComputeOptions = {}): Promise<DashletData> {
     const d = this.dashlet(dashboardId, dashletId);
@@ -193,7 +221,7 @@ export class Dashboards {
     }
 
     const className = d.class ?? "Ticket";
-    const oql = d.oql ?? `SELECT ${className}`;
+    const oql = await this.forViewer(d.oql ?? `SELECT ${className}`);
 
     if (d.kind === "badge") {
       const result = await this.objects.list(className, { page: 1, limit: 1, oql, fields: "id" });
