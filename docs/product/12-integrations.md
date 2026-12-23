@@ -160,6 +160,7 @@ sequenceDiagram
 |---|---|---|
 | `MAIL_INTAKE_SOURCE` | off | `imap` or `graph` (real mailbox) or `mailpit` (local test mailbox only) |
 | `MAIL_GRAPH_TENANT_ID`, `_CLIENT_ID`, `_CLIENT_SECRET`, `_MAILBOX` | —, —, —, the address | Microsoft Graph app-only OAuth (`Mail.ReadWrite`, limited to the mailbox by an application access policy). The client secret is a secret: SSM / Key Vault |
+| `MAIL_GRAPH_FOLDER` | the Inbox | Read only this folder, so a second installation can share the mailbox. A missing folder is an error |
 | `MAIL_INTAKE_ADDRESS` | — | The support address; mail from it is never turned into a ticket |
 | `MAIL_INTAKE_IMAP_HOST`, `_PORT`, `_SECURE` | `outlook.office365.com`, `993`, TLS on 993 | IMAP server |
 | `MAIL_INTAKE_IMAP_USER` | the address | Mailbox login |

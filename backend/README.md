@@ -1315,7 +1315,7 @@ minutes before it expires). Code: `platform/auth/graph-mail.ts` (client and
 `GraphMailer`) and `GraphSource` in `modules/mail-intake/sources.ts`.
 
 - **Inbound** (`MAIL_INTAKE_SOURCE=graph`): unread messages in the mailbox's
-  Inbox, oldest first, at most `MAIL_INTAKE_BATCH`; each message's MIME
+  Inbox (or `MAIL_GRAPH_FOLDER`), oldest first, at most `MAIL_INTAKE_BATCH`; each message's MIME
   (`/messages/{id}/$value`) is parsed exactly as over IMAP, so the
   Message-ID, In-Reply-To/References and the ref in the subject thread
   replies the same way. Processed mail is marked read (`PATCH isRead`);
@@ -1338,6 +1338,7 @@ minutes before it expires). Code: `platform/auth/graph-mail.ts` (client and
 | `MAIL_GRAPH_TENANT_ID` | tenant id (GUID) or `contoso.onmicrosoft.com` |
 | `MAIL_GRAPH_CLIENT_ID` / `MAIL_GRAPH_CLIENT_SECRET` | the app registration and its secret |
 | `MAIL_GRAPH_MAILBOX` | mailbox read by intake; default `MAIL_INTAKE_ADDRESS` |
+| `MAIL_GRAPH_FOLDER` | read only this folder (its display name, at the top of the mailbox or inside the Inbox); default the Inbox. For a test installation sharing production's mailbox: a mailbox rule moves the test mail there. A missing folder is an error, never the Inbox |
 | `MAIL_GRAPH_SENDER` | mailbox sending outbound mail; default `MAIL_GRAPH_MAILBOX`, else `MAIL_FROM`'s address |
 | `MAIL_OUTBOUND` | `smtp` (default; on when `SMTP_HOST` is set) or `graph` |
 

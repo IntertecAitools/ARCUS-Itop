@@ -55,6 +55,53 @@ Fixed with an override in both `package.json` files, as for `parse5`: the latest
 
 Not covered: the release's own scanner (Trivy) was not run locally; the PR's checks run it. The frontend does not use the library and was not rerun.
 
+### 2026-12-23 — A library vulnerability that stopped PR #122's scans (domutils)
+
+CVE-2026-145164 and CVE-2026-145165 (`domutils` before 4.1.0) were published after the PR's earlier checks had passed. Not caused by the PR; `main` has them too. The packages that use it have no fixed release, so `domutils` ^4.1.0 is set as an override in `backend` and `docs-portal`. PR #125 made the same fix on `main` first; its package files are the ones kept.
+
+| What ran | Result | Notes |
+| --- | --- | --- |
+| Full backend suite, typecheck, build | ✅ 1534 passed, 0 failed, 1 skipped; clean | On the branch with `main` at 5b6cd4fe (PR #124) merged in |
+| Full backend suite in three parts, typecheck, with `main` at 2ccbfe5e (PR #126) merged in | ✅ 1,539 passed, 0 failed, 1 skipped; clean | A first run was cut off by a 110-second limit on a busy machine and marked `business-hours` as failed, with no error; it passed in the full run |
+| An HTML email turned into text (heading, table, list, link, Arabic) | ✅ | `mailparser` is what brings `domutils` in; only its feed function is used, which email does not call |
+| Documentation site build, English and Arabic | ✅ | |
+| Functions the older libraries call that version 4 removed | One: `isTag` | See below |
+
+Known limit in the documentation site: `cheerio` and `pretty-error` break with version 4 (`isTag` is gone). `cheerio` is used only by the blog, which is off (`blog: false`); `pretty-error` only colours build errors, and the build then shows the plain error instead. If the blog is ever switched on, revisit the override.
+
+Not covered here: the scans themselves, which run in the PR's checks.
+
+### 2026-12-22 (late night) — The Azure test installation, first install
+
+`https://intertec-servicedesk-test.uaenorth.cloudapp.azure.com`: one VM in UAE North (resource group `intertec-test`), release c34977b5, for other teams to learn on. Sending mail is on; reading mail is off until `MAIL_GRAPH_FOLDER` is released.
+
+| What ran | Result | Notes |
+| --- | --- | --- |
+| Install, then `post-deploy-smoke.sh` | ✅ 7/7 | |
+| From outside: HTTPS certificate, home and sign-in pages, HTTP to HTTPS, API without a sign-in | ✅ | 401 without a sign-in |
+| `admin` sign-in, right and wrong password | ✅ | Right: asks to set up two-step sign-in; wrong: 401 |
+| Temporary administrator: two-step setup, incidents, dashboards, knowledge, catalogue, FAQs, users; a ticket created and opened | ✅ all 200/201 | Account and ticket deleted afterwards |
+| Backup by hand | ✅ | Nightly at 02:00, kept on the VM only |
+| Password reset email through Microsoft Graph | ✅ | The user confirmed it arrived |
+| VM powered off and started | ✅ | The site came back by itself |
+
+Problems found, none in the product: the first temporary account was refused (403) because the test left out the "REST Services User" profile. `baseline.js apply` printed nothing more and never exited, which blocked Azure's Run command queue until it timed out: run it with a time limit. Two test runs 9 seconds after the restart failed because the database was still starting; the same test passed once it was up.
+
+Not covered: signed-in pages in a browser (checked through the API), a requester account, email to ticket, AI drafting (no key) and licensing (off).
+
+### 2026-12-22 (evening) — Reading one folder of the shared mailbox (`MAIL_GRAPH_FOLDER`)
+
+Branch `claude/mail-graph-folder`, from `main` at 9c855c3b. For the Azure test installation, which shares production's mailbox: it reads only its own folder, production keeps reading the Inbox.
+
+| What ran | Result | Notes |
+| --- | --- | --- |
+| Full backend suite | ✅ 1,498 passed, 0 failed, 1 skipped | 3 new tests: folder at the top of the mailbox, folder inside the Inbox, missing folder |
+| Typecheck, build | ✅ clean | |
+
+Bugs found: none in the feature. The first run of the two folder tests failed on a mistake in their own mock (path decoded in the wrong order), fixed before the commit. The first build was cut off by an 80-second limit while the suite used the whole CPU; run alone it passed.
+
+Not covered: a real Microsoft 365 mailbox (the folder and its rule do not exist yet) and the Azure installation itself, which is not created yet. The frontend is unchanged and was not rerun.
+
 ### 2026-12-22 (late night) — Imports take any common kind of file
 
 Branch `feature/import-any-file`, from `main` at cfef1c54.

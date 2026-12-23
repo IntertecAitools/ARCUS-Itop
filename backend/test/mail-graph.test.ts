@@ -288,6 +288,38 @@ describe("GraphSource (inbound)", () => {
     assert.deepEqual(noSleep.sleeps, [1000]);
   });
 
+  for (const [where, parent] of [
+    ["at the top of the mailbox", "/mailFolders"],
+    ["inside the Inbox", "/mailFolders/inbox/childFolders"],
+  ] as const) {
+    it(`reads only the configured folder, ${where}`, async () => {
+      const mock = graphMock((call) => {
+        const url = new URL(call.url);
+        const path = decodeURIComponent(url.pathname).replace("/v1.0/users/support@arcus.test", "");
+        if (path === "/mailFolders" || path === "/mailFolders/inbox/childFolders") {
+          assert.equal(url.searchParams.get("$filter"), "displayName eq 'Desk''s Test'");
+          return json(200, { value: path === parent ? [{ id: "FOLDER/1=" }] : [] });
+        }
+        if (path === "/mailFolders/FOLDER/1=/messages") {
+          return json(200, { value: [{ id: "AAMk-2", internetMessageId: "<reply@example.com>" }] });
+        }
+        return undefined;
+      });
+      const source = new GraphSource({ ...config, folder: "Desk's Test" }, { baseUrl: GRAPH, tokenUrl: TOKEN, fetch: mock.fn });
+      assert.deepEqual((await source.fetch(25)).map((m) => m.id), ["AAMk-2"]);
+      assert.ok(!mock.calls.some((c) => c.url.includes("/mailFolders/inbox/messages")));
+    });
+  }
+
+  it("fails when the configured folder is missing, and never reads the Inbox instead", async () => {
+    const mock = graphMock((call) =>
+      /\/(mailFolders|childFolders)\?/.test(call.url) ? json(200, { value: [] }) : undefined,
+    );
+    const source = new GraphSource({ ...config, folder: "Gone" }, { baseUrl: GRAPH, tokenUrl: TOKEN, fetch: mock.fn });
+    await assert.rejects(source.fetch(25), /no folder "Gone" \(MAIL_GRAPH_FOLDER\)/);
+    assert.ok(!mock.calls.some((c) => c.url.includes("/messages")));
+  });
+
   it("is what createMailSource builds for source graph", () => {
     const source = createMailSource({
       source: "graph",
@@ -350,6 +382,7 @@ describe("Graph mail configuration", () => {
     "MAIL_GRAPH_CLIENT_ID",
     "MAIL_GRAPH_CLIENT_SECRET",
     "MAIL_GRAPH_MAILBOX",
+    "MAIL_GRAPH_FOLDER",
     "MAIL_GRAPH_SENDER",
     "MAIL_OUTBOUND",
     "MAIL_FROM",
@@ -386,6 +419,8 @@ describe("Graph mail configuration", () => {
     });
     set({ MAIL_INTAKE_SOURCE: "graph", MAIL_INTAKE_ADDRESS: "a@x.com", MAIL_GRAPH_MAILBOX: "desk@x.com", ...graphEnv });
     assert.equal(mailIntakeConfig()!.graph!.mailbox, "desk@x.com");
+    set({ MAIL_INTAKE_SOURCE: "graph", MAIL_INTAKE_ADDRESS: "a@x.com", MAIL_GRAPH_FOLDER: " Servicedesk Test ", ...graphEnv });
+    assert.equal(mailIntakeConfig()!.graph!.folder, "Servicedesk Test");
   });
 
   it("names the missing or bad setting, never the secret", () => {

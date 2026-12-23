@@ -388,8 +388,12 @@ export interface MailIntakeConfig {
     /** Move processed messages here; else they are only marked read. */
     processedFolder?: string;
   };
-  /** Microsoft Graph: unread mail in the mailbox's Inbox, marked read when processed. */
-  graph?: GraphCredentials & { mailbox: string };
+  /** Microsoft Graph: unread mail in the mailbox's Inbox (or `folder`), marked read when processed. */
+  graph?: GraphCredentials & {
+    mailbox: string;
+    /** Display name of the only folder to read, for two installations sharing one mailbox. Absent: the Inbox. */
+    folder?: string;
+  };
 }
 
 /** Microsoft 365 app-only OAuth 2.0 (client credentials) for Graph mail (MAIL_GRAPH_*). */
@@ -767,7 +771,11 @@ export function mailIntakeConfig(): MailIntakeConfig | undefined {
   if (source === "graph") {
     const mailbox = optional("MAIL_GRAPH_MAILBOX", base.address).toLowerCase();
     if (!looksLikeAddress(mailbox)) throw new Error(`MAIL_GRAPH_MAILBOX is not an email address: "${mailbox}".`);
-    return { ...base, graph: { ...graphCredentials("MAIL_INTAKE_SOURCE=graph"), mailbox } };
+    const folder = optional("MAIL_GRAPH_FOLDER", "").trim();
+    return {
+      ...base,
+      graph: { ...graphCredentials("MAIL_INTAKE_SOURCE=graph"), mailbox, ...(folder ? { folder } : {}) },
+    };
   }
   const tenantId = optional("MAIL_INTAKE_OAUTH_TENANT_ID", "");
   const password = optional("MAIL_INTAKE_IMAP_PASSWORD", "");
