@@ -4,6 +4,39 @@ Every test run, newest last. Entries are appended automatically by `.claude/hook
 
 ## Sessions
 
+### 2026-12-23 (evening) — "My requests" on the Welcome dashboard
+
+Branch `fix/my-requests-box`, from `main` at 81db1370. On the live site the box failed each of the five times it was opened: iTop answered "Ambiguous filter code - found 'status'".
+
+| What ran | Result | Notes |
+| --- | --- | --- |
+| Full backend suite, typecheck, build | ✅ 1,536 passed, 0 failed, 1 skipped (1,537 total); clean | New: `dashboards-viewer.test.ts`, 5 tests |
+| The new tests against the old code | 4 of 5 fail, as they should | The fifth checks that no query asks for a parameter we do not fill in |
+| All 290 queries in `cmdb-schema/`, looked through for the same fault | Only this box | |
+
+Two causes, both fixed:
+
+- The box's query names `status` without its table. Limited to a customer, it runs inside another query on the same class, and iTop cannot tell which `status` is meant. `extract-dashboards.py` now writes the table's name in.
+- The box never said who was looking: `:current_contact_id` went to iTop as it was. It is now the signed-in person's contact; someone with no contact sees an empty box.
+
+Not covered: the frontend is unchanged and was not rerun. The fixed query had not yet run on a real iTop when this was written.
+
+### 2026-12-23 (afternoon) — Releases cfef1c54 and 81db1370 live
+
+`main` at cfef1c54 (PR #123, run 4d5d0ba2), then 81db1370 (PRs #124 and #125, run e94a88fd), both approved by the user. Run 01892b45 (5b6cd4fe) had failed its source scan and was replaced by e94a88fd.
+
+| What ran | Result | Notes |
+| --- | --- | --- |
+| Source scan of 81db1370 | ✅ passed, all four parts | The scan that stopped 5b6cd4fe |
+| Smoke tests from outside, both releases, staging and production | ✅ 3/3 each, first attempt | |
+| Production server, reading only | ✅ all six containers up, no restart of the BFF, no errors or warnings in its log | Checked about a minute after the deploy |
+| Library versions in the live BFF | ✅ `domutils` 4.1.2, `xlsx` 0.20.3, `unpdf` 3.1.0 | |
+| The live site from outside: the page, sign-in options, status | ✅ 200, operational | |
+| The new import reader's address, not signed in | ✅ 401 "Sign in to continue." | A made-up address beside it answers 404, so the new one is there |
+| By the user, signed in on the live site: an Intertec administrator's notification and approval rules, and a small import | ✅ "Both work" | Reported by the user; the kind of file and of record were not noted. The first import from the new screens into a real iTop |
+
+Not covered: a real email in or out after the deploy (the log shows no mail errors), and the less common import formats on the live site.
+
 ### 2026-12-23 — Library vulnerabilities that stopped the release (domutils)
 
 Branch `fix/domutils-cves`, from `main` at 5b6cd4fe. The release build of 5b6cd4fe (PR #124) failed its source scan: CVE-2026-145164 (memory) and CVE-2026-145165 (slow algorithm) in `domutils`, in the backend and the documentation site. The scan of the same lock files had passed on the PR the evening before. PR #124 did not add the library.
