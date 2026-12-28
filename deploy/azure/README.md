@@ -174,10 +174,16 @@ here (it applies the IRAOPS names).
 
 ### Its web address
 
+The Azure address is the permanent one (`terraform output app_url`); no own name
+is used (decided 2026-12-28). To add one later:
+
 `custom_domain` registers the name with Front Door; `terraform output
 dns_records` gives the two records the domain's owner adds. Once the
 certificate is issued, set `prod--APP-BASE-URL` and `prod--CORS-ORIGINS` to the
 new address (links in emails use it) and apply the settings as above.
+
+Removing a name takes two applies: first the routes without it, then the name.
+Azure refuses to delete one that a route still uses.
 
 ### Releases
 
