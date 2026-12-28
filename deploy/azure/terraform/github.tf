@@ -35,8 +35,8 @@ resource "azurerm_federated_identity_credential" "github" {
   subject   = each.value
 }
 
-# Release bundles, beside the backups. The build's role stops at this
-# container: it cannot reach a backup.
+# Bundles copied by hand for the move from AWS. The release workflow does not
+# use it: its bundles are images in the registry.
 resource "azurerm_storage_container" "releases" {
   count                 = var.registry_enabled ? 1 : 0
   name                  = "releases"
@@ -49,13 +49,6 @@ resource "azurerm_role_assignment" "github_images" {
   count                = length(local.github_jobs) > 0 ? 1 : 0
   scope                = azurerm_container_registry.main[0].id
   role_definition_name = "AcrPush"
-  principal_id         = azurerm_user_assigned_identity.github["build"].principal_id
-}
-
-resource "azurerm_role_assignment" "github_bundles" {
-  count                = length(local.github_jobs) > 0 ? 1 : 0
-  scope                = azurerm_storage_container.releases[0].id
-  role_definition_name = "Storage Blob Data Contributor"
   principal_id         = azurerm_user_assigned_identity.github["build"].principal_id
 }
 

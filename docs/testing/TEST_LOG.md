@@ -4,6 +4,18 @@ Every test run, newest last. Entries are appended automatically by `.claude/hook
 
 ## Sessions
 
+### 2026-12-28 (late night) — GitHub to Azure release connection prepared
+
+| What ran | Result | Notes |
+| --- | --- | --- |
+| GitHub environment `production` | ✅ | Required reviewer is set |
+| Release files from GitHub to the backup storage | ❌ design fault, fixed before use | The storage only admits the server; the files now travel as an image in the registry |
+| iTop tag of an unchanged iTop | ❌ differed, fixed before use | AWS hashed the raw Git contents, a checkout applies `iTop/.gitattributes` line endings. Raw contents give the running tag `ef1b1e407401a719` exactly |
+| actionlint, shellcheck, `test-deploy-servicedesk.sh`, `run-deploy.sh` with a stand-in for Azure | ✅ | A failed deploy is reported as failed |
+| Terraform plan of the two GitHub identities | ✅ 7 to add, 0 to change, 0 to destroy | Not applied |
+
+Not covered: the workflow on GitHub and a real deploy.
+
 ### 2026-12-28 (night) — Pull requests 127 and 128 merged, unused web address removed
 
 | What ran | Result | Notes |
