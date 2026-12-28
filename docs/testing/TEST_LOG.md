@@ -4,6 +4,28 @@ Every test run, newest last. Entries are appended automatically by `.claude/hook
 
 ## Sessions
 
+### 2026-12-28 (late night) — GitHub to Azure release connection prepared
+
+| What ran | Result | Notes |
+| --- | --- | --- |
+| GitHub environment `production` | ✅ | Required reviewer is set |
+| Release files from GitHub to the backup storage | ❌ design fault, fixed before use | The storage only admits the server; the files now travel as an image in the registry |
+| iTop tag of an unchanged iTop | ❌ differed, fixed before use | AWS hashed the raw Git contents, a checkout applies `iTop/.gitattributes` line endings. Raw contents give the running tag `ef1b1e407401a719` exactly |
+| actionlint, shellcheck, `test-deploy-servicedesk.sh`, `run-deploy.sh` with a stand-in for Azure | ✅ | A failed deploy is reported as failed |
+| Terraform: the two GitHub identities | ✅ 7 added, 0 changed, 0 destroyed | Each has one role: push images; run commands on the one server |
+
+Not covered: the workflow on GitHub and a real deploy.
+
+### 2026-12-28 (night) — Pull requests 127 and 128 merged, unused web address removed
+
+| What ran | Result | Notes |
+| --- | --- | --- |
+| CI on `main` after the merges | ✅ 11 of 11 | "Kubernetes chart" failed once: GitHub could not download the public schema files; passed on a rerun |
+| Outbound address scan on #128 | ✅ after a fix | It found the vault's address in a comment; removed (1ed3d92e) |
+| Live site while `servicedesk.intertecsys.com` was removed from Front Door | ✅ 80 of 80 requests answered 200 | The first try was refused by Azure (name still linked to the routes) and changed nothing |
+
+Not covered: a full Terraform plan (the key vault's firewall does not allow this computer's new internet address; only the web address parts were planned).
+
 ### 2026-12-28 (evening) — Mail on, restore fix, licence key and release process on Azure
 
 | What ran | Result | Notes |

@@ -174,10 +174,16 @@ here (it applies the IRAOPS names).
 
 ### Its web address
 
+The Azure address is the permanent one (`terraform output app_url`); no own name
+is used (decided 2026-12-28). To add one later:
+
 `custom_domain` registers the name with Front Door; `terraform output
 dns_records` gives the two records the domain's owner adds. Once the
 certificate is issued, set `prod--APP-BASE-URL` and `prod--CORS-ORIGINS` to the
 new address (links in emails use it) and apply the settings as above.
+
+Removing a name takes two applies: first the routes without it, then the name.
+Azure refuses to delete one that a route still uses.
 
 ### Releases
 
@@ -191,11 +197,10 @@ back to the previous release on a failure. To turn it on, in this order:
    Without reviewers every push would deploy unapproved.
 2. Set `github_repository` in `servicedesk.tfvars` and apply: two identities
    that only this repository can use. No password is stored.
-3. Set the repository variables: `AZURE_BUILD_CLIENT_ID` and
-   `AZURE_DEPLOY_CLIENT_ID` (`terraform output github_client_ids`),
-   `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, `AZURE_REGISTRY`,
-   `AZURE_BACKUP_ACCOUNT`, `AZURE_RESOURCE_GROUP`, `AZURE_SERVER`,
-   `AZURE_APP_URL`.
+3. Put the two ids of `terraform output github_client_ids` in the workflow file.
+
+Each release's server files travel as the image `servicedesk/release:<tag>`;
+GitHub has no access to the backup storage or the key vault.
 
 ### The licence key
 

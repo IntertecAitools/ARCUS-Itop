@@ -9,5 +9,5 @@ alert_short_name      = "servicedesk"
 address_space         = "10.41.0.0/16"
 release_agent_enabled = false
 registry_enabled      = true
-custom_domain         = "servicedesk.intertecsys.com"
 licence_key_enabled   = true
+github_repository     = "IntertecAitools/ARCUS-Itop"

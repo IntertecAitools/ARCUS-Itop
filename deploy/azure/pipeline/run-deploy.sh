@@ -1,18 +1,25 @@
 #!/usr/bin/env bash
 # Runs deploy-servicedesk.sh on the server and follows it to the end (a
 # managed run command: no open port, no key). Needs `az` signed in and
-# APP_TAG, ITOP_TAG, RESOURCE_GROUP, SERVER, REGISTRY, BACKUP_ACCOUNT.
+# APP_TAG, ITOP_TAG, RESOURCE_GROUP, SERVER and REGISTRY.
 # By hand, with an older APP_TAG and its ITOP_TAG, it goes back to a release.
 set -euo pipefail
-: "${APP_TAG:?}" "${ITOP_TAG:?}" "${RESOURCE_GROUP:?}" "${SERVER:?}" "${REGISTRY:?}" "${BACKUP_ACCOUNT:?}"
+: "${APP_TAG:?}" "${ITOP_TAG:?}" "${RESOURCE_GROUP:?}" "${SERVER:?}" "${REGISTRY:?}"
 [[ $APP_TAG =~ ^[0-9a-f]{12}$ && $ITOP_TAG =~ ^itop-[0-9a-f]{16}$ ]] || { echo "bad release tag" >&2; exit 2; }
 
 read -r -d '' SCRIPT <<EOF || true
 set -euo pipefail
-export HOME=/root AZCOPY_AUTO_LOGIN_TYPE=MSI
+export HOME=/root
 REL=/opt/arcus/releases/$APP_TAG
+IMAGE=$REGISTRY/servicedesk/release:$APP_TAG
 mkdir -p "\$REL"
-azcopy copy "https://$BACKUP_ACCOUNT.blob.core.windows.net/releases/$APP_TAG.tgz" "\$REL/bundle.tgz" --log-level ERROR > /dev/null
+TOKEN=\$(curl -fsS -H Metadata:true "http://169.254.169.254/metadata/identity/oauth2/token?api-version=2018-02-01&resource=https%3A%2F%2Fmanagement.azure.com%2F" | jq -r .access_token)
+curl -fsS "https://$REGISTRY/oauth2/exchange" --data-urlencode grant_type=access_token --data-urlencode "service=$REGISTRY" --data-urlencode "access_token=\$TOKEN" |
+  jq -r .refresh_token | docker login "$REGISTRY" -u 00000000-0000-0000-0000-000000000000 --password-stdin > /dev/null 2>&1
+docker pull -q "\$IMAGE" > /dev/null
+C=\$(docker create "\$IMAGE" none)
+docker cp "\$C:/bundle.tgz" "\$REL/bundle.tgz"
+docker rm "\$C" > /dev/null
 tar -xzf "\$REL/bundle.tgz" -C "\$REL" --no-same-owner
 bash "\$REL/deploy/azure/server/deploy-servicedesk.sh" "$APP_TAG" "$ITOP_TAG" "$REGISTRY" 2>&1
 EOF
