@@ -4,6 +4,58 @@ Every test run, newest last. Entries are appended automatically by `.claude/hook
 
 ## Sessions
 
+### 2026-12-28 (evening) — Mail on, restore fix, licence key and release process on Azure
+
+| What ran | Result | Notes |
+| --- | --- | --- |
+| Backup before turning mail on | ✅ 32 MB | |
+| Mail on `servicedesk-prod`: mailbox reached through Graph, one notification sent | ✅ | No unread mail was waiting; turning a new email into a ticket is not yet seen on Azure |
+| `deploy/dr/test-restore-files.sh` (new) | ✅ | Fails with the old container permissions, passes with the fix (`CHOWN`, `FOWNER`, `FSETID` for the `backup` service) |
+| `deploy/azure/server/test-deploy-servicedesk.sh` (new, stubbed) | ✅ | Good release, unhealthy release goes back, bad backup changes nothing, bad tag refused |
+| Backend tests on `claude/licence-key-vault` | ✅ 1,540 passed, 0 failed, 1 skipped | Typecheck and build pass |
+| A real signature from the new Key Vault key against the public key in the code | ✅ verifies | A test message, not a licence |
+| `api:check` | ⚠️ did not run | Needs a running local BFF and a login; no route changed |
+| Terraform plan with the GitHub identities on | ✅ previewed only, not applied | |
+
+Not covered: the release workflow on GitHub (it is off until its environment, identities and variables exist), a real deploy with `deploy-servicedesk.sh`, issuing a licence from the operator page with the new key, `servicedesk.intertecsys.com` (its DNS records are not there yet).
+
+### 2026-12-28 (afternoon) — Production restored on Azure (`servicedesk-prod`)
+
+The first Azure server, named `intertec-*`, was still empty; a second one was built with `servicedesk-*` names and the final AWS backup `20261228T065848Z` restored there. Same release as AWS (`2ccbfe5e93d4`, iTop `itop-ef1b1e407401a719`), same MySQL (8.4.6). Mail in and out is off, automatic closing is off, `itop-cron` is not started.
+
+| What ran | Result | Notes |
+| --- | --- | --- |
+| Terraform plan and apply | ✅ 31 added, 0 changed, 0 destroyed | No `intertec` or `iraops` resource name in the plan |
+| Backup files, AWS to Azure server | ✅ all SHA-256 sums match | |
+| Images in the Azure registry against AWS ECR (MySQL: Docker Hub) | ✅ 4 of 4 digests identical | |
+| Settings written to Key Vault and read back | ✅ 68 of 68 | 64 from AWS, 4 originals of paused settings under `held--` |
+| Restore, first attempt | ❌ iTop files: "Cannot change ownership" | See below |
+| Restore, second attempt | ✅ | 273 of 273 row counts (92,201 rows) and `CHECKSUM TABLE` values match AWS |
+| iTop files against the archive (`tar -d`) | ✅ identical, 1,751 files | |
+| `deploy/smoke/post-deploy-smoke.sh` | ✅ 7 passed, 0 failed | Includes the BFF signing in to iTop |
+| Backup taken on Azure, `verify-backup.sh`, copy to Azure Storage | ✅ OK, 32 MB, 9 files copied | |
+| Public address through Front Door | ✅ 200 in 5 rounds | 404 on some paths in the first minutes, while the route was being published |
+| Ports 22, 80, 443, 3306, 8088, 8089 from the internet | ✅ closed | |
+
+**Bug found (fixed the same evening, entry above):** `restore.sh` fails in the hardened `backup` container (`cap_drop: ALL`, SEC-06): `tar` may not give the files back to `www-data`. The databases load, then iTop's files stop half way. Worked around with `run --rm --cap-add CHOWN --cap-add FOWNER --cap-add FSETID backup restore <stamp>`.
+
+Not covered: a person signing in, opening tickets and attachments; mail; AI drafting; issuing a licence (the AWS key is not reachable from here); a restart of the server.
+
+### 2026-12-28 — The final AWS production backup, restored and compared
+
+For the move to Azure. Production had been stopped since 2026-12-25 13:25 UTC; it was started for the backup only, with the web, BFF, iTop and cron containers stopped within about a minute, then stopped again.
+
+| What ran | Result | Notes |
+| --- | --- | --- |
+| Final backup `20261228T065848Z`, checked by `deploy/verify-backup.sh` | ✅ OK, 32 MB | |
+| Row counts of every table, before and after the backup | ✅ identical: 273 tables, 92,201 rows | 244 in `itop`, 29 in `arcus_bff` |
+| The backup loaded into a throwaway MySQL 8.4.6, compared with the live database | ✅ 273 of 273 counts and `CHECKSUM TABLE` values match | The container and its volume were removed |
+| SHA-256 of the five files, server against S3 | ✅ identical | |
+
+The counts and checksums are kept with the backup (`table-counts.tsv`, `table-checksums.tsv`, `SHA256SUMS`), for the same comparison on Azure.
+
+Not covered: loading the backup into the MySQL version Azure will run, iTop's files archive beyond reading it, and the application running on the restored data.
+
 ### 2026-12-23 (evening) — "My requests" on the Welcome dashboard
 
 Branch `fix/my-requests-box`, from `main` at 81db1370. On the live site the box failed each of the five times it was opened: iTop answered "Ambiguous filter code - found 'status'".

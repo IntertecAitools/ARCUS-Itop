@@ -54,28 +54,30 @@ resource "azurerm_cdn_frontdoor_origin" "server" {
 }
 
 resource "azurerm_cdn_frontdoor_route" "app" {
-  name                          = "app"
-  cdn_frontdoor_endpoint_id     = azurerm_cdn_frontdoor_endpoint.app.id
-  cdn_frontdoor_origin_group_id = azurerm_cdn_frontdoor_origin_group.server.id
-  cdn_frontdoor_origin_ids      = [azurerm_cdn_frontdoor_origin.server.id]
-  patterns_to_match             = ["/*"]
-  supported_protocols           = ["Http", "Https"]
-  https_redirect_enabled        = true
-  forwarding_protocol           = "HttpOnly"
-  link_to_default_domain        = true
+  name                            = "app"
+  cdn_frontdoor_endpoint_id       = azurerm_cdn_frontdoor_endpoint.app.id
+  cdn_frontdoor_origin_group_id   = azurerm_cdn_frontdoor_origin_group.server.id
+  cdn_frontdoor_origin_ids        = [azurerm_cdn_frontdoor_origin.server.id]
+  patterns_to_match               = ["/*"]
+  supported_protocols             = ["Http", "Https"]
+  https_redirect_enabled          = true
+  forwarding_protocol             = "HttpOnly"
+  link_to_default_domain          = true
+  cdn_frontdoor_custom_domain_ids = azurerm_cdn_frontdoor_custom_domain.app[*].id
 }
 
 # Vite's fingerprinted bundles: safe to cache at the edge.
 resource "azurerm_cdn_frontdoor_route" "assets" {
-  name                          = "assets"
-  cdn_frontdoor_endpoint_id     = azurerm_cdn_frontdoor_endpoint.app.id
-  cdn_frontdoor_origin_group_id = azurerm_cdn_frontdoor_origin_group.server.id
-  cdn_frontdoor_origin_ids      = [azurerm_cdn_frontdoor_origin.server.id]
-  patterns_to_match             = ["/assets/*"]
-  supported_protocols           = ["Http", "Https"]
-  https_redirect_enabled        = true
-  forwarding_protocol           = "HttpOnly"
-  link_to_default_domain        = true
+  name                            = "assets"
+  cdn_frontdoor_endpoint_id       = azurerm_cdn_frontdoor_endpoint.app.id
+  cdn_frontdoor_origin_group_id   = azurerm_cdn_frontdoor_origin_group.server.id
+  cdn_frontdoor_origin_ids        = [azurerm_cdn_frontdoor_origin.server.id]
+  patterns_to_match               = ["/assets/*"]
+  supported_protocols             = ["Http", "Https"]
+  https_redirect_enabled          = true
+  forwarding_protocol             = "HttpOnly"
+  link_to_default_domain          = true
+  cdn_frontdoor_custom_domain_ids = azurerm_cdn_frontdoor_custom_domain.app[*].id
 
   cache {
     query_string_caching_behavior = "IgnoreQueryString"

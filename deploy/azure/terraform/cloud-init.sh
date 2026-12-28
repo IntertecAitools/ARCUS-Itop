@@ -1,5 +1,5 @@
 #!/bin/bash
-# First boot of the IRAOPS server: Docker, the AWS and Azure command-line
+# First boot of the server: Docker, the AWS and Azure command-line
 # tools, swap, the /opt/arcus layout, the nightly copy of backups to Azure
 # Storage, and the release agent. The application arrives with the first
 # approved release (deploy/azure/README.md).
@@ -62,6 +62,7 @@ SHELL=/bin/bash
 30 3 * * * root . /opt/arcus/state/azure.env && AZCOPY_AUTO_LOGIN_TYPE=MSI azcopy sync /opt/arcus/backups "https://$BACKUP_ACCOUNT.blob.core.windows.net/daily" --recursive --log-level ERROR >/dev/null
 CRON
 
+%{ if release_agent_enabled ~}
 # The release agent: every minute, asks whether a release was approved and
 # deploys it (deploy/azure/server/release-agent.sh; each release brings its
 # own copy, this one starts the first).
@@ -88,5 +89,6 @@ WantedBy=timers.target
 UNIT
 systemctl daemon-reload
 systemctl enable --now iraops-release.timer
+%{ endif ~}
 
 touch /opt/arcus/state/bootstrap.done
