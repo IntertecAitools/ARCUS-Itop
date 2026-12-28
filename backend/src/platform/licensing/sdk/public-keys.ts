@@ -50,8 +50,7 @@ export const INTERTEC_PUBLIC_KEYS: readonly TrustedKey[] = [
     ].join("\n"),
   },
   {
-    // Azure Key Vault key licence-signing (RSA 3072), created 2026-12-28:
-    // https://servicedesk-kv-v4ve2y.vault.azure.net/keys/licence-signing/f53f5e6bee264835804f87c7ac3e6a60
+    // Azure Key Vault key licence-signing (RSA 3072), created 2026-12-28.
     kid: "servicedesk-2026-1",
     alg: "RSA-PSS-SHA256",
     publicKeyPem: [
