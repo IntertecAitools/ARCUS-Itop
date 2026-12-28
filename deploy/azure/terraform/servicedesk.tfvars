@@ -10,4 +10,4 @@ address_space         = "10.41.0.0/16"
 release_agent_enabled = false
 registry_enabled      = true
 licence_key_enabled   = true
-github_repository     = "IntertecAitools/ARCUS-Itop"
+github_repository     = "IntertecAitools@318928703/ARCUS-Itop@1405536440"

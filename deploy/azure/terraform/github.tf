@@ -6,7 +6,7 @@
 # must exist WITH required reviewers. GitHub creates a missing environment
 # without any, and then every push to main would deploy unapproved.
 variable "github_repository" {
-  description = "owner/name of the repository whose release workflow deploys here. Empty for none."
+  description = "The repository whose release workflow deploys here, as GitHub names it in its identity token: owner@id/name@id. Empty for none."
   type        = string
   default     = ""
 }
