@@ -12,7 +12,7 @@ Every test run, newest last. Entries are appended automatically by `.claude/hook
 | Release files from GitHub to the backup storage | ❌ design fault, fixed before use | The storage only admits the server; the files now travel as an image in the registry |
 | iTop tag of an unchanged iTop | ❌ differed, fixed before use | AWS hashed the raw Git contents, a checkout applies `iTop/.gitattributes` line endings. Raw contents give the running tag `ef1b1e407401a719` exactly |
 | actionlint, shellcheck, `test-deploy-servicedesk.sh`, `run-deploy.sh` with a stand-in for Azure | ✅ | A failed deploy is reported as failed |
-| Terraform plan of the two GitHub identities | ✅ 7 to add, 0 to change, 0 to destroy | Not applied |
+| Terraform: the two GitHub identities | ✅ 7 added, 0 changed, 0 destroyed | Each has one role: push images; run commands on the one server |
 
 Not covered: the workflow on GitHub and a real deploy.
 
