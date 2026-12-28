@@ -119,7 +119,7 @@ resource "azurerm_linux_virtual_machine" "server" {
   resource_group_name             = azurerm_resource_group.main.name
   location                        = azurerm_resource_group.main.location
   size                            = var.vm_size
-  admin_username                  = "iraops"
+  admin_username                  = var.admin_username
   disable_password_authentication = true
   network_interface_ids           = [azurerm_network_interface.server.id]
   encryption_at_host_enabled      = false
@@ -128,7 +128,7 @@ resource "azurerm_linux_virtual_machine" "server" {
   tags                            = local.tags
 
   admin_ssh_key {
-    username   = "iraops"
+    username   = var.admin_username
     public_key = tls_private_key.unused.public_key_openssh
   }
 
@@ -154,7 +154,8 @@ resource "azurerm_linux_virtual_machine" "server" {
     key_vault      = azurerm_key_vault.main.name
     backup_account = azurerm_storage_account.backups.name
     # The release agent's first copy; every release brings its own after that.
-    release_agent_b64 = filebase64("${path.module}/../server/release-agent.sh")
+    release_agent_b64     = filebase64("${path.module}/../server/release-agent.sh")
+    release_agent_enabled = var.release_agent_enabled
   }))
 
   lifecycle {
@@ -168,7 +169,7 @@ resource "azurerm_linux_virtual_machine" "server" {
 resource "azurerm_monitor_action_group" "notify" {
   name                = "${var.project}-notify"
   resource_group_name = azurerm_resource_group.main.name
-  short_name          = "iraops"
+  short_name          = var.alert_short_name
   tags                = local.tags
 
   dynamic "email_receiver" {
@@ -185,7 +186,7 @@ resource "azurerm_monitor_metric_alert" "server_available" {
   name                = "${var.project}-server-available"
   resource_group_name = azurerm_resource_group.main.name
   scopes              = [azurerm_linux_virtual_machine.server.id]
-  description         = "The IRAOPS server is not available"
+  description         = "The ${var.display_name} server is not available"
   frequency           = "PT5M"
   window_size         = "PT15M"
   severity            = 1

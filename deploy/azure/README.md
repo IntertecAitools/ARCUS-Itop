@@ -142,6 +142,68 @@ Then:
    `tenants set` (docs/licensing-go-live.md) through Run command, and issue
    its licence on the Licences page.
 
+## Intertec Servicedesk production on Azure
+
+The same Terraform files also build Intertec's own production server, with
+separate names (`servicedesk-*`), network, secrets, backups and state. In a **separate
+checkout** (never the folder whose `.terraform` points at IRAOPS):
+
+```powershell
+cd deploy\azure\terraform
+# terraform.tfvars (not in Git): subscription_id, operator_ips, notify_emails
+terraform init -backend-config=servicedesk.backend.hcl
+terraform plan -var-file=servicedesk.tfvars -out=tfplan   # must name no iraops resource
+terraform apply tfplan
+```
+
+Its release agent is off (`release_agent_enabled = false`): it does not take
+releases from the AWS release bucket. Its images are in its own registry
+(`registry_enabled = true`), under `servicedesk/`.
+
+On the server, `servicedesk` is `docker compose` for the running release
+(`servicedesk ps`, `servicedesk logs bff`). The final AWS backup is kept in the
+storage container `aws-final`, which has no expiry (`daily` keeps 90 days).
+
+Mail, automatic closing and `itop-cron` have run here since 2026-12-28 11:10
+UTC. Only one installation may read the support mailbox: never start the AWS
+server's application, or a local copy with the production mail settings.
+
+After changing a setting in Key Vault: `servicedesk-settings`, then
+`servicedesk up -d`. `deploy/azure/server/deploy.sh` is IRAOPS's: do not run it
+here (it applies the IRAOPS names).
+
+### Its web address
+
+`custom_domain` registers the name with Front Door; `terraform output
+dns_records` gives the two records the domain's owner adds. Once the
+certificate is issued, set `prod--APP-BASE-URL` and `prod--CORS-ORIGINS` to the
+new address (links in emails use it) and apply the settings as above.
+
+### Releases
+
+`.github/workflows/azure-release.yml` replaces the AWS pipeline: each push to
+`main` is scanned, tested and built, waits for approval, then
+`deploy/azure/server/deploy-servicedesk.sh` backs up, deploys, checks, and goes
+back to the previous release on a failure. To turn it on, in this order:
+
+1. A repository administrator creates the environment `production` (Settings >
+   Environments) with **required reviewers**, limited to the `main` branch.
+   Without reviewers every push would deploy unapproved.
+2. Set `github_repository` in `servicedesk.tfvars` and apply: two identities
+   that only this repository can use. No password is stored.
+3. Set the repository variables: `AZURE_BUILD_CLIENT_ID` and
+   `AZURE_DEPLOY_CLIENT_ID` (`terraform output github_client_ids`),
+   `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, `AZURE_REGISTRY`,
+   `AZURE_BACKUP_ACCOUNT`, `AZURE_RESOURCE_GROUP`, `AZURE_SERVER`,
+   `AZURE_APP_URL`.
+
+### The licence key
+
+`licence-key.tf` makes the signing key in Key Vault (kid `servicedesk-2026-1`).
+Once a release that knows it is live, set `prod--LICENCE-SIGNER` to `keyvault`,
+`prod--LICENCE-KEY-VAULT-KEY` to `terraform output licence_key` and
+`prod--LICENCE-KEY-VAULT-KID` to `servicedesk-2026-1`.
+
 ## Mail and a domain, later
 
 Mail: the same settings as Intertec (`deploy/aws/README.md`, "Mail"), set with

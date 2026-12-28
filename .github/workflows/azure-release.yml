@@ -1,0 +1,129 @@
+# The release process of the Servicedesk production on Azure (it replaces the
+# AWS CodePipeline). Every push to main: scans and tests, the images to the
+# registry, then a wait for approval (the `production` environment's required
+# reviewers), then the deploy. deploy/azure/README.md, "Releases".
+#
+# No stored password: Azure trusts GitHub's identity for two jobs
+# (deploy/azure/terraform/github.tf). `build` may push images and bundles, from
+# main only; `deploy` may start the deploy, from the approved environment only.
+# Off until the repository variables below are set.
+name: Azure release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: azure-release
+  cancel-in-progress: false
+
+env:
+  REGISTRY: ${{ vars.AZURE_REGISTRY }}
+  BACKUP_ACCOUNT: ${{ vars.AZURE_BACKUP_ACCOUNT }}
+
+jobs:
+  build:
+    name: Scan, test, build
+    if: github.ref == 'refs/heads/main' && vars.AZURE_BUILD_CLIENT_ID != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      app_tag: ${{ steps.tags.outputs.app }}
+      itop_tag: ${{ steps.tags.outputs.itop }}
+    env:
+      NODE_IMAGE: public.ecr.aws/docker/library/node:24.22.1-alpine3.24
+      NGINX_IMAGE: public.ecr.aws/docker/library/nginx:1.30.7-alpine3.24
+      PHP_IMAGE: public.ecr.aws/docker/library/php:8.4-apache
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tags
+        id: tags
+        # As deploy/aws/buildspec-build.yml: an unchanged iTop keeps its tag.
+        run: |
+          echo "app=$(git rev-parse HEAD | cut -c1-12)" >> "$GITHUB_OUTPUT"
+          echo "itop=itop-$(find iTop itop-extensions docker/itop-prod docker/php.ini -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+      - name: Source scans
+        run: bash security/scan-source.sh
+      - name: Tests
+        run: |
+          for p in backend frontend; do
+            docker run --rm -v "$PWD":/src -w "/src/$p" "$NODE_IMAGE" sh -c "npm ci --no-audit --no-fund && npm run typecheck && npm test" &
+          done
+          wait -n && wait -n
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_BUILD_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Images (built, scanned, pushed; one already in the registry is only scanned)
+        env:
+          APP_TAG: ${{ steps.tags.outputs.app }}
+          ITOP_TAG: ${{ steps.tags.outputs.itop }}
+        run: |
+          az acr login -n "${REGISTRY%%.*}"
+          # A clean copy: the tests left their packages in the checkout.
+          SRC=$(mktemp -d); git archive HEAD | tar -x -C "$SRC"
+          image() { # name, tag, docker build arguments
+            local name=$1 ref="$REGISTRY/servicedesk/$1:$2"; shift 2
+            if docker manifest inspect "$ref" > /dev/null 2>&1; then
+              docker pull -q "$ref"
+              bash security/scan-image.sh "$name" "$ref"
+            else
+              (cd "$SRC" && docker build -t "$ref" "$@")
+              bash security/scan-image.sh "$name" "$ref"
+              docker push -q "$ref"
+            fi
+          }
+          image arcus-bff "$APP_TAG" -f backend/Dockerfile --build-arg NODE_IMAGE="$NODE_IMAGE" --build-arg ARCUS_RELEASE_DATE="$(date -u +%F)" .
+          image arcus-web "$APP_TAG" --build-arg NODE_IMAGE="$NODE_IMAGE" --build-arg NGINX_IMAGE="$NGINX_IMAGE" \
+            --build-arg VITE_BFF_URL=/api --build-arg VITE_APP_NAME=Intertec --build-arg VITE_PLATFORM_NAME=Servicedesk \
+            --build-arg VITE_DEFAULT_LOCALE=en frontend
+          image arcus-itop "$ITOP_TAG" -f docker/itop-prod/Dockerfile --build-arg PHP_IMAGE="$PHP_IMAGE" .
+          bash security/sbom-source.sh
+      - name: Release bundle
+        env:
+          APP_TAG: ${{ steps.tags.outputs.app }}
+        run: |
+          tar -czf bundle.tgz docker/docker-compose.prod.yml docker/backup docker/mysql-init deploy/azure/server \
+            deploy/smoke deploy/verify-backup.sh deploy/dr deploy/uninstall.sh
+          az storage blob upload --account-name "$BACKUP_ACCOUNT" -c releases -n "$APP_TAG.tgz" -f bundle.tgz --auth-mode login --overwrite -o none
+      - name: Scan reports and SBOMs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: security-reports
+          path: security-reports
+          if-no-files-found: ignore
+
+  deploy:
+    name: Deploy (needs approval)
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    environment:
+      name: production
+      url: ${{ vars.AZURE_APP_URL }}
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_DEPLOY_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Deploy
+        env:
+          APP_TAG: ${{ needs.build.outputs.app_tag }}
+          ITOP_TAG: ${{ needs.build.outputs.itop_tag }}
+          RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
+          SERVER: ${{ vars.AZURE_SERVER }}
+        run: bash deploy/azure/pipeline/run-deploy.sh

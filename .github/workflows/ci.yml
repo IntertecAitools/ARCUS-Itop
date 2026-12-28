@@ -352,6 +352,12 @@ jobs:
           for f in docker/itop-prod/*.sh docker/backup/*.sh docker/mysql-init/*.sh deploy/aws/server/monitoring/*.sh ops/diag/*.sh ops/capacity/*.sh ops/status/*.sh; do
             test -x "$f" || { echo "::error file=$f::not executable (git update-index --chmod=+x $f)"; exit 1; }
           done
+      - name: Azure deploy script (stubbed docker and Azure)
+        run: |
+          shellcheck -S warning deploy/azure/server/*servicedesk.sh deploy/azure/pipeline/run-deploy.sh deploy/dr/test-restore-files.sh
+          bash deploy/azure/server/test-deploy-servicedesk.sh
+      - name: The backup service can restore the engine's files
+        run: bash deploy/dr/test-restore-files.sh
       - name: Server monitoring jobs (stubbed aws and docker)
         run: bash deploy/aws/server/monitoring/test.sh
       - name: Ops-checks Lambda (synthetic checks, backup report)

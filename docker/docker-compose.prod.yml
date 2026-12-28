@@ -263,8 +263,9 @@ services:
     image: ${MYSQL_IMAGE:-mysql:8.4.13}
     restart: unless-stopped
     <<: *hardened
-    # Reads the engine's files (owned by www-data) to copy them.
-    cap_add: [DAC_OVERRIDE, DAC_READ_SEARCH]
+    # Reads the engine's files (owned by www-data) to copy them; `restore` gives
+    # them back to www-data, with their modes (CHOWN, FOWNER, FSETID).
+    cap_add: [CHOWN, DAC_OVERRIDE, DAC_READ_SEARCH, FOWNER, FSETID]
     entrypoint: ["/scripts/loop.sh"]
     env_file: ${ITOP_ENV_FILE:-itop.env}
     environment:

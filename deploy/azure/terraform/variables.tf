@@ -1,5 +1,5 @@
 variable "subscription_id" {
-  description = "The Azure subscription IRAOPS runs in."
+  description = "The Azure subscription the installation runs in."
   type        = string
 }
 
@@ -12,6 +12,31 @@ variable "location" {
 variable "project" {
   type    = string
   default = "iraops"
+}
+
+# The server's Linux user (port 22 is closed; nobody signs in with it).
+# Changing it on a running installation would replace the server.
+variable "admin_username" {
+  type    = string
+  default = "iraops"
+}
+
+# The name in alerts (short_name: at most 12 characters in SMS and email).
+variable "display_name" {
+  type    = string
+  default = "IRAOPS"
+}
+
+variable "alert_short_name" {
+  type    = string
+  default = "iraops"
+}
+
+# Install and start the release agent on first boot. False where releases do not come
+# from the AWS release bucket (servicedesk.tfvars).
+variable "release_agent_enabled" {
+  type    = bool
+  default = true
 }
 
 # 2 vCPUs and 8 GB, like the Intertec server (t3.large).
