@@ -9,7 +9,7 @@ import type { FastifyInstance } from "fastify";
 import type { Pool } from "mysql2/promise";
 import type { LicensingConfig } from "../../config/env.js";
 import { Sealer } from "../auth/seal.js";
-import { devSigner, kmsSigner, readDevPublicKey } from "./issuer/signers.js";
+import { devSigner, keyVaultSigner, kmsSigner, readDevPublicKey } from "./issuer/signers.js";
 import { MemoryRegisterStore, MySqlRegisterStore, type RegisterStore } from "./issuer/register.store.js";
 import { registerDeskRoutes } from "./desk.routes.js";
 import { registerActivationService, type ActivationOrders } from "./activation.service.js";
@@ -94,6 +94,7 @@ export function buildLicensing(
 
 function signerFor(config: NonNullable<LicensingConfig["signer"]>, devKeyDir: string): Signer {
   if (config.kind === "dev") return devSigner(devKeyDir);
+  if (config.kind === "keyvault") return keyVaultSigner({ keyUrl: config.keyUrl, kid: config.kid });
   const { keyId, kid, alg, region } = config;
   return kmsSigner({ keyId, kid, alg, ...(region ? { region } : {}) });
 }

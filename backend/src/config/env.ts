@@ -993,7 +993,8 @@ export interface LicensingConfig {
   /**
    * How the operator screen signs licences it issues (Build Guide, phase 6).
    * LICENCE_SIGNER=kms signs in AWS KMS (the server needs kms:Sign on the
-   * key); dev signs with the local development key, never on a production
+   * key); keyvault signs in Azure Key Vault (the server's managed identity
+   * needs Key Vault Crypto User on the key); dev signs with the local development key, never on a production
    * build. Absent on a production build without LICENCE_SIGNER: the screen
    * lists, re-issues nothing and revokes, and the CLI issues.
    */
@@ -1041,14 +1042,22 @@ function httpsUrl(name: string): string | undefined {
   return raw;
 }
 
-/** LICENCE_SIGNER and its KMS settings; undefined when unset on a production build. */
+/** LICENCE_SIGNER and its key settings; undefined when unset on a production build. */
 function signerConfig(keys: LicenceKeysConfig, fallback: "dev" | undefined): LicenceIssuerConfig["signer"] | undefined {
   const raw = optional("LICENCE_SIGNER", fallback ?? "");
   if (!raw) return undefined;
-  const kind = oneOf("LICENCE_SIGNER", raw as "dev" | "kms", ["dev", "kms"] as const);
+  const kind = oneOf("LICENCE_SIGNER", raw as "dev" | "kms" | "keyvault", ["dev", "kms", "keyvault"] as const);
   if (kind === "dev") {
-    if (!keys.allowDevKey) throw new Error("LICENCE_SIGNER=dev is refused on a production build: set LICENCE_SIGNER=kms.");
+    if (!keys.allowDevKey) throw new Error("LICENCE_SIGNER=dev is refused on a production build: set LICENCE_SIGNER=keyvault or kms.");
     return { kind: "dev" };
+  }
+  if (kind === "keyvault") {
+    const keyUrl = required("LICENCE_KEY_VAULT_KEY").replace(/\/+$/, "");
+    // With its version: a new version is a new key, which needs its own kid.
+    if (!/^https:\/\/[a-z0-9-]+\.vault\.azure\.net\/keys\/[A-Za-z0-9-]+\/[0-9a-f]{32}$/.test(keyUrl)) {
+      throw new Error("LICENCE_KEY_VAULT_KEY must be https://<vault>.vault.azure.net/keys/<name>/<version>.");
+    }
+    return { kind: "keyvault", keyUrl, kid: required("LICENCE_KEY_VAULT_KID") };
   }
   const region = optional("LICENCE_KMS_REGION", "");
   return {
@@ -1156,7 +1165,8 @@ export interface LicenceIssuerConfig {
   keys: LicenceKeysConfig;
   signer:
     | { kind: "dev" }
-    | { kind: "kms"; keyId: string; kid: string; alg: "Ed25519" | "RSA-PSS-SHA256"; region?: string };
+    | { kind: "kms"; keyId: string; kid: string; alg: "Ed25519" | "RSA-PSS-SHA256"; region?: string }
+    | { kind: "keyvault"; keyUrl: string; kid: string };
   /** The register: the BFF database (SESSION_STORE=mysql), else a local file. */
   register: { kind: "mysql"; store: Extract<SessionStoreConfig, { kind: "mysql" }> } | { kind: "file"; path: string };
 }

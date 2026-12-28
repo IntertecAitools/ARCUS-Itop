@@ -811,6 +811,7 @@ The step-by-step for Intertec's own production is in `docs/licensing-go-live.md`
 | --- | --- | --- |
 | `LICENSING` | `off` | `off`, `warn` or `enforce`. In SSM with the other settings. |
 | `LICENCE_SIGNER` | unset on the production image | The operator Licences page signs licences only when set: `kms`, with `LICENCE_KMS_KID`. The server may sign only after Terraform runs with `licence_server_signs = true` (off by default). Unset: the page lists and revokes, and the CLI issues. |
+| `LICENCE_KEY_VAULT_KEY`, `LICENCE_KEY_VAULT_KID` | unset | With `LICENCE_SIGNER=keyvault`: sign in Azure Key Vault with the server's managed identity. The key's full address with its version, and the kid of its public key in `sdk/public-keys.ts` (`servicedesk-2026-1`). A new key version needs a new kid and a release first. |
 | `LICENCE_CLUSTER_ID` | unset | Deployed in Kubernetes: the namespace UID, part of the licence binding. |
 | `LICENCE_ACTIVATION_URL` | unset | Deployed, online: Intertec's activation address (https). Unset: activation requests are files. |
 | `LICENCE_REVOCATION_URL` | unset | Deployed, online: Intertec's signed revocation list (https), fetched at start and daily. |

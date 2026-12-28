@@ -17,7 +17,9 @@
  *
  * Signing: LICENCE_SIGNER=dev (default; the local development key, kid
  * "dev", refused by production builds) or LICENCE_SIGNER=kms (AWS KMS, with
- * the licence-issuer role; LICENCE_KMS_KEY_ID, LICENCE_KMS_KID). Every
+ * the licence-issuer role; LICENCE_KMS_KEY_ID, LICENCE_KMS_KID) or
+ * LICENCE_SIGNER=keyvault (Azure Key Vault, on an Azure server with its
+ * managed identity; LICENCE_KEY_VAULT_KEY, LICENCE_KEY_VAULT_KID). Every
  * command writes to the licence register: the BFF database with
  * SESSION_STORE=mysql, else LICENCE_REGISTER_FILE.
  *
@@ -38,7 +40,7 @@ import { buildLicenceFields, IssueError, type IssueRequest } from "../platform/l
 import { activationIssueRequest, issueAndRegister, revocationListDocument } from "../platform/licensing/issuer/desk.js";
 import { readActivationRequest } from "../platform/licensing/activation.js";
 import { FileRegisterStore, MySqlRegisterStore, type RegisterStore } from "../platform/licensing/issuer/register.store.js";
-import { devSigner, ensureDevKey, kmsSigner, readDevPublicKey } from "../platform/licensing/issuer/signers.js";
+import { devSigner, ensureDevKey, keyVaultSigner, kmsSigner, readDevPublicKey } from "../platform/licensing/issuer/signers.js";
 import { verifyArcusLicence } from "../platform/licensing/licence.verify.js";
 import { checkBinding, LICENCE_TYPES, termStatus, verifyDocument, type LicenceType, type Signer } from "../platform/licensing/sdk/index.js";
 import { createDbPool } from "../shared/mysql-pool.js";
@@ -113,6 +115,7 @@ const date = (name: string) => {
 
 function signer(): Signer {
   if (config.signer.kind === "dev") return devSigner(config.keys.devKeyDir);
+  if (config.signer.kind === "keyvault") return keyVaultSigner({ keyUrl: config.signer.keyUrl, kid: config.signer.kid });
   const { keyId, kid, alg, region } = config.signer;
   return kmsSigner({ keyId, kid, alg, ...(region ? { region } : {}) });
 }

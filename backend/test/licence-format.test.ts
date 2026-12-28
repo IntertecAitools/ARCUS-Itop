@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { createPublicKey } from "node:crypto";
+import { constants, createHash, createPublicKey, generateKeyPairSync, privateEncrypt, randomBytes, type KeyObject } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, it } from "node:test";
@@ -21,7 +21,7 @@ import {
 import { EDITION_FEATURES, EDITIONS, FEATURES, entitlementsFor, lowestEditionWith } from "../src/platform/licensing/editions.js";
 import { buildLicenceFields, endOfTerm, IssueError } from "../src/platform/licensing/issuer/issue.js";
 import { MemoryRegisterStore } from "../src/platform/licensing/issuer/register.store.js";
-import { kmsSignInput, kmsSigner } from "../src/platform/licensing/issuer/signers.js";
+import { keyVaultSigner, kmsSignInput, kmsSigner } from "../src/platform/licensing/issuer/signers.js";
 import { trustedKeys, verifyArcusLicence } from "../src/platform/licensing/licence.verify.js";
 import { BASE_REQUEST, TEST_KEYS, rsaTestKey, tamper, testLicence } from "./licence-helpers.js";
 
@@ -287,21 +287,73 @@ describe("issuing", () => {
     assert.equal(verify(text, [key]).ok, true);
     assert.equal(parseLicenceFile(text).label, "ARCUS");
   });
+
+  it("asks Key Vault to sign the SHA-256 digest, with the server's identity", async () => {
+    const pair = generateKeyPairSync("rsa", { modulusLength: 3072 });
+    const key = { kid: "kv-test", alg: "RSA-PSS-SHA256" as const, publicKeyPem: pair.publicKey.export({ type: "spki", format: "pem" }).toString() };
+    const keyUrl = "https://v.vault.azure.net/keys/k/0123456789abcdef0123456789abcdef";
+    const calls: string[] = [];
+    // A stand-in for Azure: a token, then PSS over the digest it is given.
+    const azure = (async (url: string, init: RequestInit) => {
+      calls.push(url);
+      if (url.startsWith("http://169.254.169.254/")) {
+        assert.equal(new Headers(init.headers).get("metadata"), "true");
+        return Response.json({ access_token: "tok" });
+      }
+      assert.equal(new Headers(init.headers).get("authorization"), "Bearer tok");
+      const body = JSON.parse(String(init.body)) as { alg: string; value: string };
+      assert.equal(body.alg, "PS256");
+      const digest = Buffer.from(body.value, "base64url");
+      assert.equal(digest.length, 32);
+      return Response.json({ value: signPssDigest(pair.privateKey, digest).toString("base64url") });
+    }) as unknown as typeof fetch;
+    const { text } = await testLicence({}, keyVaultSigner({ keyUrl, kid: key.kid }, azure));
+    assert.equal(verify(text, [key]).ok, true);
+    assert.equal(calls[1], `${keyUrl}/sign?api-version=7.4`);
+
+    const refused = (async () => new Response("", { status: 403 })) as unknown as typeof fetch;
+    await assert.rejects(keyVaultSigner({ keyUrl, kid: key.kid }, refused).sign(Buffer.from("m")), /answered HTTP 403/);
+  });
 });
 
-describe("the production signing key", () => {
-  it("is trusted by every build: RSA 3072 from KMS, kid arcus-2026-1", () => {
+/** RSASSA-PSS (SHA-256, 32-byte salt) over a digest, as Key Vault does: Node only signs whole messages. */
+function signPssDigest(privateKey: KeyObject, digest: Buffer): Buffer {
+  const { modulusLength } = privateKey.asymmetricKeyDetails!;
+  const emLen = Math.ceil((modulusLength! - 1) / 8);
+  const salt = randomBytes(32);
+  const h = createHash("sha256").update(Buffer.alloc(8)).update(digest).update(salt).digest();
+  const db = Buffer.concat([Buffer.alloc(emLen - 32 - 32 - 2), Buffer.from([1]), salt]);
+  const mask = Buffer.concat(
+    Array.from({ length: Math.ceil(db.length / 32) }, (_, i) => {
+      const counter = Buffer.alloc(4);
+      counter.writeUInt32BE(i);
+      return createHash("sha256").update(h).update(counter).digest();
+    }),
+  );
+  const masked = Buffer.from(db.map((b, i) => b ^ mask[i]!));
+  masked[0]! &= 0xff >> (8 * emLen - (modulusLength! - 1));
+  return privateEncrypt({ key: privateKey, padding: constants.RSA_NO_PADDING }, Buffer.concat([masked, h, Buffer.from([0xbc])]));
+}
+
+describe("the production signing keys", () => {
+  it("are trusted by every build: RSA 3072, from AWS KMS and from Azure Key Vault", () => {
     const prod = trustedKeys({ allowDevKey: false }).filter((k) => k.kid !== "dev");
-    assert.deepEqual(prod.map((k) => [k.kid, k.alg]), [["arcus-2026-1", "RSA-PSS-SHA256"]]);
-    const key = createPublicKey(prod[0]!.publicKeyPem);
-    assert.deepEqual([key.asymmetricKeyType, key.asymmetricKeyDetails?.modulusLength], ["rsa", 3072]);
+    assert.deepEqual(prod.map((k) => [k.kid, k.alg]), [
+      ["arcus-2026-1", "RSA-PSS-SHA256"],
+      ["servicedesk-2026-1", "RSA-PSS-SHA256"],
+    ]);
+    for (const { publicKeyPem } of prod) {
+      const key = createPublicKey(publicKeyPem);
+      assert.deepEqual([key.asymmetricKeyType, key.asymmetricKeyDetails?.modulusLength], ["rsa", 3072]);
+    }
   });
 
   it("refuses a licence that claims its kid but was signed by another key", async () => {
     const { signer } = rsaTestKey();
-    const forged = { ...signer, kid: "arcus-2026-1" };
-    const { text } = await testLicence({}, forged);
-    assert.equal(verify(text, trustedKeys({ allowDevKey: false })).ok, false);
+    for (const kid of ["arcus-2026-1", "servicedesk-2026-1"]) {
+      const { text } = await testLicence({}, { ...signer, kid });
+      assert.equal(verify(text, trustedKeys({ allowDevKey: false })).ok, false);
+    }
   });
 });
 
