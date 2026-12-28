@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { KMSClient, SignCommand, type SignCommandInput, type SigningAlgorithmSpec } from "@aws-sdk/client-kms";
@@ -83,6 +84,46 @@ export function kmsSigner(options: KmsSignerOptions, client?: KmsSignClient): Si
       const { Signature } = await kms.send(new SignCommand(kmsSignInput(options, data)));
       if (!Signature?.length) throw new Error("KMS returned no signature.");
       return Buffer.from(Signature);
+    },
+  };
+}
+
+export interface KeyVaultSignerOptions {
+  /** The key's address, https://<vault>.vault.azure.net/keys/<name>/<version>. */
+  keyUrl: string;
+  /** The kid licences signed with this key carry; its public key is in sdk/public-keys.ts. */
+  kid: string;
+}
+
+const IMDS_TOKEN =
+  "http://169.254.169.254/metadata/identity/oauth2/token?api-version=2018-02-01&resource=https%3A%2F%2Fvault.azure.net";
+const KEY_VAULT_TIMEOUT_MS = 15_000;
+
+/**
+ * Signs in Azure Key Vault with the server's managed identity (it needs Key
+ * Vault Crypto User on the key). The private key never leaves the vault. Key
+ * Vault signs a digest: PS256 is RSA-PSS over SHA-256 with a 32-byte salt,
+ * what the verifier expects. `fetcher` lets the tests stand in for Azure.
+ */
+export function keyVaultSigner(options: KeyVaultSignerOptions, fetcher: typeof fetch = fetch): Signer {
+  const call = async (what: string, url: string, init: RequestInit): Promise<Record<string, unknown>> => {
+    const response = await fetcher(url, { ...init, signal: AbortSignal.timeout(KEY_VAULT_TIMEOUT_MS) });
+    if (!response.ok) throw new Error(`${what} answered HTTP ${response.status}.`);
+    return (await response.json()) as Record<string, unknown>;
+  };
+  return {
+    kid: options.kid,
+    alg: "RSA-PSS-SHA256",
+    async sign(data) {
+      const token = (await call("The server's managed identity", IMDS_TOKEN, { headers: { Metadata: "true" } }))["access_token"];
+      if (typeof token !== "string" || !token) throw new Error("The server's managed identity gave no token.");
+      const { value } = await call("Key Vault", `${options.keyUrl}/sign?api-version=7.4`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+        body: JSON.stringify({ alg: "PS256", value: createHash("sha256").update(data).digest("base64url") }),
+      });
+      if (typeof value !== "string" || !value) throw new Error("Key Vault returned no signature.");
+      return Buffer.from(value, "base64url");
     },
   };
 }

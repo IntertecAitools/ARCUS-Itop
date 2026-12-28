@@ -15,6 +15,11 @@ import type { Algorithm } from "./format.js";
  *     --query PublicKey --output text | base64 -d | openssl pkey -pubin -inform DER
  *
  * Licences signed with it carry kid `arcus-2026-1` (LICENCE_KMS_KID).
+ *
+ * AWS is being left: new licences are signed in Azure Key Vault, kid
+ * `servicedesk-2026-1` (LICENCE_KEY_VAULT_KID; deploy/azure/terraform/
+ * licence-key.tf). The AWS key stays here so that licences already issued
+ * keep verifying: that needs only its public half.
  */
 export interface TrustedKey {
   kid: string;
@@ -40,6 +45,25 @@ export const INTERTEC_PUBLIC_KEYS: readonly TrustedKey[] = [
       "Gz73OsFB7nWAr7JG/j7s7n8E2N9gPryK5rWUd822u+KfAcHGcr0YjLBcK1cmaLKF",
       "snjISMa5MxeXvBr1uaSAEHpi8KKpAQJKc7ynfvZRcDjLuwBcG/Cvgh8zicY8Mv3K",
       "8Di5tHRrBBXKCeNyVZ0Xhy64I5zplyx4AqBsj0tGpfW9AgMBAAE=",
+      "-----END PUBLIC KEY-----",
+      "",
+    ].join("\n"),
+  },
+  {
+    // Azure Key Vault key licence-signing (RSA 3072), created 2026-12-28.
+    kid: "servicedesk-2026-1",
+    alg: "RSA-PSS-SHA256",
+    publicKeyPem: [
+      "-----BEGIN PUBLIC KEY-----",
+      "MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAweyWGBScXOqlUhAq1lGW",
+      "XHudNN7P01u4kZvDjohrzZvH6Fl3tftva4p7p/GnrAI359D5cYt1moLZ+Hnmimok",
+      "vdpIkZzZwVP2+7PAodoHCSIfoojtnH8/Ae4bXCyrGf+i7sARppqpp/M7gR8BJwn7",
+      "0VGoUOXSEPLMowsspC+2qOt0Q2o5H6DM4xjQ+6R3BcW14Nnt4E7EUAi8pKq0xJeA",
+      "EPlidwOYS/maHha4QMqi8Vywr6hpBaVu1KZAIaJCaUVdNgxx8YivbWyI+bXNUfKJ",
+      "YsYEt/dXKSNVf4PlKP1nYmwTNTlVqdFoEJYjY88wb77hLobG0yVrYwFwz6mzO/U4",
+      "a+8ZLSyOpkwHqv7xjjLxix3pjBVqd8y5Dr+CE6umqzvddNd/NfwXsRp6H/wcwH0k",
+      "yZFhmV9uL8eij+ehIK0WWFzKti1HeRdN67IqO4Ws0zHEblNYtN54H79Tp9TfPZrP",
+      "149jyeJd2mgHbBagsBM5QXXMIGobuZWkjNqlH9BztHo1AgMBAAE=",
       "-----END PUBLIC KEY-----",
       "",
     ].join("\n"),
