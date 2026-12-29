@@ -205,9 +205,11 @@ GitHub has no access to the backup storage or the key vault.
 ### The licence key
 
 `licence-key.tf` makes the signing key in Key Vault (kid `servicedesk-2026-1`).
-Once a release that knows it is live, set `prod--LICENCE-SIGNER` to `keyvault`,
-`prod--LICENCE-KEY-VAULT-KEY` to `terraform output licence_key` and
-`prod--LICENCE-KEY-VAULT-KID` to `servicedesk-2026-1`.
+The server signs with it since 2026-12-29: `prod--LICENCE-SIGNER` is `keyvault`,
+with `prod--LICENCE-KEY-VAULT-KEY` (`terraform output licence_key`) and
+`prod--LICENCE-KEY-VAULT-KID`. Licences signed in AWS (`arcus-2026-1`) keep
+verifying. An installation accepts new licences only from a release that has
+the new public key (6a8274d8309d or later): update IRAOPS before issuing to it.
 
 ## Mail and a domain, later
 

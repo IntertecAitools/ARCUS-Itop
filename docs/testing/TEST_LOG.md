@@ -4,6 +4,17 @@ Every test run, newest last. Entries are appended automatically by `.claude/hook
 
 ## Sessions
 
+### 2026-12-29 — Licences signed with the Azure key on the live server
+
+| What ran | Result | Notes |
+| --- | --- | --- |
+| A test message signed from the live BFF container, before the switch | ✅ verifies | 170 ms |
+| Switch to `LICENCE_SIGNER=keyvault`, BFF restarted | ✅ healthy in seconds | Only the three licence settings changed |
+| A complete licence signed with the live settings | ✅ accepted; a tampered copy refused (signature) | Kept in memory only: the register still has 2 entries |
+| The two licences signed in AWS (ARC-2026-000001, -000002) | ✅ both verify; state `valid` | No AWS needed |
+
+Not covered: issuing from the operator Licences page in a browser; IRAOPS (it does not have the new public key yet).
+
 ### 2026-12-29 — First release through GitHub to Azure
 
 | What ran | Result | Notes |
