@@ -4,6 +4,18 @@ Every test run, newest last. Entries are appended automatically by `.claude/hook
 
 ## Sessions
 
+### 2026-12-29 — Mail on Azure: old AWS address in the notification templates
+
+| What ran | Result | Notes |
+| --- | --- | --- |
+| Outgoing mail on the live server | ✅ 75 sent, none pending or failed | |
+| Incoming mail | ✅ an email updated a ticket today | |
+| Old address in the live settings and databases | ❌ 17 email templates, 1 in-app notification | The link gave 504; 27 emails had gone out with it since the move |
+| Backup and its check, then the replacement in one transaction | ✅ 17 + 1 changed, 0 old left | All 21 bodies match the expected text; both new links' site answers 200 |
+| Test site and IRAOPS templates | ✅ no old address | |
+
+Not covered: a new ticket created from an email on Azure; opening the link from a received email.
+
 ### 2026-12-29 — One release process for production, IRAOPS and the test site
 
 | What ran | Result | Notes |

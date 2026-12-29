@@ -179,6 +179,11 @@ dns_records` gives the two records the domain's owner adds. Once the
 certificate is issued, set `prod--APP-BASE-URL` and `prod--CORS-ORIGINS` to the
 new address (links in emails use it) and apply the settings as above.
 
+The notification templates hold the address in their text, so changing the
+setting does not change them: replace the old address in `priv_action_email`
+(`body`) and `priv_action_newsroom` (`url`) too. After the move from AWS, 17 and
+1 of them still had the old one (put right on 2026-12-29).
+
 Removing a name takes two applies: first the routes without it, then the name.
 Azure refuses to delete one that a route still uses.
 
