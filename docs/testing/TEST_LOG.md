@@ -4,6 +4,58 @@ Every test run, newest last. Entries are appended automatically by `.claude/hook
 
 ## Sessions
 
+### 2026-12-29 — Mail on Azure: old AWS address in the notification templates
+
+| What ran | Result | Notes |
+| --- | --- | --- |
+| Outgoing mail on the live server | ✅ 75 sent, none pending or failed | |
+| Incoming mail | ✅ an email updated a ticket today | |
+| Old address in the live settings and databases | ❌ 17 email templates, 1 in-app notification | The link gave 504; 27 emails had gone out with it since the move |
+| Backup and its check, then the replacement in one transaction | ✅ 17 + 1 changed, 0 old left | All 21 bodies match the expected text; both new links' site answers 200 |
+| Test site and IRAOPS templates | ✅ no old address | |
+
+| Test email sent straight from the mailbox | ✅ arrived, link opens (user) | Plain, because it skipped the app's design step |
+| Test email through the app's mail relay | ✅ accepted and sent | "Ticket received" template, one recipient; the first try was refused for a wrong user name and sent nothing |
+| Test email from the user to the support mailbox | ❌ never reached the mailbox | Not in Inbox or Junk at 15:01 UAE time |
+
+Not covered: a new ticket created from an email on Azure.
+
+### 2026-12-29 — One release process for production, IRAOPS and the test site
+
+| What ran | Result | Notes |
+| --- | --- | --- |
+| `base-images.sh` with a stand-in `docker` | ✅ 4 cases | First registry answers; one image refused; two registries refuse; all refuse (stops with an error) |
+| The three base images on `mirror.gcr.io` | ✅ 200 for each | Same tags |
+| `test-deploy-servicedesk.sh` in a Linux container | ✅ all passed | New: IRAOPS gets its names, and goes back to the AWS-built images it ran; the test site keeps its settings |
+| `itop-tag.sh` for HEAD and 6a8274d8309d | ✅ `itop-ef1b1e407401a719` | The live tag |
+| actionlint (6 workflows), shellcheck | ✅ clean | |
+| Terraform plan, access for the two servers | ✅ 4 to add, 1 to change, 0 to destroy | Not applied yet |
+
+Not covered: a real release to IRAOPS or the test site; the IRAOPS licence key (not created yet); AI drafting through Microsoft Foundry.
+
+### 2026-12-29 — Licences signed with the Azure key on the live server
+
+| What ran | Result | Notes |
+| --- | --- | --- |
+| A test message signed from the live BFF container, before the switch | ✅ verifies | 170 ms |
+| Switch to `LICENCE_SIGNER=keyvault`, BFF restarted | ✅ healthy in seconds | Only the three licence settings changed |
+| A complete licence signed with the live settings | ✅ accepted; a tampered copy refused (signature) | Kept in memory only: the register still has 2 entries |
+| The two licences signed in AWS (ARC-2026-000001, -000002) | ✅ both verify; state `valid` | No AWS needed |
+
+Not covered: issuing from the operator Licences page in a browser; IRAOPS (it does not have the new public key yet).
+
+### 2026-12-29 — First release through GitHub to Azure
+
+| What ran | Result | Notes |
+| --- | --- | --- |
+| Azure release, build, first try | ❌ sign-in to Azure refused (AADSTS700213) | GitHub's identity now carries the owner's and repository's ids; the two federated credentials were corrected |
+| Azure release, build, second try | ✅ | Backend 1,540 passed, 0 failed, 1 skipped; frontend 455 passed; scans pass |
+| Dry run on the server: fetch, unpack, compose configuration | ✅ | Nothing started |
+| Deploy of 6a8274d8309d, approved by a person | ✅ in about a minute (04:48:19 to 04:49:21 UTC) | Backup taken, checked and copied first; iTop not upgraded; smoke 7 of 7 |
+| After the deploy | ✅ | All containers healthy, 551 tickets as before, mail settings unchanged, no errors in the BFF log |
+
+Not covered: going back to the previous release on the real server (stubbed test only), a ticket created from a new email on Azure, issuing a licence with the new key.
+
 ### 2026-12-28 (late night) — GitHub to Azure release connection prepared
 
 | What ran | Result | Notes |

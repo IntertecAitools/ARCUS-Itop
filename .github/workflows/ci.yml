@@ -65,9 +65,20 @@ jobs:
           cache-dependency-path: backend/package-lock.json
       - run: npm ci
         working-directory: backend
+      # Shared runners hit the download limit of a public registry now and then:
+      # take the same official image from the next one.
+      - name: Node image
+        run: |
+          for from in public.ecr.aws/docker/library mirror.gcr.io/library docker.io/library; do
+            if docker pull -q "$from/node:24-bookworm-slim"; then
+              docker tag "$from/node:24-bookworm-slim" node-offline
+              exit 0
+            fi
+          done
+          exit 1
       - name: Activation tests with no network
         run: |
-          docker run --rm --network none -v "$PWD":/src -w /src/backend public.ecr.aws/docker/library/node:24-bookworm-slim sh -c '
+          docker run --rm --pull never --network none -v "$PWD":/src -w /src/backend node-offline sh -c '
             node -e "require(\"dns\").lookup(\"github.com\", (e) => { if (!e) { console.error(\"network present\"); process.exit(1) } console.log(\"no network: \" + e.code) })" &&
             node -e "fetch(\"https://1.1.1.1\").then(() => process.exit(1), (e) => console.log(\"no route: \" + (e.cause?.code || e.message)))" &&
             node --import tsx --test test/licence-activation.test.ts'
@@ -219,6 +230,8 @@ jobs:
       PHP_IMAGE: public.ecr.aws/docker/library/php:8.4-apache
     steps:
       - uses: actions/checkout@v4
+      - name: Base images (from the first registry that answers)
+        run: bash .github/scripts/base-images.sh
       - name: Build
         run: |
           docker build -f backend/Dockerfile --build-arg NODE_IMAGE="$NODE_IMAGE" -t arcus-bff:ci .

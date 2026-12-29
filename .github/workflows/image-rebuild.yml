@@ -34,6 +34,8 @@ jobs:
       PHP_IMAGE: public.ecr.aws/docker/library/php:8.4-apache
     steps:
       - uses: actions/checkout@v4
+      - name: Base images (from the first registry that answers)
+        run: bash .github/scripts/base-images.sh
       - name: Date
         id: date
         run: echo "day=$(date -u +%F)" >> "$GITHUB_OUTPUT"

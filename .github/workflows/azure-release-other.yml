@@ -1,0 +1,74 @@
+# Puts a version that is already built (azure-release.yml) on IRAOPS or on the
+# test site. Started by hand: Actions -> this workflow -> Run workflow. It then
+# waits for the same approval as production. deploy/azure/README.md, "Releases".
+name: Azure release to IRAOPS or the test site
+
+on:
+  workflow_dispatch:
+    inputs:
+      site:
+        description: Where
+        type: choice
+        options: [test-site, iraops]
+        required: true
+      version:
+        description: Version (12 characters); empty for the newest on main
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: azure-release-${{ inputs.site }}
+  cancel-in-progress: false
+
+jobs:
+  version:
+    name: ${{ inputs.site }}
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      app: ${{ steps.tags.outputs.app }}
+      itop: ${{ steps.tags.outputs.itop }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Version
+        id: tags
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          VERSION=${VERSION:-$(git rev-parse HEAD | cut -c1-12)}
+          [[ $VERSION =~ ^[0-9a-f]{12}$ ]] || { echo "::error::a version is 12 characters, 0-9 and a-f"; exit 1; }
+          git merge-base --is-ancestor "$VERSION" HEAD || { echo "::error::$VERSION is not on main"; exit 1; }
+          ITOP=$(bash .github/scripts/itop-tag.sh "$VERSION")
+          printf 'app=%s\nitop=%s\n' "$VERSION" "$ITOP" >> "$GITHUB_OUTPUT"
+          echo "**$VERSION** (iTop $ITOP), from $(git log -1 --format=%cs "$VERSION")" >> "$GITHUB_STEP_SUMMARY"
+
+  deploy:
+    name: Deploy to ${{ inputs.site }} (needs approval)
+    needs: version
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    environment: production
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/login@v2
+        with:
+          client-id: 91f02987-6f52-44ff-ac6a-30c7f38c2ce6
+          tenant-id: 12e57194-c7cc-4377-95f1-e60cfd8cb016
+          subscription-id: d79d61b5-9ef4-47e3-b5d6-3f2946484210
+      - name: Deploy
+        env:
+          APP_TAG: ${{ needs.version.outputs.app }}
+          ITOP_TAG: ${{ needs.version.outputs.itop }}
+          REGISTRY: servicedeskregistryv4ve2y.azurecr.io
+          RESOURCE_GROUP: ${{ inputs.site == 'iraops' && 'iraops-prod' || 'intertec-test' }}
+          SERVER: ${{ inputs.site == 'iraops' && 'iraops-server' || 'intertec-test-server' }}
+        run: bash deploy/azure/pipeline/run-deploy.sh

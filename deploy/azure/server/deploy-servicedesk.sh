@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
-# Deploys one release on the Servicedesk production server on Azure. Run as
-# root by the release workflow (.github/workflows/azure-release.yml, through a
-# managed run command) from the release's own folder:
+# Deploys one release on an Azure server: Servicedesk production, IRAOPS or the
+# test site. Run as root by the release workflows (.github/workflows/
+# azure-release.yml and azure-release-other.yml, through a managed run command) from the release's own folder:
 #
 #   /opt/arcus/releases/<APP_TAG>/deploy/azure/server/deploy-servicedesk.sh <APP_TAG> <ITOP_TAG> <REGISTRY>
 #
 # Nothing here needs AWS, and there is no password: the server's managed
 # identity reads Key Vault, pulls from the registry and writes the backups.
-# (IRAOPS has its own deploy.sh.)
+# state/azure.env says which server this is: without KEY_VAULT the settings
+# stay as they are on the server, without BACKUP_ACCOUNT the backups stay there
+# too (both true for the test site).
 #  1. a backup of what runs now, checked, and copied to Azure Storage;
 #  2. the images from the registry;
 #  3. the settings from Key Vault;
@@ -23,8 +25,9 @@ export HOME=/root
 ROOT=${ARCUS_ROOT:-/opt/arcus}
 SHARED=$ROOT/shared STATE=$ROOT/state
 REL=$(cd "$(dirname "$0")/../../.." && pwd)
+KEY_VAULT='' BACKUP_ACCOUNT=''
 # shellcheck source=/dev/null
-. "$STATE/azure.env" # KEY_VAULT, BACKUP_ACCOUNT
+[ ! -f "$STATE/azure.env" ] || . "$STATE/azure.env"
 log() { echo "[deploy $(date -u +%H:%M:%S)] $*"; }
 
 # One deploy at a time.
@@ -38,8 +41,12 @@ if [ ! -f "$STATE/installed" ] || [ ! -d "$PREV_REL" ]; then
   exit 1
 fi
 
-export ARCUS_REGISTRY=$REGISTRY/servicedesk/ ARCUS_ENV_FILE=$SHARED/prod.env ITOP_ENV_FILE=$SHARED/itop.env
+export ARCUS_ENV_FILE=$SHARED/prod.env ITOP_ENV_FILE=$SHARED/itop.env
 export STATUS_DIR=$ROOT/status SIEM_DIR=$SHARED/siem BACKUP_DIR=$ROOT/backups BACKUP_ARCHIVE_DIR=$ROOT/backups-archive
+mkdir -p "$STATUS_DIR" "$SIEM_DIR" "$BACKUP_ARCHIVE_DIR"
+# The running images may come from another registry: the first release from this
+# one must still be able to go back to them.
+export ARCUS_REGISTRY=$REGISTRY/servicedesk/
 dc() { # release folder, app tag, iTop tag, compose arguments
   local rel=$1 app=$2 itop=$3
   shift 3
@@ -47,19 +54,25 @@ dc() { # release folder, app tag, iTop tag, compose arguments
     docker compose -f "$rel/docker/docker-compose.prod.yml" --env-file "$SHARED/prod.env" "$@"
 }
 new() { dc "$REL" "$APP_TAG" "$ITOP_TAG" "$@"; }
+RUNNING=$(docker inspect -f '{{.Config.Image}}' "$(dc "$PREV_REL" "$PREV_APP" "$PREV_ITOP" ps -q bff)" 2> /dev/null || true)
+PREV_REGISTRY=$ARCUS_REGISTRY
+[[ $RUNNING != */arcus-bff:* ]] || PREV_REGISTRY=${RUNNING%arcus-bff:*}
+old() { ARCUS_REGISTRY=$PREV_REGISTRY dc "$PREV_REL" "$PREV_APP" "$@"; } # iTop tag, compose arguments
 log "release $APP_TAG (iTop $ITOP_TAG); running now: $PREV_APP (iTop $PREV_ITOP)"
 
 # --- 1. Backup of what runs now.
 log "backup before deploying"
 touch "$STATE/backup-start"
-dc "$PREV_REL" "$PREV_APP" "$PREV_ITOP" run --rm backup backup
+old "$PREV_ITOP" run --rm backup backup
 if ! bash "$REL/deploy/verify-backup.sh" --newest "$ROOT/backups" --newer-than "$STATE/backup-start"; then
   log "FAILED: the backup did not pass its check; nothing was changed"
   exit 1
 fi
-AZCOPY_AUTO_LOGIN_TYPE=MSI azcopy sync "$ROOT/backups" "https://$BACKUP_ACCOUNT.blob.core.windows.net/daily" \
-  --recursive --log-level ERROR > /dev/null
-log "backup copied to $BACKUP_ACCOUNT/daily"
+if [ -n "$BACKUP_ACCOUNT" ]; then
+  AZCOPY_AUTO_LOGIN_TYPE=MSI azcopy sync "$ROOT/backups" "https://$BACKUP_ACCOUNT.blob.core.windows.net/daily" \
+    --recursive --log-level ERROR > /dev/null
+  log "backup copied to $BACKUP_ACCOUNT/daily"
+fi
 
 # --- 2. Images.
 identity_token() {
@@ -76,6 +89,7 @@ docker logout "$REGISTRY" > /dev/null
 
 # --- 3. Settings. Secret names are <file>--<NAME with - for _>; "-" stands
 # for an empty value. Values go in single quotes, so a quote is refused.
+if [ -n "$KEY_VAULT" ]; then
 VAULT_TOKEN=$(identity_token https://vault.azure.net)
 vault() { curl -fsS -H "Authorization: Bearer $VAULT_TOKEN" "$1"; }
 NAMES=""
@@ -88,6 +102,8 @@ done
 render() { # prefix, file: writes <file>.new
   local name key value
   (umask 077 && : > "$2.new")
+  # IRAOPS is this product under another name; a setting in the vault wins.
+  if [ "$1" = prod ] && [[ $KEY_VAULT == iraops-* ]]; then cat "$REL/deploy/azure/server/names.env" >> "$2.new"; fi
   while read -r name; do
     [[ $name == "$1--"* ]] || continue
     key=$(tr - _ <<< "${name#"$1--"}")
@@ -100,6 +116,9 @@ render() { # prefix, file: writes <file>.new
 }
 render prod "$SHARED/prod.env"
 render itop "$SHARED/itop.env"
+else
+  for f in prod itop; do cp -p "$SHARED/$f.env" "$SHARED/$f.env.new"; done
+fi
 
 # --- 4. The new release; from here a failure goes back to the previous one.
 ITOP_RUN_TAG=$PREV_ITOP
@@ -112,7 +131,7 @@ rollback() {
   for f in prod itop; do [ ! -f "$SHARED/$f.env.prev" ] || cp -p "$SHARED/$f.env.prev" "$SHARED/$f.env"; done
   # After an iTop upgrade the database belongs to the new iTop: keep it.
   log "going back to $PREV_APP (iTop $ITOP_RUN_TAG)"
-  dc "$PREV_REL" "$PREV_APP" "$ITOP_RUN_TAG" up -d --no-build --remove-orphans || true
+  old "$ITOP_RUN_TAG" up -d --no-build --remove-orphans || true
   exit 1
 }
 trap rollback ERR
@@ -153,5 +172,7 @@ bash "$REL/deploy/smoke/post-deploy-smoke.sh" --bff-container "$(new ps -q bff)"
 trap - ERR
 echo "$APP_TAG" > "$STATE/app_tag"
 date -u +%FT%TZ > "$STATE/deployed_at"
+# IRAOPS used to take its releases from AWS; from now on they come from here.
+[ ! -f /etc/systemd/system/iraops-release.timer ] || systemctl disable --now iraops-release.timer
 docker image prune -af --filter until=168h > /dev/null || true
 log "DONE: $APP_TAG is live"

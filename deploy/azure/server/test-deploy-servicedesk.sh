@@ -14,8 +14,9 @@ printf '#!/bin/bash\nexit "${BAD_BACKUP:-0}"\n' > "$T/root/releases/$NEW/deploy/
 printf '#!/bin/bash\necho smoke ok\n' > "$T/root/releases/$NEW/deploy/smoke/post-deploy-smoke.sh"
 cat > "$T/bin/docker" <<'S'
 #!/bin/bash
-echo "$ARCUS_VERSION $*" >> "$CALLS"
+echo "$ARCUS_VERSION $ARCUS_REGISTRY $*" >> "$CALLS"
 case "$*" in
+  *Config.Image*) echo "${RUNNING_IMAGE:-}" ;;
   inspect*) echo "$HEALTH" ;;
   login*) cat > /dev/null ;;
   *" ps -q "*) echo id ;;
@@ -47,12 +48,24 @@ HEALTH=healthy run || fail "a good release failed"
 grep -q "^$OLD .*run --rm backup backup" "$CALLS" || fail "no backup of the running release"
 
 if HEALTH=unhealthy run; then fail "an unhealthy release passed"; fi
-grep -q "^$OLD .*up -d" <<< "$(tail -n 1 "$CALLS")" || fail "the previous release was not started again"
+grep -q "^$OLD reg.azurecr.io/servicedesk/ .*up -d" <<< "$(tail -n 1 "$CALLS")" || fail "the previous release was not started again"
 [ "$(cat "$T/root/state/app_tag")" = $OLD ] || fail "a failed release was recorded"
 [ "$(cat "$T/root/shared/prod.env")" = "APP_NAME='old'" ] || fail "the old settings were not put back"
 
 if BAD_BACKUP=1 HEALTH=healthy run; then fail "a bad backup passed"; fi
 if grep -qE " up -d| pull" "$CALLS"; then fail "a bad backup still changed something"; fi
+
+# IRAOPS, coming from AWS: its names, and back to the images it ran before.
+echo "PRODUCT_NAME='IRAOPS'" > "$T/root/releases/$NEW/deploy/azure/server/names.env"
+other() { reset; echo "$1" > "$T/root/state/azure.env"; bash "$T/root/releases/$NEW/deploy/azure/server/deploy-servicedesk.sh" $NEW $ITOP reg.azurecr.io > "$T/out" 2>&1; }
+HEALTH=healthy other KEY_VAULT=iraops-kv || fail "IRAOPS: a good release failed"
+[ "$(cat "$T/root/shared/prod.env")" = "PRODUCT_NAME='IRAOPS'"$'\n'"APP_NAME='new'" ] || fail "IRAOPS: the names were not written"
+if RUNNING_IMAGE=aws.example/x/arcus-bff:$OLD HEALTH=unhealthy other KEY_VAULT=iraops-kv; then fail "IRAOPS: an unhealthy release passed"; fi
+grep -q "^$OLD aws.example/x/ .*up -d" <<< "$(tail -n 1 "$CALLS")" || fail "IRAOPS: did not go back to the images it ran"
+
+# The test site: no vault, so its settings stay.
+HEALTH=healthy other "" || fail "test site: a good release failed"
+[ "$(cat "$T/root/shared/prod.env")" = "APP_NAME='old'" ] || fail "test site: the settings changed"
 
 reset
 if bash "$HERE/deploy-servicedesk.sh" 'x;id' $ITOP reg.azurecr.io > "$T/out" 2>&1; then fail "a bad tag was accepted"; fi

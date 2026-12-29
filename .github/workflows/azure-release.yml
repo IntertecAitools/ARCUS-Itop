@@ -50,15 +50,13 @@ jobs:
       PHP_IMAGE: public.ecr.aws/docker/library/php:8.4-apache
     steps:
       - uses: actions/checkout@v4
+      - name: Base images (from the first registry that answers)
+        run: bash .github/scripts/base-images.sh
       - name: Tags
         id: tags
-        # An unchanged iTop keeps its tag, and is neither rebuilt nor upgraded.
-        # The iTop that came from AWS keeps the tag it was given there.
         run: |
-          TREE=$(git ls-tree HEAD -- iTop itop-extensions docker/itop-prod docker/php.ini | sha256sum | cut -c1-16)
-          if [ "$TREE" = 72f585f731cb9418 ]; then TREE=ef1b1e407401a719; fi
           echo "app=$(git rev-parse HEAD | cut -c1-12)" >> "$GITHUB_OUTPUT"
-          echo "itop=itop-$TREE" >> "$GITHUB_OUTPUT"
+          echo "itop=$(bash .github/scripts/itop-tag.sh HEAD)" >> "$GITHUB_OUTPUT"
       - name: Source scans
         run: bash security/scan-source.sh
       - name: Tests
