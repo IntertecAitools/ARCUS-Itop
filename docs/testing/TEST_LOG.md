@@ -4,6 +4,18 @@ Every test run, newest last. Entries are appended automatically by `.claude/hook
 
 ## Sessions
 
+### 2026-12-29 — First release through GitHub to Azure
+
+| What ran | Result | Notes |
+| --- | --- | --- |
+| Azure release, build, first try | ❌ sign-in to Azure refused (AADSTS700213) | GitHub's identity now carries the owner's and repository's ids; the two federated credentials were corrected |
+| Azure release, build, second try | ✅ | Backend 1,540 passed, 0 failed, 1 skipped; frontend 455 passed; scans pass |
+| Dry run on the server: fetch, unpack, compose configuration | ✅ | Nothing started |
+| Deploy of 6a8274d8309d, approved by a person | ✅ in about a minute (04:48:19 to 04:49:21 UTC) | Backup taken, checked and copied first; iTop not upgraded; smoke 7 of 7 |
+| After the deploy | ✅ | All containers healthy, 551 tickets as before, mail settings unchanged, no errors in the BFF log |
+
+Not covered: going back to the previous release on the real server (stubbed test only), a ticket created from a new email on Azure, issuing a licence with the new key.
+
 ### 2026-12-28 (late night) — GitHub to Azure release connection prepared
 
 | What ran | Result | Notes |
