@@ -14,7 +14,11 @@ Every test run, newest last. Entries are appended automatically by `.claude/hook
 | Backup and its check, then the replacement in one transaction | ✅ 17 + 1 changed, 0 old left | All 21 bodies match the expected text; both new links' site answers 200 |
 | Test site and IRAOPS templates | ✅ no old address | |
 
-Not covered: a new ticket created from an email on Azure; opening the link from a received email.
+| Test email sent straight from the mailbox | ✅ arrived, link opens (user) | Plain, because it skipped the app's design step |
+| Test email through the app's mail relay | ✅ accepted and sent | "Ticket received" template, one recipient; the first try was refused for a wrong user name and sent nothing |
+| Test email from the user to the support mailbox | ❌ never reached the mailbox | Not in Inbox or Junk at 15:01 UAE time |
+
+Not covered: a new ticket created from an email on Azure.
 
 ### 2026-12-29 — One release process for production, IRAOPS and the test site
 
