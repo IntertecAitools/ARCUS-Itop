@@ -50,6 +50,8 @@ jobs:
       PHP_IMAGE: public.ecr.aws/docker/library/php:8.4-apache
     steps:
       - uses: actions/checkout@v4
+      - name: Base images (from the first registry that answers)
+        run: bash .github/scripts/base-images.sh
       - name: Tags
         id: tags
         # An unchanged iTop keeps its tag, and is neither rebuilt nor upgraded.

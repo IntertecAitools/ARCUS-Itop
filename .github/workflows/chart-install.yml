@@ -58,6 +58,8 @@ jobs:
       SESSION_DB_PASSWORD: ci-session-db-pass
     steps:
       - uses: actions/checkout@v4
+      - name: Base images (from the first registry that answers)
+        run: bash .github/scripts/base-images.sh
 
       - name: Build the images
         run: |
