@@ -1,5 +1,5 @@
-# --- The installation's own image registry (off for IRAOPS, whose images come
-# from AWS ECR). The server pulls with its managed identity; no password.
+# --- The installation's own image registry (off for IRAOPS, which
+# uses the Servicedesk's: release_servers in github.tf). The server pulls with its managed identity; no password.
 variable "registry_enabled" {
   description = "Create an Azure Container Registry for this installation's images."
   type        = bool

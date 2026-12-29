@@ -11,6 +11,32 @@ variable "github_repository" {
   default     = ""
 }
 
+variable "release_servers" {
+  description = "Other servers that take their releases from this registry and workflow: name => resource group and VM name."
+  type        = map(object({ resource_group = string, name = string }))
+  default     = {}
+}
+
+data "azurerm_virtual_machine" "release" {
+  for_each            = var.release_servers
+  name                = each.value.name
+  resource_group_name = each.value.resource_group
+}
+
+resource "azurerm_role_assignment" "release_server_pull" {
+  for_each             = var.release_servers
+  scope                = azurerm_container_registry.main[0].id
+  role_definition_name = "AcrPull"
+  principal_id         = data.azurerm_virtual_machine.release[each.key].identity[0].principal_id
+}
+
+resource "azurerm_role_assignment" "release_server_deploy" {
+  for_each           = var.release_servers
+  scope              = data.azurerm_virtual_machine.release[each.key].id
+  role_definition_id = azurerm_role_definition.github_deploy[0].role_definition_resource_id
+  principal_id       = azurerm_user_assigned_identity.github["deploy"].principal_id
+}
+
 locals {
   github_jobs = var.github_repository == "" ? {} : {
     build  = "repo:${var.github_repository}:ref:refs/heads/main"
@@ -52,7 +78,7 @@ resource "azurerm_role_assignment" "github_images" {
   principal_id         = azurerm_user_assigned_identity.github["build"].principal_id
 }
 
-# deploy: start and follow run commands on this one server.
+# deploy: start and follow run commands on this server and release_servers.
 resource "azurerm_role_definition" "github_deploy" {
   count = length(local.github_jobs) > 0 ? 1 : 0
   name  = "${var.project} release deploy"
@@ -64,7 +90,7 @@ resource "azurerm_role_definition" "github_deploy" {
       "Microsoft.Compute/virtualMachines/runCommands/write",
     ]
   }
-  assignable_scopes = [azurerm_resource_group.main.id]
+  assignable_scopes = concat([azurerm_resource_group.main.id], [for s in var.release_servers : "/subscriptions/${var.subscription_id}/resourceGroups/${s.resource_group}"])
 }
 
 resource "azurerm_role_assignment" "github_deploy" {

@@ -4,6 +4,19 @@ Every test run, newest last. Entries are appended automatically by `.claude/hook
 
 ## Sessions
 
+### 2026-12-29 — One release process for production, IRAOPS and the test site
+
+| What ran | Result | Notes |
+| --- | --- | --- |
+| `base-images.sh` with a stand-in `docker` | ✅ 4 cases | First registry answers; one image refused; two registries refuse; all refuse (stops with an error) |
+| The three base images on `mirror.gcr.io` | ✅ 200 for each | Same tags |
+| `test-deploy-servicedesk.sh` in a Linux container | ✅ all passed | New: IRAOPS gets its names, and goes back to the AWS-built images it ran; the test site keeps its settings |
+| `itop-tag.sh` for HEAD and 6a8274d8309d | ✅ `itop-ef1b1e407401a719` | The live tag |
+| actionlint (6 workflows), shellcheck | ✅ clean | |
+| Terraform plan, access for the two servers | ✅ 4 to add, 1 to change, 0 to destroy | Not applied yet |
+
+Not covered: a real release to IRAOPS or the test site; the IRAOPS licence key (not created yet); AI drafting through Microsoft Foundry.
+
 ### 2026-12-29 — Licences signed with the Azure key on the live server
 
 | What ran | Result | Notes |

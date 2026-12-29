@@ -1,7 +1,7 @@
-# --- The licence signing key (off for IRAOPS). RSA 3072, made inside Key
+# --- The licence signing key (one per installation). RSA 3072, made inside Key
 # Vault and never readable: the server may ask it to sign, nothing else. Its
 # public half is in backend/src/platform/licensing/sdk/public-keys.ts under
-# the kid servicedesk-2026-1. A new version is a new key: do not rotate it
+# the kid servicedesk-2026-1 or iraops-2026-1. A new version is a new key: do not rotate it
 # without adding that public key to the code first.
 variable "licence_key_enabled" {
   description = "Create this installation's licence signing key."

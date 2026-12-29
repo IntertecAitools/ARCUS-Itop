@@ -3,19 +3,17 @@
 IRAOPS is a second, independent installation of the same product, under the
 name IRAOPS. It runs on **one Azure VM** with Docker
 (`docker/docker-compose.prod.yml`, the same file as Intertec), behind **Azure
-Front Door** (HTTPS), in **UAE North**. It has its own empty databases, its
-own secrets and its own backups. Nothing is shared with the Intertec
-production on AWS.
+Front Door** (HTTPS), in **UAE North**. It has its own databases, its own
+secrets, its own licence key and its own backups.
 
-One code base, two installations. A merge to `main` is built and tested
-**once**, by the Intertec pipeline. Each installation then has its own manual
-approval:
+One code base, several installations. A merge to `main` is built and tested
+**once** (`.github/workflows/azure-release.yml`). IRAOPS and the test site get
+a version only when someone starts a release for them, and approves it:
 
 ```
-                         ┌─▶ Approval "ApproveProductionDeploy" ─▶ Intertec (AWS)        deploy/aws
-merge to main ─▶ Build ──┤      (arcus-servicedesk-prod, unchanged)
-   (tests, scans,        └─▶ iraops-release: WaitForBuild ─▶ Approval "ReleaseToIRAOPS" ─▶ IRAOPS (Azure)
-    images → ECR)             (same commit, same images)      (its own email)           server deploys it
+merge to main ─▶ scans, tests, images ─▶ Azure registry ─▶ Approval ─▶ Servicedesk production
+                                              │
+         started by hand on GitHub ───────────┴──────────▶ Approval ─▶ IRAOPS, or the test site
 ```
 
 The product's name comes from `deploy/azure/server/names.env`
@@ -24,50 +22,46 @@ The product's name comes from `deploy/azure/server/names.env`
 | What | Where |
 |---|---|
 | The app | `terraform -chdir=deploy/azure/terraform output app_url` (an `*.azurefd.net` address until a domain is added) |
-| Release pipeline | AWS CodePipeline → `iraops-release` (us-east-1, beside Intertec's) |
+| Releases | GitHub → Actions → **Azure release to IRAOPS or the test site** |
 | Server | Azure portal → resource group `iraops-prod` → VM `iraops-server`. No SSH: **Run command**, or `az vm run-command invoke` |
 | Settings and secrets | Key Vault `iraops-kv-*`: `prod--*` (prod.env) and `itop--*` (itop.env). Names use `-` for `_`. Reachable only from the server and `operator_ips` |
-| Deploy logs | the pipeline's Release step; on the server `/opt/arcus/state/last-release.log` |
+| Deploy logs | the workflow run's Deploy step |
 | Backups | Storage account `iraopsbackups*`, container `daily` (90 days); daily VM backups in the vault `iraops-backup-vault` (14) |
-| Images | Intertec's ECR (read only, with the server's own identity) |
+| Images | The Servicedesk's Azure registry (read only, with the server's own identity) |
 
 ## How it fits together
 
-- **Nothing reaches into the server.** Every minute its *release agent*
-  (`server/release-agent.sh`) asks the AWS bucket `iraops-release-*` whether
-  a release was approved. When there is a new one, it deploys it
-  (`server/deploy.sh`: backup, pull, start, iTop install or upgrade, health
-  check, rollback on failure) and writes the result back. The pipeline's
-  Release step waits for that result and shows the log.
-- **No stored AWS keys.** The VM's Azure managed identity gets a token, which
-  AWS exchanges for the role `iraops-azure-server` (`aws/main.tf`). It may
-  pull the three images, read and answer release control, and sign licences
-  with the licence key.
-- **Licences** are issued from the IRAOPS operator Licences page and signed
-  in AWS KMS with the same key as Intertec (`kid arcus-2026-1`): the BFF uses
-  the same token (`server/docker-compose.azure.yml`). The key's own policy
-  names the role (`licence_extra_signers` in `deploy/aws/terraform`).
+- **The deploy** is `server/deploy-servicedesk.sh`, the same as production's:
+  backup, pull, settings from Key Vault (with `names.env` first), start, iTop
+  upgrade when it changed, health check and smoke test, and back to the
+  previous release on a failure. Azure starts it on the server (a managed run
+  command); no port is open for it, and no password is stored.
+- **Licences** are issued from the IRAOPS operator Licences page. They are to
+  be signed with IRAOPS's own key in its Key Vault (kid `iraops-2026-1`,
+  `licence_key_enabled`). Until that key exists and its public half is in the
+  code, the settings still name the AWS key, and issuing needs AWS.
+- **Before 2026-12-29** releases, images and the licence key came from AWS
+  (`server/release-agent.sh`, `server/deploy.sh`, `docker-compose.azure.yml`,
+  `pipeline/buildspec-*`, `aws/`). The first release from GitHub turns the
+  agent off; those files are kept until then.
 - **Front Door** forwards to the VM's port 8088 over HTTP. The VM's network
   security group admits only Front Door (`AzureFrontDoor.Backend`); port 22
   is closed.
 
 ## Day to day
 
-**Releasing a change:** merge a PR into `main`. Intertec's pipeline builds
-and tests it as always. `iraops-release` starts at the same time, waits for
-that build, then emails its approvers. Open the link and press **Approve**:
-the server picks it up within a minute. The deploy takes about 2 minutes of
-downtime, or about 15 when iTop changed. **Reject** leaves IRAOPS as it is.
-Approving one installation never releases the other.
+**Releasing:** GitHub → Actions → **Azure release to IRAOPS or the test
+site** → Run workflow → pick the site. Leave the version empty for the newest
+on `main`; it must be built already. Then approve. About 2 minutes of
+downtime, or about 15 when iTop changed.
 
 **When a deploy fails:** the server switches back to the previous release by
-itself, the Release step turns red (with an email), and its log shows why.
+itself and the workflow run turns red, with the log.
 
-**Rolling back on purpose:** CodePipeline → `iraops-release` → **History** →
-an earlier successful run → **Rollback**. It hands that run's release to the
-server again; nothing is rebuilt.
+**Rolling back on purpose:** run the same workflow with the earlier version.
+An iTop upgrade only goes forward.
 
-**Changing a setting:** set it, then **Release change** on `iraops-release`:
+**Changing a setting:** set it, then release (the same version is fine):
 
 ```powershell
 .\deploy\azure\scripts\set-setting.ps1 -KeyVault <vault> prod SMTP_HOST -Value smtp.office365.com
@@ -99,6 +93,10 @@ A backup older than the server's copy is in Storage:
 `AZCOPY_AUTO_LOGIN_TYPE=MSI azcopy copy "https://<account>.blob.core.windows.net/daily/<folder>" /opt/arcus/backups --recursive`.
 
 ## Building it from nothing
+
+Written for the AWS release path of 2026. Today: step 1, then add the server to
+`release_servers` in `servicedesk.tfvars` and apply that, then steps 5 and on
+with a release from GitHub in place of `iraops-release`.
 
 Once; this is how it was first built. Needs the Azure CLI (`az login`), the
 AWS CLI signed in to the Intertec account, and Terraform.
@@ -169,8 +167,7 @@ UTC. Only one installation may read the support mailbox: never start the AWS
 server's application, or a local copy with the production mail settings.
 
 After changing a setting in Key Vault: `servicedesk-settings`, then
-`servicedesk up -d`. `deploy/azure/server/deploy.sh` is IRAOPS's: do not run it
-here (it applies the IRAOPS names).
+`servicedesk up -d`.
 
 ### Its web address
 
@@ -209,7 +206,24 @@ The server signs with it since 2026-12-29: `prod--LICENCE-SIGNER` is `keyvault`,
 with `prod--LICENCE-KEY-VAULT-KEY` (`terraform output licence_key`) and
 `prod--LICENCE-KEY-VAULT-KID`. Licences signed in AWS (`arcus-2026-1`) keep
 verifying. An installation accepts new licences only from a release that has
-the new public key (6a8274d8309d or later): update IRAOPS before issuing to it.
+the new public key (6a8274d8309d or later).
+
+### AI drafting
+
+Off since the move: the settings name Amazon Bedrock and there is no key. To
+turn it on without AWS, set `prod--RCA-AI-PROVIDER` to `anthropic`,
+`prod--ANTHROPIC-API-KEY` and `prod--RCA-AI-MODEL`, then apply the settings as
+above. With Claude in Microsoft Foundry (billed on the Azure account), also set
+`prod--RCA-AI-BASE-URL` to `https://<resource>.services.ai.azure.com/anthropic`;
+the model is then the deployment's name. Not tried yet on this installation.
+
+## The test site
+
+`intertec-test-server` (resource group `intertec-test`), built by hand. Its
+settings are files on the server (`/opt/arcus/shared`), not in a Key Vault, and
+its backups stay on it; a release leaves both alone. Its mail settings must
+keep reading only the folder "Servicedesk Test". On the server, `arcus-dc` is
+`docker compose` for the running release.
 
 ## Mail and a domain, later
 
@@ -223,5 +237,4 @@ A domain: add it to Front Door (custom domain with a managed certificate) in
 ## Costs
 
 About USD 130–160 a month: the VM (B2ms) and its 128 GB premium disk, Front
-Door Standard, VM backups, Storage, Key Vault, plus data transfer for the
-images pulled from AWS on each release.
+Door Standard, VM backups, Storage, Key Vault.

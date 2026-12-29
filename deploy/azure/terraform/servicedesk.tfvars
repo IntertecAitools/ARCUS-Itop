@@ -11,3 +11,10 @@ release_agent_enabled = false
 registry_enabled      = true
 licence_key_enabled   = true
 github_repository     = "IntertecAitools@318928703/ARCUS-Itop@1405536440"
+
+# IRAOPS and the test site take their releases from the same place
+# (.github/workflows/azure-release-other.yml).
+release_servers = {
+  iraops = { resource_group = "iraops-prod", name = "iraops-server" }
+  test   = { resource_group = "intertec-test", name = "intertec-test-server" }
+}
